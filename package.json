@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
-    "docx": "^9.10.0",
+    "docx": "^9.16.2",
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
@@ -33,7 +33,7 @@
     "@electron-toolkit/eslint-config-ts": "^4.0.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.1.1",
@@ -52,7 +52,7 @@
     "typescript": "^5.9.3",
     "vite": "^7.3.7",
     "vitest": "^5.0.4",
-    "zustand": "^5.0.15"
+    "zustand": "^5.1.0"
   },
   "license": "MIT",
   "overrides": {
