@@ -539,6 +539,13 @@ async function main() {
       await seen('Anna tar fram en ny annonsmall till fredag.', 5000),
       'transcript tab renders mock transcript segments'
     )
+    // The AI correction ran before the summary; the word it changed shows what was heard.
+    const correctedWord = page.locator('span[title="Hördes som: distansarbete"]')
+    assert(
+      (await correctedWord.count()) === 1 &&
+        (await correctedWord.textContent()) === 'distansarbetet',
+      'a word the AI correction changed shows what was heard on hover'
+    )
 
     // Playback: the recording loads through the media protocol, and a
     // transcript timestamp moves the player to that point.

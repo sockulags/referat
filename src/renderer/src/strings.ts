@@ -319,7 +319,8 @@ export const strings = {
     glossaryScopeProject: (name: string): string => `Bara projektet ${name}`,
     glossaryScopeAll: 'Alla möten',
     glossarySave: 'Spara i ordlistan',
-    glossaryCorrectedTitle: 'Rättad från ordlistan',
+    heardAs: (heard: string): string => `Hördes som: ${heard}`,
+    addedWords: 'Tillagt vid rättningen',
     glossaryChangedHint: 'Transkriptet är rättat från ordlistan. Skapa protokollet igen.',
     glossaryNoChange: 'Termen sparades, men den förekommer inte i det här transkriptet.',
     steps: {

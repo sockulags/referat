@@ -39,10 +39,16 @@ export interface TranscriptSegment {
   speaker?: string
   /**
    * What the transcription provider actually returned, kept only on segments
-   * the glossary rewrote. Correcting a transcript must stay reversible, and
-   * re-applying always starts from this text — never from a previous result.
+   * the AI correction or the glossary rewrote. Correcting a transcript must
+   * stay reversible, and re-applying always starts from this text, or from
+   * `correctedText` when there is one — never from a previous result.
    */
   originalText?: string
+  /**
+   * The AI correction of `originalText`, kept only when it changed something.
+   * The glossary applies on top of it.
+   */
+  correctedText?: string
 }
 
 export interface Transcript {
@@ -64,8 +70,12 @@ export interface Transcript {
    * seconds. Absent on transcripts made before playback existed.
    */
   segmentStartsSec?: number[]
-  /** Uncorrected full text, kept only when the glossary rewrote something. */
+  /** Uncorrected full text, kept only when the correction or glossary rewrote something. */
   originalText?: string
+  /** The AI-corrected full text, kept only when the correction changed something. */
+  correctedText?: string
+  /** The AI correction has run on this transcript, whatever it changed. */
+  corrected?: boolean
   /** Number of glossary replacements in the last apply. Absent means none. */
   glossaryHits?: number
 }

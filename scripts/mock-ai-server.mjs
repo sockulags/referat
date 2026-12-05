@@ -57,7 +57,20 @@ function asksForActionItems(prompt) {
 
 /** Automatisk asks the model to name the kind of recording on the first line. */
 function summaryAnswer(prompt) {
+  if (asksForCorrection(prompt)) return correction(prompt)
   return prompt.includes('Skriv typen på första raden') ? `Typ: Möte med beslut\n\n${protocol}` : protocol
+}
+
+/** The AI correction of the transcript, before the summary. */
+function asksForCorrection(prompt) {
+  return prompt.startsWith('Du rättar en automatisk transkribering')
+}
+
+/** Every numbered line back, with one misheard word corrected. */
+function correction(prompt) {
+  return (prompt.match(/^\[\d+\] .*$/gm) ?? [])
+    .map((line) => line.replace('distansarbete', 'distansarbetet'))
+    .join('\n')
 }
 
 /** The last summary prompt, so the E2E run can check what reached the model. */
@@ -90,7 +103,9 @@ const server = http.createServer((req, res) => {
       } catch {
         lastChatPrompt = ''
       }
-      if (!asksForActionItems(lastChatPrompt)) lastPrompt = lastChatPrompt
+      if (!asksForActionItems(lastChatPrompt) && !asksForCorrection(lastChatPrompt)) {
+        lastPrompt = lastChatPrompt
+      }
     }
     setTimeout(() => {
       res.setHeader('content-type', 'application/json')
