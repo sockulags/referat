@@ -271,14 +271,14 @@ export function applyGlossaryToMeeting(meetingId: string): number | null {
   return hits
 }
 
+const CORRECTION_SKIPPED = 'Rättningen hoppades över'
+
 /**
  * Let the summary's backend correct misheard words and punctuation in a
  * transcript that has not been corrected yet. A failure is a warning: the
  * summary is still written, from the uncorrected transcript, and the next
  * re-summarize tries again.
  */
-const CORRECTION_SKIPPED = 'Rättningen hoppades över'
-
 async function runCorrection(meetingId: string): Promise<void> {
   const transcript = readTranscript(meetingId)
   if (!transcript || transcript.corrected || transcript.segments.length === 0) return
@@ -295,7 +295,11 @@ async function runCorrection(meetingId: string): Promise<void> {
     // Merged onto the transcript as it is now: a speaker renamed meanwhile stays renamed.
     const current = readTranscript(meetingId)
     const merged = current && withCorrectionFrom(current, corrected)
-    if (!merged) return
+    if (!merged) {
+      // Left uncorrected; the next re-summarize tries again.
+      console.warn(`[pipeline] ${meetingId}: transcript changed during correction, result dropped`)
+      return
+    }
     writeTranscript(meetingId, merged)
     if (readMeta(meetingId)?.warning?.message.startsWith(CORRECTION_SKIPPED)) {
       updateMeta(meetingId, { warning: undefined })
