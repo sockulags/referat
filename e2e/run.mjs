@@ -507,7 +507,8 @@ async function main() {
   )
   const chips = await page.locator('button[aria-pressed]').allTextContents()
   assert(
-    chips.some((c) => c.includes('Automatisk')) && chips.some((c) => c.includes('Uppföljningsmejl')),
+    chips.some((c) => c.includes('Automatisk')) &&
+      chips.some((c) => c.includes('Uppföljningsmejl')),
     `both summaries are listed side by side (chips: ${JSON.stringify(chips)})`
   )
   await shot('two-summaries')
