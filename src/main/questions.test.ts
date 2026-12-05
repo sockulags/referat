@@ -7,7 +7,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 let transcript: Transcript
 const stored = new Map<string, MeetingQuestion[]>()
-const addSummary = vi.fn((..._a: unknown[]) => ({ id: 'sum1' }))
+const addSummary = vi.fn<(...a: unknown[]) => { id: string }>(() => ({ id: 'sum1' }))
 const deleted = new Set<string>()
 
 vi.mock('./storage', () => ({
