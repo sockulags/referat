@@ -31,6 +31,8 @@ vi.mock('./storage', () => ({
   }
 }))
 
+let templateId = 't'
+
 const diarizationConfig = {
   enabled: true,
   backend: 'built-in',
@@ -41,7 +43,7 @@ const diarizationConfig = {
 vi.mock('./settings', () => ({
   getDiarizationConfig: () => diarizationConfig,
   getSummaryConfig: () => ({}),
-  getSummaryTemplate: () => ({ id: 't', name: 'Protokoll', promptTemplate: '{{transkript}}' }),
+  getSummaryTemplate: () => ({ id: templateId, name: 'Mall', promptTemplate: '{{transkript}}' }),
   getTranscriptionConfig: () => ({}),
   getUserName: () => ''
 }))
@@ -112,6 +114,7 @@ beforeEach(() => {
   extractActionItems.mockResolvedValue([])
   actionItemsStored = false
   summaryAnswer = '# Protokoll'
+  templateId = 't'
   vi.mocked(addSummary).mockClear()
 })
 
@@ -170,6 +173,7 @@ describe('pipeline diarization', () => {
   it('stores the kind Automatisk names on the summary, not in its text', async () => {
     diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
+    templateId = 'automatisk'
     summaryAnswer = 'Typ: Föreläsning\n\n## Ämne\nFotosyntes'
 
     enqueue('m1')
@@ -177,6 +181,19 @@ describe('pipeline diarization', () => {
     expect(addSummary).toHaveBeenCalledWith(
       'm1',
       expect.objectContaining({ kind: 'Föreläsning', markdown: '## Ämne\nFotosyntes' })
+    )
+  })
+
+  it('leaves a Typ: line from another template in the text', async () => {
+    diarizationConfig.enabled = false
+    transcribe.mockResolvedValue(fresh)
+    summaryAnswer = 'Typ: Kundmöte\n\nText'
+
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(addSummary).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({ kind: undefined, markdown: 'Typ: Kundmöte\n\nText' })
     )
   })
 

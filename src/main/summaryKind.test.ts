@@ -15,6 +15,14 @@ describe('splitSummaryKind', () => {
       markdown: '## Beslut'
     })
     expect(splitSummaryKind('# Typ: Intervju.\nText').kind).toBe('Intervju')
+    expect(splitSummaryKind('Typ: **Föreläsning**\nText').kind).toBe('Föreläsning')
+    expect(splitSummaryKind('*Typ:* Samtal\nText').kind).toBe('Samtal')
+    expect(splitSummaryKind('- Typ: Idémöte\nText').kind).toBe('Idémöte')
+  })
+
+  it('does not take a heading that ran onto the same line as part of the kind', () => {
+    const answer = 'Typ: Föreläsning ## Ämne\nText'
+    expect(splitSummaryKind(answer)).toEqual({ markdown: answer })
   })
 
   it('leaves an answer without the line as it was', () => {
