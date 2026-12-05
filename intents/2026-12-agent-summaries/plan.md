@@ -60,7 +60,8 @@ Acceptance:
 - Givet Claude med inloggning, så visar testet SDK:ns Claude-version och konto utan installerad
   `claude`; utan inloggning visas "Logga in i Claude Code" (spec: Agent, exempel 5 och 6).
 - Givet en körning med någon av agenterna, så startade den i en tom tillfällig mapp utan verktyg
-  och utan användarens konfiguration (spec: Agent, exempel 7).
+  och utan användarens konfiguration, med undantaget för Codex globala `AGENTS.md` i spec,
+  Boundaries (spec: Agent, exempel 7).
 - Givet sparade inställningar med `backend: 'codex-cli'`, när appen startar, så är valet Codex via
   app-server med samma modell (spec: Agent, exempel 8).
 - Klienterna har ett sessionsgränssnitt: öppna en session med en systemprompt, skicka en tur, få
