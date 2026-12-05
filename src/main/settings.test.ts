@@ -39,7 +39,7 @@ afterAll(() => {
 })
 
 describe('summary backend settings', () => {
-  it('migrates legacy HTTP settings and persists the Codex CLI backend', () => {
+  it('migrates legacy HTTP settings and persists the Codex backend', () => {
     writeFileSync(
       join(userData, 'settings.json'),
       JSON.stringify({
@@ -61,7 +61,7 @@ describe('summary backend settings', () => {
 
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',
@@ -71,12 +71,12 @@ describe('summary backend settings', () => {
 
     expect(getSettings().summary).toMatchObject({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       hasApiKey: false,
       defaultTemplateId: 'sammandrag'
     })
     expect(getSummaryConfig()).toMatchObject({
-      backend: 'codex-cli',
+      backend: 'codex',
       apiKey: ''
     })
   })
@@ -101,7 +101,7 @@ describe('summary backend settings', () => {
     }
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',
@@ -119,7 +119,7 @@ describe('summary backend settings', () => {
     const save = (promptTemplate: string): void =>
       saveSummarySettings({
         preset: 'codex',
-        backend: 'codex-cli',
+        backend: 'codex',
         apiFlavor: 'openai-compatible',
         baseUrl: '',
         model: '',
@@ -141,7 +141,7 @@ describe('summary backend settings', () => {
   it('falls back to the protocol template when the default id no longer exists', () => {
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',

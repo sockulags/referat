@@ -141,6 +141,14 @@ export const IconLaptop = (p: IconProps): JSX.Element => (
   </Base>
 )
 
+/** An agent that writes for you: a four-pointed spark. */
+export const IconSpark = (p: IconProps): JSX.Element => (
+  <Base {...p}>
+    <path d="M12 3.5c.6 4.4 2.1 5.9 6.5 6.5-4.4.6-5.9 2.1-6.5 6.5-.6-4.4-2.1-5.9-6.5-6.5 4.4-.6 5.9-2.1 6.5-6.5Z" />
+    <path d="M18.5 16v4M16.5 18h4" />
+  </Base>
+)
+
 export const IconServer = (p: IconProps): JSX.Element => (
   <Base {...p}>
     <rect x="3.5" y="4" width="17" height="7" rx="2" />

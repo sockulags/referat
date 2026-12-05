@@ -83,7 +83,7 @@ const states = new Map<LocalAiComponent, LocalAiComponentStatus>()
 const children = new Map<LocalAiComponent, ChildProcess>()
 const starting = new Map<LocalAiComponent, Promise<void>>()
 
-function componentsRoot(): string {
+export function componentsRoot(): string {
   const localBase = process.env.LOCALAPPDATA || app.getPath('userData')
   return join(localBase, 'referat', 'local-ai')
 }
@@ -258,7 +258,7 @@ function assertTrustedDownloadUrl(rawUrl: string): void {
   }
 }
 
-async function extractZip(archive: string, destination: string): Promise<void> {
+export async function extractZip(archive: string, destination: string): Promise<void> {
   await mkdir(destination, { recursive: true })
   await new Promise<void>((resolvePromise, reject) => {
     // Windows' own tar by its full path: GNU tar from Git, often earlier on

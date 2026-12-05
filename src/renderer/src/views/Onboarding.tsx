@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import type { ConnectionTestResult } from '../../../shared/types'
+import type { ConnectionTestResult, DetectedAgents } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { transcriptionDefaults, summaryDefaults } from '../presets'
@@ -16,7 +16,8 @@ import {
   IconCheck,
   IconAlert,
   IconMic,
-  IconExternal
+  IconExternal,
+  IconSpark
 } from '../components/icons'
 import { Spinner } from '../components/ui/Spinner'
 import { cn } from '../components/ui/cn'
@@ -25,10 +26,14 @@ import { MicrophoneOptions } from '../components/MicrophoneOptions'
 import { failedTest } from '../connectionTest'
 import { meterLevel, rmsOf } from '../audio/recorder'
 import { ComponentInstallCard } from '../components/LocalAiComponents'
+import { ChoiceCards, type Choice as CardChoice } from '../components/ChoiceCards'
+import { AgentStatus } from '../components/AgentStatus'
 import { useLocalAiComponents } from '../components/useLocalAiComponents'
 
 type Choice = 'local' | 'server' | 'cloud'
-const STEPS = 5
+/** Who writes the summary: an agent, or the same AI as the transcription. */
+type SummaryChoice = 'same' | 'codex' | 'claude'
+const STEPS = 6
 
 // Guide for setting up a local AI server. http/https only — safe for openExternal.
 const LOCAL_AI_DOCS_URL = 'https://github.com/sockulags/referat#lokal-ai'
@@ -55,8 +60,27 @@ export function Onboarding(): JSX.Element {
   const [choice, setChoice] = useState<Choice>('local')
   const [serverAddress, setServerAddress] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [summaryChoice, setSummaryChoice] = useState<SummaryChoice>('same')
+  const [detected, setDetected] = useState<DetectedAgents | null>(null)
   // Lifted so the advance button can read "Fortsätt ändå" when a test failed.
   const [testFailed, setTestFailed] = useState(false)
+
+  // An agent already on this computer writes the summary unless the user
+  // picks otherwise.
+  useEffect(() => {
+    let cancelled = false
+    window.api
+      .detectAgents()
+      .then((found) => {
+        if (cancelled) return
+        setDetected(found)
+        setSummaryChoice(found.codex ? 'codex' : found.claude ? 'claude' : 'same')
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const finish = async (): Promise<void> => {
     await window.api.saveGeneralSettings({ onboardingCompleted: true })
@@ -65,7 +89,7 @@ export function Onboarding(): JSX.Element {
   }
 
   // Persist provider choice as concrete settings before the test step.
-  const saveProvider = async (): Promise<void> => {
+  const saveProvider = async (who: SummaryChoice): Promise<void> => {
     // Onboarding only picks a provider; the templates stay as they are.
     const templates = settings?.summary.templates ?? []
     const defaultTemplateId = settings?.summary.defaultTemplateId ?? ''
@@ -84,20 +108,33 @@ export function Onboarding(): JSX.Element {
       language: 'sv',
       apiKey: key
     })
-    await window.api.saveSummarySettings({
-      preset: summaryPreset,
-      backend: 'http',
-      apiFlavor: 'openai-compatible',
-      baseUrl: summary.baseUrl,
-      model: summary.model,
-      templates,
-      defaultTemplateId,
-      apiKey: key
-    })
+    await window.api.saveSummarySettings(
+      who === 'same'
+        ? {
+            preset: summaryPreset,
+            backend: 'http',
+            apiFlavor: 'openai-compatible',
+            baseUrl: summary.baseUrl,
+            model: summary.model,
+            templates,
+            defaultTemplateId,
+            apiKey: key
+          }
+        : {
+            preset: who,
+            backend: who,
+            apiFlavor: 'openai-compatible',
+            baseUrl: '',
+            model: '',
+            templates,
+            defaultTemplateId
+          }
+    )
   }
 
   const next = async (): Promise<void> => {
-    if (step === 1) await saveProvider()
+    if (step === 1) await saveProvider('same')
+    if (step === 2) await saveProvider(summaryChoice)
     if (step < STEPS - 1) setStep((s) => s + 1)
     else await finish()
   }
@@ -132,9 +169,17 @@ export function Onboarding(): JSX.Element {
                   setApiKey={setApiKey}
                 />
               )}
-              {step === 2 && <TestStep onResult={setTestFailed} />}
-              {step === 3 && <MicStep />}
-              {step === 4 && <DictationStep />}
+              {step === 2 && (
+                <SummaryStep
+                  choice={summaryChoice}
+                  setChoice={setSummaryChoice}
+                  detected={detected}
+                  save={() => saveProvider(summaryChoice)}
+                />
+              )}
+              {step === 3 && <TestStep onResult={setTestFailed} />}
+              {step === 4 && <MicStep />}
+              {step === 5 && <DictationStep />}
             </div>
 
             <div className="mt-6 flex items-center justify-between">
@@ -154,7 +199,7 @@ export function Onboarding(): JSX.Element {
                     ? strings.onboarding.welcome.cta
                     : step === STEPS - 1
                       ? strings.onboarding.finish
-                      : step === 2 && testFailed
+                      : step === 3 && testFailed
                         ? strings.onboarding.test.continueAnyway
                         : strings.common.next}
                 </Button>
@@ -226,7 +271,7 @@ function ProviderStep({
   apiKey: string
   setApiKey: (s: string) => void
 }): JSX.Element {
-  const cards: { key: Choice; icon: JSX.Element; title: string; body: string }[] = [
+  const cards: CardChoice<Choice>[] = [
     {
       key: 'local',
       icon: <IconLaptop size={22} />,
@@ -253,44 +298,12 @@ function ProviderStep({
         title={strings.onboarding.provider.title}
         body={strings.onboarding.provider.body}
       />
-      <div className="flex flex-col gap-2.5">
-        {cards.map((c) => {
-          const active = choice === c.key
-          return (
-            <button
-              key={c.key}
-              onClick={() => setChoice(c.key)}
-              className={cn(
-                'flex items-start gap-3.5 text-left p-4 rounded-xl border transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                active
-                  ? 'border-accent bg-accent-soft shadow-card'
-                  : 'border-border-strong hover:bg-surface-2'
-              )}
-            >
-              <span
-                className={cn(
-                  'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
-                  active ? 'bg-accent text-accent-fg' : 'bg-surface-2 text-fg-muted'
-                )}
-              >
-                {c.icon}
-              </span>
-              <span className="flex-1 min-w-0">
-                <span className="block font-medium text-fg">{c.title}</span>
-                <span className="block text-sm text-fg-muted mt-0.5 leading-relaxed">{c.body}</span>
-              </span>
-              <span
-                className={cn(
-                  'mt-1 h-5 w-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors',
-                  active ? 'border-accent bg-accent text-accent-fg' : 'border-border-strong'
-                )}
-              >
-                {active && <IconCheck size={13} />}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <ChoiceCards
+        label={strings.onboarding.provider.title}
+        choices={cards}
+        value={choice}
+        onChange={setChoice}
+      />
 
       {choice === 'local' && (
         <div className="mt-3 animate-fade-in flex flex-col items-start gap-3">
@@ -345,6 +358,55 @@ function OnboardingTranscriptionInstall(): JSX.Element {
         manager={manager}
         removable={false}
       />
+    </div>
+  )
+}
+
+function SummaryStep({
+  choice,
+  setChoice,
+  detected,
+  save
+}: {
+  choice: SummaryChoice
+  setChoice: (c: SummaryChoice) => void
+  detected: DetectedAgents | null
+  save: () => Promise<void>
+}): JSX.Element {
+  const t = strings.onboarding.summary
+  const cards: CardChoice<SummaryChoice>[] = [
+    {
+      key: 'codex',
+      icon: <IconSpark size={22} />,
+      title: strings.settings.summary.cards.codex.title,
+      body: strings.settings.summary.cards.codex.body,
+      badge: detected?.codex ? t.found : undefined
+    },
+    {
+      key: 'claude',
+      icon: <IconSpark size={22} />,
+      title: strings.settings.summary.cards.claude.title,
+      body: strings.settings.summary.cards.claude.body,
+      badge: detected?.claude ? t.found : undefined
+    },
+    { key: 'same', icon: <IconLaptop size={22} />, title: t.same.title, body: t.same.body }
+  ]
+  return (
+    <div className="animate-fade-in">
+      <StepHeader title={t.title} body={t.body} />
+      <ChoiceCards label={t.title} choices={cards} value={choice} onChange={setChoice} />
+      {choice !== 'same' && (
+        <div className="mt-4 animate-fade-in">
+          <AgentStatus
+            key={choice}
+            test={async () => {
+              await save()
+              return window.api.testSummaryConnection()
+            }}
+            onModels={() => undefined}
+          />
+        </div>
+      )}
     </div>
   )
 }
