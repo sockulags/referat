@@ -529,6 +529,66 @@ async function main() {
   )
   await shot('after-delete')
 
+  // --- Fråga: questions about the recording, answered from the transcript.
+  await page.getByRole('button', { name: 'Fråga', exact: true }).first().click()
+  assert(
+    await seen(
+      'Fråga vad du vill om inspelningen. Svaret bygger på transkriptet och säger ungefär när något sades.',
+      3000
+    ),
+    'the Fråga tab invites a first question'
+  )
+  const questionField = page.getByLabel('Din fråga')
+  await questionField.fill('Vad sa Anna om annonsmallen?')
+  await questionField.press('Enter')
+  assert(
+    await seen('Anna tar fram en ny annonsmall till fredag (runt 0:06).', 15000),
+    'a question is answered from the transcript, with the time it was said'
+  )
+  const firstQuestionPrompt = await fetch('http://localhost:8000/__last-question').then((r) =>
+    r.text()
+  )
+  assert(
+    firstQuestionPrompt.includes('[0:06] ') &&
+      firstQuestionPrompt.endsWith('Fråga: Vad sa Anna om annonsmallen?'),
+    'the question reaches the model with the timestamped transcript'
+  )
+  await questionField.fill('Vad sa de om budgeten?')
+  await questionField.press('Enter')
+  assert(
+    await seen('Det nämndes inte i inspelningen.', 15000),
+    'a question about something not discussed is answered as not mentioned'
+  )
+  const followUpPrompt = await fetch('http://localhost:8000/__last-question').then((r) => r.text())
+  assert(
+    followUpPrompt.includes('Fråga: Vad sa Anna om annonsmallen?\nSvar: Anna tar fram'),
+    'over HTTP, a follow-up carries the earlier question and answer'
+  )
+  await shot('questions-tab')
+
+  await page.getByRole('button', { name: 'Spara som sammanfattning' }).first().click()
+  assert(
+    await seen('Svaret är sparat som sammanfattning', 5000),
+    'an answer can be saved as a summary'
+  )
+  await page
+    .getByRole('group', { name: 'Ny sammanfattning från mall' })
+    .getByRole('button', { name: 'Protokoll', exact: true })
+    .click()
+  const questionChip = await page
+    .locator('button[aria-pressed]', { hasText: 'Vad sa Anna om annonsmallen?' })
+    .waitFor({ state: 'visible', timeout: 40000 })
+    .then(() => true)
+    .catch(() => false)
+  assert(questionChip, 'the saved answer is a summary named after its question')
+  const protocolChip = await page
+    .locator('button[aria-pressed]', { hasText: /^Protokoll$/ })
+    .waitFor({ state: 'visible', timeout: 40000 })
+    .then(() => true)
+    .catch(() => false)
+  assert(protocolChip, 'a template chosen under Fråga adds a new summary')
+  await shot('summary-from-question')
+
   // Transcript tab renders the mock transcript.
   const transkript = page.getByText('Transkript', { exact: true })
   if (await transkript.count()) {

@@ -1,6 +1,6 @@
 // Storage: one folder per meeting under userData/meetings/<id>/.
-// Files: meta.json, audio.webm, transcript.json, levels.json, summaries.json
-// and one protocol-<mall>.md per generated summary.
+// Files: meta.json, audio.webm, transcript.json, levels.json, summaries.json,
+// questions.json and one protocol-<mall>.md per generated summary.
 // The folder listing is the index — no database.
 
 import { app } from 'electron'
@@ -21,6 +21,7 @@ import type {
   ActionItem,
   MeetingMeta,
   MeetingDetail,
+  MeetingQuestion,
   MeetingSummary,
   Transcript
 } from '../shared/types'
@@ -101,6 +102,10 @@ function actionItemsPath(id: string): string {
 
 /** Where 0.5 and earlier wrote the one and only protocol. */
 const LEGACY_PROTOCOL_FILE = 'protocol.md'
+
+function questionsPath(id: string): string {
+  return join(meetingDir(id), 'questions.json')
+}
 
 function summaryIndexPath(id: string): string {
   return join(meetingDir(id), 'summaries.json')
@@ -537,6 +542,52 @@ export function readActionItems(id: string): ActionItem[] | undefined {
 
 export function writeActionItems(id: string, items: ActionItem[]): void {
   writeJsonAtomic(actionItemsPath(id), items)
+}
+
+function isQuestion(value: unknown): value is MeetingQuestion {
+  const q = value as MeetingQuestion
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof q.id === 'string' &&
+    typeof q.question === 'string' &&
+    typeof q.answer === 'string' &&
+    typeof q.askedAt === 'string'
+  )
+}
+
+/** The questions asked about the meeting, oldest first. */
+export function readQuestions(id: string): MeetingQuestion[] {
+  return readJsonArray(questionsPath(id), isQuestion)
+}
+
+/** Store one more answered question and return it. */
+export function addQuestion(id: string, question: string, answer: string): MeetingQuestion {
+  const entry: MeetingQuestion = {
+    id: randomUUID(),
+    question,
+    answer,
+    askedAt: new Date().toISOString()
+  }
+  writeJsonAtomic(questionsPath(id), [...readQuestions(id), entry])
+  return entry
+}
+
+/** Note the summary a question's answer was saved as; returns the question, or undefined when gone. */
+export function markQuestionSaved(
+  id: string,
+  questionId: string,
+  summaryId: string
+): MeetingQuestion | undefined {
+  const questions = readQuestions(id)
+  const found = questions.find((q) => q.id === questionId)
+  if (!found) return undefined
+  const marked = { ...found, savedAs: summaryId }
+  writeJsonAtomic(
+    questionsPath(id),
+    questions.map((q) => (q.id === questionId ? marked : q))
+  )
+  return marked
 }
 
 export function deleteMeeting(id: string): void {

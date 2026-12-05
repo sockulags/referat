@@ -14,6 +14,9 @@ export const IPC = {
   resummarize: 'pipeline:resummarize',
   generateSummary: 'summaries:generate',
   deleteSummary: 'summaries:delete',
+  listQuestions: 'questions:list',
+  askQuestion: 'questions:ask',
+  saveAnswerAsSummary: 'questions:save-as-summary',
   extractActionItems: 'meetings:extract-action-items',
   updateActionItems: 'meetings:update-action-items',
   exportActionItems: 'meetings:export-action-items',
@@ -97,6 +100,7 @@ export const IPC = {
 
   // Events (main -> renderer)
   pipelineProgress: 'pipeline:progress',
+  questionProgress: 'questions:progress',
   updateDownloaded: 'updater:downloaded',
   localAiComponentProgress: 'local-ai:progress',
   callDetected: 'calls:detected',
@@ -111,6 +115,7 @@ export const IPC = {
 export type InvokeName = Exclude<
   keyof RendererApi,
   | 'onPipelineProgress'
+  | 'onQuestionProgress'
   | 'onUpdateDownloaded'
   | 'onLocalAiComponentProgress'
   | 'onCallDetected'

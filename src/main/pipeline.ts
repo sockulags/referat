@@ -52,7 +52,7 @@ import { liveTranscriptionDefault } from '../shared/live'
 import { addProjectSummary, buildProjectInput, PROJECT_OVERVIEW_PROMPT } from './projectSummary'
 import { extractActionItems, needsActionItems } from './actionItems'
 import { splitSummaryKind } from './summaryKind'
-import { AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
+import { ANSWER_TEMPLATE_ID, AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
@@ -357,7 +357,8 @@ async function generateSummaryText(
  * normal first run — gets one from the template chosen when recording started.
  */
 async function runSummaries(meetingId: string, transcript: Transcript): Promise<void> {
-  const existing = listSummaries(meetingId)
+  // A saved answer has no template to redo it from, so it stays as it is.
+  const existing = listSummaries(meetingId).filter((s) => s.templateId !== ANSWER_TEMPLATE_ID)
   if (existing.length === 0) {
     const template = getSummaryTemplate(readMeta(meetingId)?.templateId)
     const { markdown, kind } = await generateSummaryText(meetingId, transcript, template, '')

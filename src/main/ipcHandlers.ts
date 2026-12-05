@@ -1,7 +1,7 @@
 // Registers every IPC handler in the RendererApi contract.
 
-import { ipcMain, app, clipboard } from 'electron'
-import type { RendererApi } from '../shared/types'
+import { ipcMain, app, clipboard, BrowserWindow } from 'electron'
+import type { QuestionProgressEvent, RendererApi } from '../shared/types'
 import {
   applyDictationSettings,
   applySpeechModel,
@@ -27,6 +27,8 @@ import {
 } from './pipeline'
 import { exportProtocol, copyProtocol, exportActionItems, openFollowUpEmail } from './export'
 import { extractActionItems, saveActionItems } from './actionItems'
+import { askQuestion, closeQuestionSession, saveAnswerAsSummary } from './questions'
+import { classifyError } from './providers/shared'
 import { searchMeetings } from './search'
 import { applyOpenAtLogin } from './background'
 import { testTranscriptionConnection, transcribeLiveWindow } from './providers/transcription'
@@ -70,12 +72,21 @@ function withDictationGlossary<T>(result: T): T {
   return result
 }
 
+function sendQuestionProgress(event: QuestionProgressEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(IPC.questionProgress, event)
+  }
+}
+
 /** Called after app is ready. Registers all handlers exactly once. */
 export function registerIpcHandlers(): void {
   // ---- Meetings ----
   handle('listMeetings', () => storage.listMeetings())
   handle('getMeeting', (id) => storage.getMeeting(id))
-  handle('deleteMeeting', (id) => storage.deleteMeeting(id))
+  handle('deleteMeeting', (id) => {
+    closeQuestionSession(id)
+    storage.deleteMeeting(id)
+  })
   handle('searchMeetings', (query, filter) => searchMeetings(query, filter))
   handle('renameMeeting', (id, title) => storage.renameMeeting(id, title))
   handle('retryPipeline', (id) => retryPipeline(id))
@@ -84,6 +95,20 @@ export function registerIpcHandlers(): void {
     generateSummary(meetingId, templateId, focus)
   )
   handle('deleteSummary', (meetingId, summaryId) => storage.deleteSummary(meetingId, summaryId))
+  handle('listQuestions', (meetingId) => storage.readQuestions(meetingId))
+  handle('askQuestion', async (meetingId, question) => {
+    try {
+      const asked = await askQuestion(meetingId, question, (text) =>
+        sendQuestionProgress({ meetingId, text })
+      )
+      return { ok: true, question: asked }
+    } catch (err) {
+      return { ok: false, ...classifyError(err) }
+    }
+  })
+  handle('saveAnswerAsSummary', (meetingId, questionId) =>
+    saveAnswerAsSummary(meetingId, questionId)
+  )
   handle('extractActionItems', (meetingId) => extractActionItems(meetingId))
   handle('updateActionItems', (meetingId, items) => saveActionItems(meetingId, items))
   handle('exportActionItems', (meetingId, format) => exportActionItems(meetingId, format))

@@ -451,6 +451,29 @@ export interface PipelineProgressEvent {
   progress?: number
 }
 
+// ---------- Questions about a meeting ----------
+
+/** One question asked in the meeting's Fråga tab, with the answer it got. */
+export interface MeetingQuestion {
+  id: string
+  question: string
+  /** Markdown. */
+  answer: string
+  askedAt: string // ISO 8601
+  /** The summary the answer was saved as, if it was. */
+  savedAs?: string
+}
+
+/** A stored answer, or why there is none, in words the user can act on. */
+export type AskQuestionResult =
+  { ok: true; question: MeetingQuestion } | { ok: false; message: string; detail?: string }
+
+/** The answer so far, while it streams in. `text` is all of it, not a delta. */
+export interface QuestionProgressEvent {
+  meetingId: string
+  text: string
+}
+
 // ---------- Auto-update events (main -> renderer) ----------
 
 /** Emitted once an update has finished downloading and is staged to install. */
@@ -602,6 +625,15 @@ export interface RendererApi {
    * one can always be generated from the transcript.
    */
   deleteSummary(meetingId: string, summaryId: string): Promise<void>
+  /** The meeting's questions and answers, oldest first. */
+  listQuestions(meetingId: string): Promise<MeetingQuestion[]>
+  /**
+   * Ask about the meeting. The answer streams in as question progress events
+   * and resolves, stored, once it is complete. One question at a time.
+   */
+  askQuestion(meetingId: string, question: string): Promise<AskQuestionResult>
+  /** Store an answer as a new summary named after its question; returns the question marked saved. */
+  saveAnswerAsSummary(meetingId: string, questionId: string): Promise<MeetingQuestion>
   /**
    * Take the action items from the meeting's transcript, for meetings recorded
    * before this ran in the pipeline. Takes as long as a model call.
@@ -738,6 +770,8 @@ export interface RendererApi {
 
   // Events
   onPipelineProgress(cb: (e: PipelineProgressEvent) => void): () => void
+  /** Fires as an answer to a question streams in. */
+  onQuestionProgress(cb: (e: QuestionProgressEvent) => void): () => void
   /** Fires when a new version has been downloaded and is ready to install. */
   onUpdateDownloaded(cb: (e: UpdateDownloadedEvent) => void): () => void
   onLocalAiComponentProgress(cb: (e: LocalAiComponentStatus) => void): () => void

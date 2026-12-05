@@ -34,11 +34,12 @@ import { FOLLOW_UP_TEMPLATE_ID } from '../../../shared/templates'
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 import { AudioPlayer } from '../components/AudioPlayer'
 import { ActionItems } from '../components/ActionItems'
+import { QuestionsTab } from '../components/QuestionsTab'
 import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
 import { diffWords } from '../../../shared/wordDiff'
 
-type Tab = 'protocol' | 'transcript'
+type Tab = 'protocol' | 'transcript' | 'questions'
 
 /** The DOM id of a transcript segment, so a search hit can scroll to it. */
 function segmentDomId(startSec: number): string {
@@ -54,6 +55,9 @@ export function Meeting(): JSX.Element {
   const clearMeetingFocus = useApp((s) => s.clearMeetingFocus)
   // Opened from a search hit: start on its tab.
   const [tab, setTab] = useState<Tab>(focus?.tab ?? 'protocol')
+  // The Fråga tab reads its questions only once it has been opened.
+  const [questionsOpened, setQuestionsOpened] = useState(false)
+  if (tab === 'questions' && !questionsOpened) setQuestionsOpened(true)
   const audio = useMeetingAudio(meeting)
   const focusAt = focus?.atSec
   const seek = audio.available ? audio.seek : undefined
@@ -141,12 +145,29 @@ export function Meeting(): JSX.Element {
             <TabButton active={tab === 'transcript'} onClick={() => setTab('transcript')}>
               {strings.meeting.tabTranscript}
             </TabButton>
+            <TabButton active={tab === 'questions'} onClick={() => setTab('questions')}>
+              {strings.meeting.tabQuestions}
+            </TabButton>
           </div>
 
-          {tab === 'protocol' ? (
+          {tab === 'protocol' && (
             <ProtocolTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
-          ) : (
+          )}
+          {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
+          )}
+          {/* Mounted once opened, then kept while hidden, so an answer still streaming is there to come back to. */}
+          {questionsOpened && (
+            <div hidden={tab !== 'questions'}>
+              <QuestionsTab
+                meeting={meeting}
+                onChanged={load}
+                onSummaryStarted={async () => {
+                  setTab('protocol')
+                  await load()
+                }}
+              />
+            </div>
           )}
 
           {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}

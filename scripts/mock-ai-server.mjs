@@ -58,6 +58,7 @@ function asksForActionItems(prompt) {
 /** Automatisk asks the model to name the kind of recording on the first line. */
 function summaryAnswer(prompt) {
   if (asksForCorrection(prompt)) return correction(prompt)
+  if (asksAQuestion(prompt)) return questionAnswer(prompt)
   return prompt.includes('Skriv typen på första raden') ? `Typ: Möte med beslut\n\n${protocol}` : protocol
 }
 
@@ -73,15 +74,30 @@ function correction(prompt) {
     .join('\n')
 }
 
+/** A question from the meeting's Fråga tab. */
+function asksAQuestion(prompt) {
+  return prompt.startsWith('Du svarar på frågor om en inspelning')
+}
+
+/** Answers the newest question: about Anna from the transcript, anything else as not mentioned. */
+function questionAnswer(prompt) {
+  const question = prompt.split('Fråga: ').at(-1) ?? ''
+  return question.includes('Anna')
+    ? 'Anna tar fram en ny annonsmall till fredag (runt 0:06).'
+    : 'Det nämndes inte i inspelningen.'
+}
+
 /** The last summary prompt, so the E2E run can check what reached the model. */
 let lastPrompt = ''
+/** The last question prompt. */
+let lastQuestionPrompt = ''
 /** The last chat prompt of any kind. */
 let lastChatPrompt = ''
 
 const server = http.createServer((req, res) => {
-  if (req.url === '/__last-prompt') {
+  if (req.url === '/__last-prompt' || req.url === '/__last-question') {
     res.setHeader('content-type', 'text/plain; charset=utf-8')
-    res.end(lastPrompt)
+    res.end(req.url === '/__last-prompt' ? lastPrompt : lastQuestionPrompt)
     return
   }
   const delay = req.url?.includes('transcriptions')
@@ -103,7 +119,9 @@ const server = http.createServer((req, res) => {
       } catch {
         lastChatPrompt = ''
       }
-      if (!asksForActionItems(lastChatPrompt) && !asksForCorrection(lastChatPrompt)) {
+      if (asksAQuestion(lastChatPrompt)) {
+        lastQuestionPrompt = lastChatPrompt
+      } else if (!asksForActionItems(lastChatPrompt) && !asksForCorrection(lastChatPrompt)) {
         lastPrompt = lastChatPrompt
       }
     }

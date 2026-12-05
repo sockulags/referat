@@ -14,7 +14,13 @@ import {
   UserFacingError,
   WORK_TIMEOUT_MS
 } from './shared'
-import { AgentError, runOnce, TEXT_ONLY_INSTRUCTIONS } from './agent'
+import {
+  AgentError,
+  runOnce,
+  TEXT_ONLY_INSTRUCTIONS,
+  type AgentSession,
+  type AgentSessionOptions
+} from './agent'
 import { openClaudeSession, testClaude } from './claude'
 import { openCodexSession } from './codex'
 import { testCodex } from './codexStatus'
@@ -22,18 +28,42 @@ import { testCodex } from './codexStatus'
 const ANTHROPIC_DEFAULT_BASE = 'https://api.anthropic.com'
 const ANTHROPIC_VERSION = '2023-06-01'
 
+function agentOpener(
+  config: SummaryConfig
+): (options: AgentSessionOptions) => Promise<AgentSession> {
+  return config.backend === 'claude' ? openClaudeSession : openCodexSession
+}
+
+/** The agent's error as a user-facing one; anything else as it is. */
+export function userFacingAgentError(err: unknown): unknown {
+  return err instanceof AgentError ? new UserFacingError(err.message, err.detail) : err
+}
+
 /** One turn through the configured agent, with the agent's error as a user-facing one. */
 async function runAgent(config: SummaryConfig, prompt: string, timeoutMs: number): Promise<string> {
-  const open = config.backend === 'claude' ? openClaudeSession : openCodexSession
   try {
-    return await runOnce(open, prompt, {
+    return await runOnce(agentOpener(config), prompt, {
       model: config.model,
       instructions: TEXT_ONLY_INSTRUCTIONS,
       timeoutMs
     })
   } catch (err) {
-    if (err instanceof AgentError) throw new UserFacingError(err.message, err.detail)
-    throw err
+    throw userFacingAgentError(err)
+  }
+}
+
+/**
+ * A session with the configured agent that stays open across turns, for
+ * follow-up questions. Only for the Codex and Claude backends.
+ */
+export async function openSummaryAgent(
+  config: SummaryConfig,
+  instructions: string
+): Promise<AgentSession> {
+  try {
+    return await agentOpener(config)({ model: config.model, instructions })
+  } catch (err) {
+    throw userFacingAgentError(err)
   }
 }
 
@@ -186,16 +216,18 @@ export async function summarize(
 }
 
 /**
- * A short text job on the summary service — rewriting a dictation. The same
- * backends as summaries, with a timeout the caller chooses.
+ * A short text job on the summary service: rewriting a dictation, or a
+ * question to a backend that keeps no session. The same backends as
+ * summaries, with a timeout the caller chooses.
  */
-export async function rewriteWithSummaryProvider(
+export async function askSummaryProvider(
   prompt: string,
   config: SummaryConfig,
   timeoutMs: number
 ): Promise<string> {
   if (config.backend !== 'http') return runAgent(config, prompt, timeoutMs)
-  // Room for a rewrite of five minutes of speech, the longest a dictation is.
+  // Room for a rewrite of five minutes of speech, the longest a dictation is,
+  // and for an answer to a question.
   if (config.apiFlavor === 'anthropic') {
     return anthropicMessages(config, prompt, timeoutMs, 4096)
   }
