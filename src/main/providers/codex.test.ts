@@ -154,6 +154,7 @@ describe('openCodexSession', () => {
         mcp_servers: {},
         web_search: 'disabled',
         service_tier: 'default',
+        notify: [],
         features: { shell_tool: false, apps: false, plugins: false }
       }
     })
@@ -169,7 +170,9 @@ describe('openCodexSession', () => {
     expect(server.killed()).toBe(true)
     expect(mocks.rm).toHaveBeenCalledWith('C:\\Temp\\referat-codex-test', {
       recursive: true,
-      force: true
+      force: true,
+      maxRetries: 20,
+      retryDelay: 250
     })
   })
 

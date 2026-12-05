@@ -1,7 +1,7 @@
 ---
 intent: 2026-12-agent-summaries
-rev: 1
-built_on: spec@1
+rev: 2
+built_on: spec@2
 status: accepted
 source: files
 ---
@@ -45,10 +45,11 @@ i `src/main/providers/`; `summarize()` i `providers/summary.ts` väljer klient e
 `SummaryBackend` och `SummaryPreset` i `src/shared/types.ts`, migreringen i `src/main/settings.ts`.
 Sammanfattningsdelen av `views/Settings.tsx`, `views/Onboarding.tsx`, `components/ConnectionTest.tsx`.
 Förebild: `../wow/packages/provider-codex` (connection, process, compat, install) och
-`../wow/packages/provider-claude` (sdk, adapter). Packning: `electron-builder.yml` (asarUnpack för
-SDK:ns program).
+`../wow/packages/provider-claude` (sdk, adapter). Packning: `electron-builder.yml` utesluter
+SDK:ns program, som laddas ner vid behov (spec rev 2).
 
 Acceptance:
+
 - Givet installerad och inloggad Codex, när Testa anslutning körs, så visas version, konto och
   Fungerar, och en sammanfattning går genom `codex app-server` (spec: Agent, exempel 1).
 - Givet en Codex vars schema har alla fält referat använder men annan version, så fungerar den med
@@ -73,6 +74,7 @@ noteras i pull requesten. En agent-video av Sammanfattning i inställningarna oc
 Dependencies: none.
 
 Evidence and settled decisions:
+
 - Kopiera och skär ner wows kod, importera den inte (spec: Decisions, första punkten).
 - `codex exec`-vägen tas bort, ingen reserv (spec: Boundaries).
 - Rösten i agent-video: `provider: chatterbox`, `voice: C:/Users/lucas/Code/video/out/min-rost-2.webm`.
@@ -80,11 +82,12 @@ Evidence and settled decisions:
 Delivery target: pull request mot `main`.
 
 Open risks:
+
 - agent-video spelar in webbsidor; prova först att spela in renderern via `npm run dev` med
   låtsasdata. Fungerar det inte, stoppa och rapportera innan gränssnittet byggs vidare.
 - Inloggning för Claude när bara SDK:ns program finns: kontrollera hur SDK:n rapporterar saknad
   inloggning och vad användaren ska göra, och skriv det i felet.
-- SDK:ns program i asar: kontrollera att det startar ur den packade appen.
+- SDK:n i asar: kontrollera att den laddas ur den packade appen.
 
 ### U2 Mallen Automatisk som ny standard
 
@@ -101,6 +104,7 @@ Change surface: `src/main/summaryTemplates.ts` (ny inbyggd mall, `DEFAULT_TEMPLA
 `views/Meeting.tsx`.
 
 Acceptance:
+
 - Givet en ny inspelning utan projekt och utan aktivt mallval, så används Automatisk (spec:
   Anpassad, exempel 1).
 - Givet ett svar som börjar med `Typ: Föreläsning`, så sparas typen på sammanfattningen, raden
@@ -117,6 +121,7 @@ föreläsning och ett möte, där sammanfattningarna har olika struktur. En agen
 Dependencies: none.
 
 Evidence and settled decisions:
+
 - Typerna och `Typ:`-raden: spec, Decisions, punkten om Automatisk.
 
 Delivery target: pull request mot `main`.
@@ -138,6 +143,7 @@ i läget `summarize` bara om transkriptet saknar rättning), prompten bredvid ma
 `src/main/glossary.ts`, transkriptfliken i `views/Meeting.tsx`.
 
 Acceptance:
+
 - Givet "kuber netes" i ett segment och Kubernetes i ordlistan eller projekttexten, så står
   "Kubernetes" efter rättningen, och providerns text finns kvar (spec: Rättning, exempel 1).
 - Givet utfyllnadsord och omtag, så står de kvar (spec: Rättning, exempel 2).
@@ -153,6 +159,7 @@ Ground truth: `npm test` med tester för antalskontrollen, lagringen och samspel
 Dependencies: none.
 
 Evidence and settled decisions:
+
 - Ordlistan räknar i dag om från `originalText` (providerns text). Rättningen måste sparas som ett
   eget lager som ordlistan utgår från, annars raderar nästa ordlisteändring rättningen.
 - Rättningen skickas till samma backend som sammanfattningen och körs efter stopp (spec: Decisions).
@@ -160,6 +167,7 @@ Evidence and settled decisions:
 Delivery target: pull request mot `main`.
 
 Open risks:
+
 - Långa möten får inte plats i ett anrop: rätta i bitar om några hundra segment och kontrollera
   antalet per bit.
 
@@ -177,6 +185,7 @@ Change surface: ny flik i `views/Meeting.tsx` med komponenter enligt `docs/desig
 `enqueue(meetingId, 'add-summary', …)` i `pipeline.ts` för mallarna.
 
 Acceptance:
+
 - Givet ett färdigt möte, när användaren frågar "Vad sa Anna om budgeten?", så svarar agenten
   utifrån transkriptet med ungefärlig tid (spec: Frågor, exempel 1).
 - Givet en fråga om något som inte togs upp, så säger svaret det (spec: Frågor, exempel 2).
@@ -193,11 +202,13 @@ med en fråga mot mockservern; en agent-video av fliken.
 Dependencies: U1, för sessionsgränssnittet med strömmade svar.
 
 Evidence and settled decisions:
+
 - Layout: spec, Interface, Mötesvyn → Fråga.
 
 Delivery target: pull request mot `main`.
 
 Open risks:
+
 - Codex-sessioner som stängs efter en tid: starta om och bygg upp från `questions.json`, som wow
   gör vid timeout.
 
@@ -215,6 +226,7 @@ utifrån i stället för `recorder`), `stdio.py` (nya kommandon och händelser),
 `PROTOCOL.md`, tester under `dictation-engine/tests/`.
 
 Acceptance:
+
 - Givet inmatat ljud med tal och pauser, så kommer låsta stycken med tider som stämmer mot ljudets
   position inom 0,5 sekunder, och låst text ändras aldrig (spec: Live, exempel 1 och 2).
 - Givet stopp, så skrivs svansen ut och låses innan stoppet svarar (spec: Live, exempel 3).
@@ -229,12 +241,14 @@ under en samtidig diktering, med siffrorna i pull requesten.
 Dependencies: none.
 
 Evidence and settled decisions:
+
 - Transporten (rader i stdio med base64 eller en lokal socket) väljs efter mätningen (spec:
   Decisions). Siffrorna avgör, och valet skrivs i `PROTOCOL.md`.
 
 Delivery target: pull request mot `main`.
 
 Open risks:
+
 - Om dikteringen och mötet tillsammans gör att mötet halkar mer än 30 sekunder efter: låt
   dikteringen gå före och mötet köa, och skriv det i protokollet.
 
@@ -253,6 +267,7 @@ Change surface: `src/renderer/src/audio/recorder.ts` (PCM ur mixen), `audio/live
 och Transkribera om); `views/Meeting.tsx`, transkriptfliken.
 
 Acceptance:
+
 - Givet inbyggd transkribering under inspelning, så visas låst text normal och svansen nedtonad
   (spec: Live, exempel 1).
 - Givet ett låst stycke, så finns det i `live-transcript.jsonl` inom en sekund (spec: Live,
@@ -272,11 +287,13 @@ transkript mäts. En agent-video av inspelningsvyn och Transkribera om.
 Dependencies: U5, för möteslägets kommandon och händelser.
 
 Evidence and settled decisions:
+
 - Låsta styckens tider ska vara i inspelningens tid, så att diariseringens matchning fungerar som
   för dagens transkript.
 
 Delivery target: pull request mot `main`.
 
 Open risks:
+
 - PCM ur WebAudio i renderer: om ett AudioWorklet inte går att ladda under Electrons
   säkerhetsinställningar, rapportera innan en annan väg väljs.

@@ -540,7 +540,6 @@ export const strings = {
       agentModelHint:
         'Lämna tomt för att låta agenten välja. Testa anslutningen för att se vilka modeller kontot har.',
       status: {
-        notTested: 'Inte testad än',
         version: 'Version',
         account: 'Konto'
       },
@@ -549,6 +548,7 @@ export const strings = {
       updateCodexManual:
         'Uppdatera Codex med kommandot nedan, eller på samma sätt som det installerades:',
       codexLogin: 'Öppna en terminal och kör codex login, och testa sedan igen.',
+      installCodex: 'Så installerar du Codex',
       downloadClaude: 'Ladda ner Claude-programmet',
       downloadingClaude: 'Laddar ner…',
       downloadClaudeHint:
@@ -556,7 +556,7 @@ export const strings = {
       downloadClaudeFailed: 'Claude-programmet kunde inte laddas ner',
       claudeLogin: 'Logga in',
       claudeLoginHint:
-        'Ett fönster med Claude Code öppnas. Skriv /login, följ stegen i webbläsaren och testa sedan igen här.',
+        'Ett fönster öppnas och webbläsaren visar inloggningen. Logga in där och testa sedan igen här.',
       advanced: 'Avancerat: mallar',
       templatesHint:
         'En mall är instruktionen som styr vad sammanfattningen blir. Du väljer mall när du startar ett möte, och kan skapa fler sammanfattningar av samma möte efteråt.',

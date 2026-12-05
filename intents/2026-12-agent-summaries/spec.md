@@ -1,6 +1,6 @@
 ---
 intent: 2026-12-agent-summaries
-rev: 1
+rev: 2
 built_on: intent@1
 status: accepted
 ---
@@ -141,7 +141,11 @@ Frågor om inspelningen
 - Nya filer i mötesmappen: `live-transcript.jsonl` (låsta stycken under inspelning) och
   `questions.json` (frågor och svar).
 - Agenten får aldrig verktyg, filer, skal, webb, plugins, MCP-servrar eller användarens egen
-  Codex- eller Claude-konfiguration. Varje körning sker i en tom tillfällig mapp.
+  Codex- eller Claude-konfiguration. Varje körning sker i en tom tillfällig mapp. Undantag:
+  Codex läser användarens globala instruktionsfil `$CODEX_HOME/AGENTS.md`, eftersom ingen
+  inställning i app-servern stänger av den utan att också ta bort inloggningen. Den är text, inte
+  en förmåga; allt i `config.toml` som kan göra något (`notify`, MCP-servrar, verktyg, webb,
+  historik) stängs av för tråden.
 - Inga nycklar för Codex eller Claude lagras av referat; inloggningen är verktygets egen.
 - Frågor över flera möten, uppföljning av uppgifter och ändrad talaridentifiering ingår inte.
 - `codex exec`-vägen tas bort när app-server-vägen finns; den behålls inte som reserv.
@@ -154,6 +158,11 @@ Frågor om inspelningen
   ett versionerat protokoll som går att kontrollera, medan `codex exec` styrs av flaggor som ändras
   mellan versioner. Rejected: att importera wows paket som beroende, eftersom wow inte publicerar
   dem och referat bara behöver text in och text ut; koden kopieras och skärs ner.
+- Claude Code-programmet som SDK:n kör (335 MB) packas inte med i installationen. referat laddar
+  ner det första gången Claude väljs, från npm, och kontrollerar det mot lockfilens
+  integritetshash. Rejected: att packa med det, eftersom installationen och varje uppdatering
+  då blir ungefär dubbelt så stora även för den som aldrig använder Claude; och att köra en
+  installerad `claude`, eftersom sammanfattningen då åter beror på användarens version.
 - Codex kräver fortfarande ett installerat `codex`. Referat letar efter det som i dag
   (`codexInstallCandidates`) och erbjuder uppdatering via npm bara när det installerats med npm.
   Rejected: att paketera Codex i installationen, eftersom inloggning och uppdateringar då skulle
@@ -215,3 +224,8 @@ Frågor om inspelningen
   vid timeout; samma hantering kopieras.
 
 ## Decision log
+
+rev 2 (2026-12-05): under leveransen av U1 bestämde ägaren att Claude-programmet laddas ner vid
+behov i stället för att packas med (det är 335 MB mot en installation på 118 MB), och att Codex
+får läsa den globala `AGENTS.md` eftersom app-servern inte kan stänga av den utan en egen
+`CODEX_HOME`, som skulle riskera användarens Codex-inloggning.

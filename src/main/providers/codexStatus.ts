@@ -14,6 +14,7 @@ import { join, win32 } from 'node:path'
 import type { AgentAction, ConnectionTestResult } from '../../shared/types'
 import { AgentError, runOnce, TEXT_ONLY_INSTRUCTIONS } from './agent'
 import {
+  CODEX_LOGIN_MESSAGE,
   CodexError,
   codexErrorMessage,
   codexExecutable,
@@ -196,13 +197,22 @@ async function modelNames(connected: CodexConnected): Promise<string[]> {
   }
 }
 
+/** What the user can do about a failure: install Codex, or log in. */
+function actionFor(err: unknown, message: string): AgentAction | undefined {
+  if (err instanceof CodexError && err.kind === 'not-found') return { kind: 'install-codex' }
+  if (message === CODEX_LOGIN_MESSAGE) return { kind: 'codex-login' }
+  return undefined
+}
+
 function failed(err: unknown, extra: Partial<ConnectionTestResult> = {}): ConnectionTestResult {
-  if (err instanceof CodexError) {
-    return { ok: false, message: codexErrorMessage(err), detail: err.detail, ...extra }
-  }
-  if (err instanceof AgentError)
-    return { ok: false, message: err.message, detail: err.detail, ...extra }
-  return { ok: false, message: 'Codex kunde inte testas', detail: String(err), ...extra }
+  const result: ConnectionTestResult =
+    err instanceof CodexError
+      ? { ok: false, message: codexErrorMessage(err), detail: err.detail }
+      : err instanceof AgentError
+        ? { ok: false, message: err.message, detail: err.detail }
+        : { ok: false, message: 'Codex kunde inte testas', detail: String(err) }
+  const action = actionFor(err, result.message)
+  return { ...result, ...(action ? { action } : {}), ...extra }
 }
 
 /**
@@ -239,7 +249,7 @@ export async function testCodex(model: string): Promise<ConnectionTestResult> {
     if (!read.account && read.requiresOpenaiAuth === true) {
       return {
         ok: false,
-        message: 'Codex är inte inloggat — kör codex login',
+        message: CODEX_LOGIN_MESSAGE,
         version,
         action: { kind: 'codex-login' }
       }

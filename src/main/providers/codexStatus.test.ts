@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   CODEX_NOTIFICATIONS,
   CODEX_REQUESTS,
   CODEX_UPDATE_VERSION,
   codexUpdateAction,
   isNpmInstall,
-  missingFromSchema
+  missingFromSchema,
+  testCodex
 } from './codexStatus'
 
 type Json = Record<string, unknown>
@@ -72,6 +73,22 @@ describe('missingFromSchema', () => {
 
   it('treats schema files it cannot read as missing everything', () => {
     expect(missingFromSchema(() => undefined)).toContain('thread/start')
+  })
+})
+
+describe('testCodex', () => {
+  it('links to the installation and names the places it searched when Codex is missing', async () => {
+    vi.stubEnv('REFERAT_CODEX_PATH', 'Z:/finns-inte/codex.exe')
+    try {
+      expect(await testCodex('')).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('Codex hittades inte'),
+        detail: expect.stringContaining('Z:/finns-inte/codex.exe'),
+        action: { kind: 'install-codex' }
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 

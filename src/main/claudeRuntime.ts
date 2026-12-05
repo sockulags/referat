@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto'
 import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, rename, rm } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -20,6 +20,8 @@ export const CLAUDE_RUNTIME_PACKAGE = '@anthropic-ai/claude-agent-sdk-win32-x64'
 export const CLAUDE_RUNTIME_INTEGRITY =
   'sha512-FzQA1zHbYJTtLR9nn1McwkGYeiEmroTmYjIg7xZqo5eweJ8U/DESZKR/QdfF04MXe2DF23oLL8WHjEa+WxbGQw=='
 const REGISTRY = 'https://registry.npmjs.org'
+/** A download that receives nothing for this long is given up. */
+const STALL_MS = 60_000
 
 export function claudeRuntimeUrl(): string {
   const name = CLAUDE_RUNTIME_PACKAGE.split('/')[1]
@@ -42,6 +44,21 @@ export function isClaudeRuntimeInstalled(): boolean {
 /** Whether a file's bytes match an npm integrity string ("sha512-<base64>"). */
 export function matchesIntegrity(digestBase64: string, integrity: string): boolean {
   return integrity === `sha512-${digestBase64}`
+}
+
+/** The program of an earlier SDK version, 335 MB that nothing uses any more. */
+async function removeOtherVersions(root: string): Promise<void> {
+  const current = `claude-${CLAUDE_RUNTIME_VERSION}`
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (
+      entry.isDirectory() &&
+      /^claude-\d+\.\d+\.\d+$/.test(entry.name) &&
+      entry.name !== current
+    ) {
+      await rm(join(root, entry.name), { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
 }
 
 let installing: Promise<void> | null = null
@@ -68,7 +85,9 @@ async function fetchRuntime(onProgress?: (fraction: number) => void): Promise<vo
   const archive = join(root, `claude-${stamp}.tgz`)
   const staging = join(root, `claude-${stamp}.staging`)
   try {
-    const response = await fetch(claudeRuntimeUrl())
+    const abort = new AbortController()
+    let stall = setTimeout(() => abort.abort(), STALL_MS)
+    const response = await fetch(claudeRuntimeUrl(), { signal: abort.signal })
     if (new URL(response.url).hostname !== 'registry.npmjs.org') {
       throw new Error(`Nedladdningen omdirigerades till ${new URL(response.url).hostname}`)
     }
@@ -82,9 +101,15 @@ async function fetchRuntime(onProgress?: (fraction: number) => void): Promise<vo
     source.on('data', (chunk: Buffer) => {
       hash.update(chunk)
       received += chunk.length
+      clearTimeout(stall)
+      stall = setTimeout(() => abort.abort(), STALL_MS)
       if (total > 0) onProgress?.(received / total)
     })
-    await pipeline(source, createWriteStream(archive, { flags: 'wx' }))
+    try {
+      await pipeline(source, createWriteStream(archive, { flags: 'wx' }))
+    } finally {
+      clearTimeout(stall)
+    }
     if (!matchesIntegrity(hash.digest('base64'), CLAUDE_RUNTIME_INTEGRITY)) {
       throw new Error('Claude-programmet klarade inte integritetskontrollen')
     }
@@ -95,6 +120,7 @@ async function fetchRuntime(onProgress?: (fraction: number) => void): Promise<vo
     await rm(runtimeDir(), { recursive: true, force: true })
     await mkdir(runtimeDir(), { recursive: true })
     await rename(program, claudeExecutablePath())
+    await removeOtherVersions(root)
   } finally {
     await rm(archive, { force: true }).catch(() => undefined)
     await rm(staging, { recursive: true, force: true }).catch(() => undefined)

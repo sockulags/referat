@@ -96,7 +96,9 @@ for either; keys saved for HTTP providers stay encrypted and are never sent to a
 **Codex** runs through `codex app-server`, using the Codex installed on the computer and its
 login (`codex login`). Each run is an ephemeral thread with a read-only sandbox and every
 switchable Codex tool turned off for that thread. Codex still reads your `config.toml`, but the
-thread overrides its MCP servers, tools, web search, history and service tier. **Testa
+thread overrides its MCP servers, tools, web search, history, `notify` program and service tier.
+Codex also still reads your global instructions in `~/.codex/AGENTS.md`; app-server has no
+setting that turns them off, so put nothing there you would not want in a summary prompt. **Testa
 anslutning** checks that the installed Codex has every part of the app-server protocol referat
 uses (from `codex app-server generate-json-schema`), shows its version, account and models, and
 runs one short turn with the chosen model. A Codex that lacks part of the protocol gets

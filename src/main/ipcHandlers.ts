@@ -34,7 +34,7 @@ import { testSummaryConnection } from './providers/summary'
 import { updateCodex } from './providers/codexStatus'
 import { resolveCodexExecutable } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
-import { installClaudeRuntime } from './claudeRuntime'
+import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { testDiarizationConnection } from './providers/diarization'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
@@ -200,7 +200,9 @@ export function registerIpcHandlers(): void {
   handle('openClaudeLogin', () => openClaudeLogin())
   handle('detectAgents', () => ({
     codex: 'executable' in resolveCodexExecutable(),
-    claude: hasClaudeLogin()
+    // Only a Claude that can answer right away is offered first; otherwise a
+    // user who skips the test would meet the missing program at the first meeting.
+    claude: hasClaudeLogin() && isClaudeRuntimeInstalled()
   }))
   handle('testDiarizationConnection', () =>
     testDiarizationConnection(settings.getDiarizationConfig())

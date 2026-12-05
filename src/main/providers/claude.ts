@@ -6,7 +6,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type {
@@ -27,6 +27,7 @@ import {
   type AgentSessionOptions,
   type AgentTurnOptions
 } from './agent'
+import { removeWorkDir } from './codex'
 
 const STDERR_LINES = 20
 
@@ -123,6 +124,7 @@ class ClaudeSession implements AgentSession {
   private readonly stderr: string[] = []
   private query: ClaudeQuery | null = null
   private iterator: AsyncIterator<SDKMessage> | null = null
+  private closed = false
   /** Read by the test: the version and account Claude Code reported. */
   version: string | null = null
   accountRequest: Promise<AccountInfo | undefined> = Promise.resolve(undefined)
@@ -146,6 +148,7 @@ class ClaudeSession implements AgentSession {
   }
 
   async send(prompt: string, options: AgentTurnOptions): Promise<string> {
+    if (this.closed) throw new AgentError('Claude-sessionen är stängd')
     const iterator = this.start()
     this.input.push(userMessage(prompt))
     const timer = setTimeout(() => this.abort.abort(), options.timeoutMs)
@@ -198,9 +201,10 @@ class ClaudeSession implements AgentSession {
   }
 
   close(): void {
+    this.closed = true
     this.input.end()
     this.query?.close()
-    void rm(this.workDir, { recursive: true, force: true }).catch(() => undefined)
+    removeWorkDir(this.workDir)
   }
 }
 
@@ -290,8 +294,8 @@ export function hasClaudeLogin(): boolean {
 }
 
 /**
- * Open Claude Code in a console window of its own, where the user logs in
- * with /login. Its login is stored where every Claude Code reads it.
+ * Run `claude auth login` in a console window of its own; it opens the
+ * browser to sign in. The login is stored where every Claude Code reads it.
  */
 export function openClaudeLogin(): void {
   if (!isClaudeRuntimeInstalled()) throw new Error('Claude-programmet är inte nedladdat')
@@ -299,7 +303,7 @@ export function openClaudeLogin(): void {
   // output; a detached child with ignored stdio could not be typed into.
   const child = spawn(
     process.env.COMSPEC ?? 'cmd.exe',
-    ['/d', '/c', 'start', '"Claude Code"', `"${claudeExecutablePath()}"`],
+    ['/d', '/c', 'start', '"Claude Code"', `"${claudeExecutablePath()}"`, 'auth', 'login'],
     { cwd: homedir(), detached: true, stdio: 'ignore', windowsVerbatimArguments: true }
   )
   child.unref()

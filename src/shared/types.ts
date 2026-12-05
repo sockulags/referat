@@ -406,11 +406,13 @@ export interface ConnectionTestResult {
 /**
  * - `update-codex`: the installed Codex lacks part of the protocol. `canRun`
  *   when referat can run `command` itself (an npm install).
+ * - `install-codex`: no Codex was found on the computer.
  * - `codex-login`, `claude-login`: the agent has no login to use.
  * - `download-claude`: the Claude Code program is not downloaded yet.
  */
 export type AgentAction =
   | { kind: 'update-codex'; command: string; canRun: boolean }
+  | { kind: 'install-codex' }
   | { kind: 'codex-login' }
   | { kind: 'claude-login' }
   | { kind: 'download-claude' }
@@ -418,7 +420,7 @@ export type AgentAction =
 /** Which agents this computer has, for the onboarding's preselection. */
 export interface DetectedAgents {
   codex: boolean
-  /** Claude Code has been logged in on this computer. */
+  /** Claude Code is logged in and its program is downloaded. */
   claude: boolean
 }
 

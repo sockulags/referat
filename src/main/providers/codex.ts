@@ -233,9 +233,30 @@ export const spawnCodexAppServer: SpawnCodex = (executable, cwd) => {
       exitListeners.push(listener)
     },
     kill: () => {
-      child.kill()
+      // End of input lets app-server exit by itself.
+      stdin.end()
+      if (exited || child.pid === undefined) return
+      if (invocation.verbatim) {
+        // Through cmd.exe, kill() would end only cmd.exe and leave the node
+        // and codex processes under it running; end the whole tree.
+        spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+          windowsHide: true,
+          stdio: 'ignore'
+        }).on('error', () => undefined)
+      } else child.kill()
     }
   }
+}
+
+/**
+ * Remove a session's temporary folder. On Windows the folder cannot go while
+ * the process that used it is still exiting, so the removal retries for a
+ * few seconds instead of failing silently at once.
+ */
+export function removeWorkDir(dir: string): void {
+  void rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(
+    () => undefined
+  )
 }
 
 // ---- JSON-RPC ----
@@ -351,12 +372,17 @@ export class CodexConnection {
 
 /**
  * Overrides config.toml for this thread: no MCP server of the user's, no web
- * search, no history, and every switchable tool off. The standard service tier
- * is pinned too, so an organisation's `service_tier = "ultrafast"` never
- * reaches a model that lacks that tier.
+ * search, no history, no `notify` program after a turn, and every switchable
+ * tool off. The standard service tier is pinned too, so an organisation's
+ * `service_tier = "ultrafast"` never reaches a model that lacks that tier.
+ *
+ * Codex still reads the user's global instructions (`$CODEX_HOME/AGENTS.md`);
+ * no setting turns that off short of another CODEX_HOME, which would take the
+ * login with it. The owner accepted it: it is text, not a capability.
  */
 export const TEXT_ONLY_CONFIG = {
   mcp_servers: {},
+  notify: [],
   web_search: 'disabled',
   service_tier: 'default',
   history: { persistence: 'none' },
@@ -405,9 +431,7 @@ export async function connectCodex(
 ): Promise<CodexConnected> {
   const executable = codexExecutable()
   const workDir = await mkdtemp(join(tmpdir(), 'referat-codex-'))
-  const dispose = (): void => {
-    void rm(workDir, { recursive: true, force: true }).catch(() => undefined)
-  }
+  const dispose = (): void => removeWorkDir(workDir)
   let connection: CodexConnection | undefined
   try {
     connection = new CodexConnection(spawnCodex(executable, workDir))
@@ -490,6 +514,10 @@ class CodexSession implements AgentSession {
         options.timeoutMs
       )
     })
+    // Either can settle while turn/start is still pending; the race below
+    // reports it, so neither may count as unhandled meanwhile.
+    timeout.catch(() => undefined)
+    turn.done.catch(() => undefined)
     try {
       await connection.request('turn/start', {
         threadId: this.threadId,
@@ -542,6 +570,8 @@ export async function openCodexSession(
 
 // ---- Errors ----
 
+export const CODEX_LOGIN_MESSAGE = 'Codex är inte inloggat — kör codex login'
+
 /** A message the user can act on, from what Codex reported. */
 export function codexErrorMessage(err: CodexError): string {
   if (err.kind === 'not-found') {
@@ -560,7 +590,7 @@ export function codexErrorMessage(err: CodexError): string {
     detail.includes('unauthorized') ||
     detail.includes('401')
   ) {
-    return 'Codex är inte inloggat — kör codex login'
+    return CODEX_LOGIN_MESSAGE
   }
 
   if (detail.includes('ultrafast')) {

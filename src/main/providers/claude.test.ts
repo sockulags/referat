@@ -120,7 +120,9 @@ describe('openClaudeSession', () => {
     expect(fake.closed()).toBe(true)
     expect(mocks.rm).toHaveBeenCalledWith('C:\\Temp\\referat-claude-test', {
       recursive: true,
-      force: true
+      force: true,
+      maxRetries: 20,
+      retryDelay: 250
     })
   })
 
@@ -148,6 +150,13 @@ describe('openClaudeSession', () => {
     await expect(failure).rejects.toBeInstanceOf(AgentError)
     await expect(failure).rejects.toMatchObject({ message: 'Logga in i Claude Code' })
     session.close()
+  })
+
+  it('refuses a turn after the session is closed', async () => {
+    const fake = fakeQuery([])
+    const session = await openClaudeSession({ model: '', instructions: '' }, fake.create)
+    session.close()
+    await expect(session.send('x', { timeoutMs: 1000 })).rejects.toBeInstanceOf(AgentError)
   })
 
   it('refuses to start before the program is downloaded', async () => {

@@ -8,6 +8,8 @@ import { IconAlert, IconCheck } from './icons'
 import { ErrorDetail } from './ErrorDetail'
 
 const t = strings.settings.summary
+/** Codex's own repository, which explains every way to install it. */
+const CODEX_INSTALL_URL = 'https://github.com/openai/codex'
 
 /**
  * "Testa anslutning" for an agent backend: the result with the agent's version
@@ -49,7 +51,13 @@ export function AgentStatus({
   return (
     <div className="flex flex-col gap-3">
       <div>
-        <Button variant="secondary" size="sm" onClick={retest} loading={busy === 'test'}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={retest}
+          loading={busy === 'test'}
+          disabled={busy !== null && busy !== 'test'}
+        >
           {busy === 'test' ? strings.settings.testing : strings.settings.testConnection}
         </Button>
       </div>
@@ -149,6 +157,18 @@ function ActionRow({
           </code>
         </div>
       )
+    case 'install-codex':
+      return (
+        <div className={box}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void window.api.openExternal(CODEX_INSTALL_URL).catch(() => undefined)}
+          >
+            {t.installCodex}
+          </Button>
+        </div>
+      )
     case 'codex-login':
       return <p className={box}>{t.codexLogin}</p>
     case 'download-claude':
@@ -164,7 +184,11 @@ function ActionRow({
       return (
         <div className={box}>
           <p>{t.claudeLoginHint}</p>
-          <Button variant="primary" size="sm" onClick={() => void window.api.openClaudeLogin()}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void window.api.openClaudeLogin().catch(() => undefined)}
+          >
             {t.claudeLogin}
           </Button>
         </div>
