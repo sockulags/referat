@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Project, SummaryTemplate } from './types'
 import { resolveStartTemplateId } from './projects'
+import { builtInTemplates } from '../main/summaryTemplates'
 
 const templates: SummaryTemplate[] = [
   { id: 'protokoll', name: 'Protokoll', promptTemplate: '', builtIn: true },
@@ -13,6 +14,10 @@ function project(defaultTemplateId: string): Project {
 }
 
 describe('resolveStartTemplateId', () => {
+  it('starts a new recording with Automatisk when nothing else is chosen', () => {
+    expect(resolveStartTemplateId(builtInTemplates(), {})).toBe('automatisk')
+  })
+
   it('uses what the user picked for this recording first', () => {
     expect(
       resolveStartTemplateId(templates, {

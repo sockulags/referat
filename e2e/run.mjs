@@ -463,6 +463,15 @@ async function main() {
   assert(protocolHeading, 'protocol tab renders the mock protocol ("Sammanfattning" heading)')
   const decision = await seen('Introduktionsdagen flyttas till den 15:e.', 5000)
   assert(decision, 'protocol tab renders a mock decision bullet')
+  // A new recording starts with Automatisk; the kind it named shows, its line does not.
+  assert(
+    await seen('Tolkad som: Möte med beslut', 5000),
+    'an Automatisk summary shows what the recording was taken for'
+  )
+  assert(
+    (await page.getByText(/^Typ:/).count()) === 0,
+    'the "Typ:" line is not part of the summary text'
+  )
 
   // --- A second summary of the same meeting: another template, and a focus
   // that narrows it to one part of the meeting.
@@ -498,7 +507,8 @@ async function main() {
   )
   const chips = await page.locator('button[aria-pressed]').allTextContents()
   assert(
-    chips.some((c) => c.includes('Protokoll')) && chips.some((c) => c.includes('Uppföljningsmejl')),
+    chips.some((c) => c.includes('Automatisk')) &&
+      chips.some((c) => c.includes('Uppföljningsmejl')),
     `both summaries are listed side by side (chips: ${JSON.stringify(chips)})`
   )
   await shot('two-summaries')

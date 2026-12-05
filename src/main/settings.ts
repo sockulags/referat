@@ -20,6 +20,7 @@ import {
   builtInTemplates,
   DEFAULT_PROMPT_TEMPLATE,
   DEFAULT_TEMPLATE_ID,
+  PROTOCOL_TEMPLATE_ID,
   SUPERSEDED_PROMPTS
 } from './summaryTemplates'
 import { isLiveTranscriptionOn } from '../shared/live'
@@ -98,7 +99,7 @@ function normalizeTemplates(stored: unknown, legacyPrompt?: string): SummaryTemp
   if (list.length === 0) {
     if (legacyPrompt && legacyPrompt !== DEFAULT_PROMPT_TEMPLATE) {
       return builtIns.map((t) =>
-        t.id === DEFAULT_TEMPLATE_ID ? { ...t, promptTemplate: legacyPrompt } : t
+        t.id === PROTOCOL_TEMPLATE_ID ? { ...t, promptTemplate: legacyPrompt } : t
       )
     }
     return builtIns
@@ -126,7 +127,7 @@ function migratedBackend(stored: unknown): Partial<StoredSummary> {
   return stored === 'codex-cli' ? { backend: 'codex' } : {}
 }
 
-/** Fall back to the protocol template when the stored id no longer exists. */
+/** Fall back to the default template when the stored id no longer exists. */
 function resolveDefaultId(templates: SummaryTemplate[], stored: unknown): string {
   if (typeof stored === 'string' && templates.some((t) => t.id === stored)) return stored
   return templates.some((t) => t.id === DEFAULT_TEMPLATE_ID) ? DEFAULT_TEMPLATE_ID : templates[0].id
@@ -208,7 +209,12 @@ function load(): StoredSettings {
           ...parsed.summary,
           ...migratedBackend(parsed.summary?.backend),
           templates,
-          defaultTemplateId: resolveDefaultId(templates, storedSummary?.defaultTemplateId)
+          // A 0.5 user had only the protocol, so that is the template they chose.
+          defaultTemplateId: resolveDefaultId(
+            templates,
+            storedSummary?.defaultTemplateId ??
+              (storedSummary?.promptTemplate !== undefined ? PROTOCOL_TEMPLATE_ID : undefined)
+          )
         },
         diarization: { ...base.diarization, ...parsed.diarization },
         dictation: { ...base.dictation, ...parsed.dictation },

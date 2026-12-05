@@ -8,7 +8,7 @@ import type { ActionItem, MeetingDetail, MeetingSummary } from '../shared/types'
 import { formatDueDate } from '../shared/dates'
 import { FOLLOW_UP_TEMPLATE_ID } from '../shared/templates'
 import { getMeeting } from './storage'
-import { DEFAULT_TEMPLATE_ID } from './summaryTemplates'
+import { AUTOMATIC_TEMPLATE_ID, PROTOCOL_TEMPLATE_ID } from './summaryTemplates'
 import { openExternalSafe } from './security'
 import { UserFacingError } from './providers/shared'
 
@@ -147,8 +147,9 @@ export function actionItemsAsList(items: ActionItem[], now: Date = new Date()): 
 }
 
 /**
- * A protocol as it leaves the app. The protocol template no longer writes
- * action items itself, so the corrected list is added under its own heading.
+ * A protocol as it leaves the app. The protocol and Automatisk templates do
+ * not write action items themselves, so the corrected list is added under its
+ * own heading.
  * A protocol that already has the heading (written before the list existed,
  * or by an edited template) is left as it is, and other templates are never
  * touched.
@@ -160,7 +161,7 @@ export function exportedMarkdown(
 ): string {
   const list = actionItemsAsList(meeting.actionItems ?? [], now)
   if (
-    summary.templateId !== DEFAULT_TEMPLATE_ID ||
+    (summary.templateId !== PROTOCOL_TEMPLATE_ID && summary.templateId !== AUTOMATIC_TEMPLATE_ID) ||
     !list ||
     /^#{1,3}\s+Actionpunkter\b/im.test(summary.markdown)
   ) {

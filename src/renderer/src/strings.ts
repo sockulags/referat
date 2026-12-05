@@ -283,6 +283,7 @@ export const strings = {
     newSummaryCreate: 'Skapa sammanfattning',
     summaryGenerating: 'Skapar sammanfattningen…',
     summaryFocusLabel: (focus: string): string => `Fokus: ${focus}`,
+    summaryKindLabel: (kind: string): string => `Tolkad som: ${kind}`,
     transcriptEmpty: 'Transkriptet är inte klart än.',
     searchTranscript: 'Sök i transkriptet',
     noMatches: 'Inga träffar',

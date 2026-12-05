@@ -55,6 +55,11 @@ function asksForActionItems(prompt) {
   return prompt.includes('Svara endast med en JSON-lista')
 }
 
+/** Automatisk asks the model to name the kind of recording on the first line. */
+function summaryAnswer(prompt) {
+  return prompt.includes('Skriv typen på första raden') ? `Typ: Möte med beslut\n\n${protocol}` : protocol
+}
+
 /** The last summary prompt, so the E2E run can check what reached the model. */
 let lastPrompt = ''
 /** The last chat prompt of any kind. */
@@ -104,7 +109,7 @@ const server = http.createServer((req, res) => {
                   role: 'assistant',
                   content: asksForActionItems(lastChatPrompt)
                     ? JSON.stringify(actionItems)
-                    : protocol
+                    : summaryAnswer(lastChatPrompt)
                 },
                 finish_reason: 'stop'
               }

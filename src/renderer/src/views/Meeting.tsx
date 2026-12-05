@@ -474,10 +474,13 @@ function ProtocolTab({
             </Button>
           </div>
 
-          {selected.focus && (
-            <p className="pb-3 text-sm text-fg-muted">
-              {strings.meeting.summaryFocusLabel(selected.focus)}
-            </p>
+          {(selected.kind || selected.focus) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 pb-3 text-sm text-fg-muted">
+              {selected.kind && (
+                <p data-testid="summary-kind">{strings.meeting.summaryKindLabel(selected.kind)}</p>
+              )}
+              {selected.focus && <p>{strings.meeting.summaryFocusLabel(selected.focus)}</p>}
+            </div>
           )}
 
           <Card className="px-8 py-9 sm:px-10">
