@@ -55,6 +55,9 @@ export function Meeting(): JSX.Element {
   const clearMeetingFocus = useApp((s) => s.clearMeetingFocus)
   // Opened from a search hit: start on its tab.
   const [tab, setTab] = useState<Tab>(focus?.tab ?? 'protocol')
+  // The Fråga tab reads its questions only once it has been opened.
+  const [questionsOpened, setQuestionsOpened] = useState(false)
+  if (tab === 'questions' && !questionsOpened) setQuestionsOpened(true)
   const audio = useMeetingAudio(meeting)
   const focusAt = focus?.atSec
   const seek = audio.available ? audio.seek : undefined
@@ -153,17 +156,19 @@ export function Meeting(): JSX.Element {
           {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
           )}
-          {/* Kept mounted while hidden, so an answer still streaming is there to come back to. */}
-          <div hidden={tab !== 'questions'}>
-            <QuestionsTab
-              meeting={meeting}
-              onChanged={load}
-              onSummaryStarted={async () => {
-                setTab('protocol')
-                await load()
-              }}
-            />
-          </div>
+          {/* Mounted once opened, then kept while hidden, so an answer still streaming is there to come back to. */}
+          {questionsOpened && (
+            <div hidden={tab !== 'questions'}>
+              <QuestionsTab
+                meeting={meeting}
+                onChanged={load}
+                onSummaryStarted={async () => {
+                  setTab('protocol')
+                  await load()
+                }}
+              />
+            </div>
+          )}
 
           {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
         </>
