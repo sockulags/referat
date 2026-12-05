@@ -125,14 +125,51 @@ export async function correctTranscript(
   const corrected: string[] = [...texts]
   for (const chunk of correctionChunks(texts)) {
     const answer = await correct(numberedLines(chunk.map((i) => texts[i])))
+    if (!answer.trim()) {
+      throw new UserFacingError('Rättningen hoppades över: modellen gav ett tomt svar')
+    }
     const lines = parseNumberedLines(answer, chunk.length)
     if (!lines) {
+      // The detail names counts, not text: it is stored with the meeting's metadata.
+      const numbered = answer.split(/\r?\n/).filter((l) => /^\s*\[\d+\]/.test(l)).length
       throw new UserFacingError(
         'Rättningen hoppades över: svaret hade inte samma antal segment som transkriptet',
-        answer.slice(0, 2000)
+        `Väntade ${chunk.length} numrerade rader (segment ${chunk[0] + 1}–${chunk.at(-1)! + 1}), fick ${numbered}.`
       )
     }
     chunk.forEach((segmentIndex, i) => (corrected[segmentIndex] = lines[i]))
   }
   return applyCorrection(transcript, corrected)
+}
+
+/**
+ * Carry a finished correction over to the transcript as it is now. The
+ * correction can take minutes, and meanwhile the user may have renamed a
+ * speaker, which writes the transcript too. Only the text fields are taken;
+ * null when the segments are no longer the ones that were corrected.
+ */
+export function withCorrectionFrom(current: Transcript, corrected: Transcript): Transcript | null {
+  const same =
+    current.segments.length === corrected.segments.length &&
+    current.segments.every(
+      (seg, i) =>
+        seg.startSec === corrected.segments[i].startSec &&
+        seg.endSec === corrected.segments[i].endSec &&
+        (seg.originalText ?? seg.text) ===
+          (corrected.segments[i].originalText ?? corrected.segments[i].text)
+    )
+  if (!same) return null
+  const textOf = <T extends Transcript | TranscriptSegment>(target: T, source: T): T => {
+    const next = { ...target, text: source.text }
+    delete next.originalText
+    delete next.correctedText
+    if (source.originalText !== undefined) next.originalText = source.originalText
+    if (source.correctedText !== undefined) next.correctedText = source.correctedText
+    return next
+  }
+  return {
+    ...textOf(current, corrected),
+    segments: current.segments.map((seg, i) => textOf(seg, corrected.segments[i])),
+    corrected: true
+  }
 }

@@ -5,7 +5,8 @@ import {
   correctTranscript,
   correctionChunks,
   keepsTheWords,
-  parseNumberedLines
+  parseNumberedLines,
+  withCorrectionFrom
 } from './transcriptCorrection'
 import { applyGlossary } from './glossary'
 
@@ -60,6 +61,15 @@ describe('correctTranscript', () => {
     expect(before.segments.map((s) => s.text)).toEqual(['ett', 'två', 'tre'])
   })
 
+  it('says so when the model answered nothing, and names counts, not text, on a mismatch', async () => {
+    await expect(correctTranscript(transcript('ett'), async () => '  ')).rejects.toThrow(
+      'Rättningen hoppades över: modellen gav ett tomt svar'
+    )
+    await expect(
+      correctTranscript(transcript('ett', 'två'), answering('Ett hemligt ord.'))
+    ).rejects.toMatchObject({ rawDetail: 'Väntade 2 numrerade rader (segment 1–2), fick 1.' })
+  })
+
   it('checks every chunk of a long meeting', async () => {
     const texts = Array.from({ length: 400 }, (_, i) => `mening nummer ${i} som är ganska lång`)
     const correct = vi.fn(async (input: string) => input)
@@ -77,6 +87,25 @@ describe('applyCorrection', () => {
     expect(after.segments[0].text).toBe(before.segments[0].text)
     expect(after.segments[0]).not.toHaveProperty('correctedText')
     expect(after.corrected).toBe(true)
+  })
+})
+
+describe('withCorrectionFrom', () => {
+  const before = transcript('kuber netes', 'eh ja')
+  const corrected = applyCorrection(before, ['Kubernetes', 'Eh, ja.'])
+
+  it('keeps what changed meanwhile, such as a renamed speaker', () => {
+    const renamed = { ...before, speakers: { S1: 'Anna' } }
+    const merged = withCorrectionFrom(renamed, corrected)!
+    expect(merged.speakers).toEqual({ S1: 'Anna' })
+    expect(merged.corrected).toBe(true)
+    expect(merged.segments.map((s) => s.text)).toEqual(['Kubernetes', 'Eh, ja.'])
+    expect(merged.segments[0].originalText).toBe('kuber netes')
+  })
+
+  it('drops the correction when the segments are no longer the ones corrected', () => {
+    expect(withCorrectionFrom(transcript('något annat', 'eh ja'), corrected)).toBeNull()
+    expect(withCorrectionFrom(transcript('kuber netes'), corrected)).toBeNull()
   })
 })
 

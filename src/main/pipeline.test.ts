@@ -8,7 +8,11 @@ vi.mock('electron', () => ({
   app: { getPath: () => '' }
 }))
 
-const meta = { id: 'm1', status: 'recorded', durationSec: 60 }
+const meta: { id: string; status: string; durationSec: number; warning?: { message: string } } = {
+  id: 'm1',
+  status: 'recorded',
+  durationSec: 60
+}
 let transcript: Transcript | undefined
 const metaUpdates: Record<string, unknown>[] = []
 
@@ -127,6 +131,7 @@ beforeEach(() => {
   correctionAnswer = (lines) =>
     lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
   correctionCalls.mockClear()
+  delete meta.warning
   templateId = 't'
   vi.mocked(addSummary).mockClear()
 })
@@ -201,6 +206,17 @@ describe('pipeline diarization', () => {
     const warning = metaUpdates.find((patch) => patch.warning)?.warning as { message: string }
     expect(warning.message).toMatch(/^Rättningen hoppades över/)
     expect(addSummary).toHaveBeenCalled()
+  })
+
+  it('clears a skipped-correction warning once a later correction works', async () => {
+    diarizationConfig.enabled = false
+    transcript = { ...fresh }
+    meta.warning = { message: 'Rättningen hoppades över: modellen gav ett tomt svar' }
+
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(transcript).toMatchObject({ corrected: true })
+    expect(metaUpdates).toContainEqual({ warning: undefined })
   })
 
   it('does not correct a transcript again when the summary is redone', async () => {

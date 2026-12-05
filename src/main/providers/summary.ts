@@ -81,7 +81,8 @@ function renderPrompt(
   // untouched.
   prompt = prompt.replace(/\n{3,}/g, '\n\n').trim()
   return prompt.includes('{{transcript}}')
-    ? prompt.replaceAll('{{transcript}}', transcript)
+    ? // A function, so "$&" or "$'" in what was said is not read as a pattern.
+      prompt.replaceAll('{{transcript}}', () => transcript)
     : `${prompt}\n\n${transcript}`
 }
 

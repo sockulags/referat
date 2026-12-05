@@ -108,6 +108,13 @@ describe('summarize (openai-compatible)', () => {
     expect((body.messages as { content: string }[])[0].content).toBe('Sammanfatta:\nMÖTESTEXT')
   })
 
+  it('puts a transcript with "$" sequences in as it was said', async () => {
+    const calls = recordFetch([json({ choices: [{ message: { content: 'ok' } }] })])
+    await summarize("det kostar $& och $' dollar", baseConfig(), req())
+    const content = (bodyOf(calls[0]).messages as { content: string }[])[0].content
+    expect(content).toBe("Sammanfatta:\ndet kostar $& och $' dollar")
+  })
+
   it('appends the transcript when the template has no {{transcript}} token', async () => {
     const calls = recordFetch([json({ choices: [{ message: { content: 'ok' } }] })])
     await summarize('BODY', baseConfig(), req({ promptTemplate: 'Instruktion utan token' }))
