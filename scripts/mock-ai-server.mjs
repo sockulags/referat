@@ -81,8 +81,7 @@ function asksAQuestion(prompt) {
 
 /** Answers the newest question: about Anna from the transcript, anything else as not mentioned. */
 function questionAnswer(prompt) {
-  const question = prompt.split('
-Fråga: ').at(-1) ?? ''
+  const question = prompt.split('Fråga: ').at(-1) ?? ''
   return question.includes('Anna')
     ? 'Anna tar fram en ny annonsmall till fredag (runt 0:06).'
     : 'Det nämndes inte i inspelningen.'
