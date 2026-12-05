@@ -8,7 +8,11 @@ vi.mock('electron', () => ({
   app: { getPath: () => '' }
 }))
 
-const meta = { id: 'm1', status: 'recorded', durationSec: 60 }
+const meta: { id: string; status: string; durationSec: number; warning?: { message: string } } = {
+  id: 'm1',
+  status: 'recorded',
+  durationSec: 60
+}
 let transcript: Transcript | undefined
 const metaUpdates: Record<string, unknown>[] = []
 
@@ -67,7 +71,17 @@ const diarize = vi.fn()
 vi.mock('./providers/transcription', () => ({ transcribe: (...a: unknown[]) => transcribe(...a) }))
 vi.mock('./providers/diarization', () => ({ diarize: (...a: unknown[]) => diarize(...a) }))
 let summaryAnswer = '# Protokoll'
-vi.mock('./providers/summary', () => ({ summarize: async () => summaryAnswer }))
+/** How the model answers the correction: by default every line, capitalized. */
+let correctionAnswer = (lines: string): string =>
+  lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
+const correctionCalls = vi.fn()
+vi.mock('./providers/summary', () => ({
+  summarize: async (text: string, _config: unknown, request: { promptTemplate: string }) => {
+    if (!request.promptTemplate.startsWith('Du rättar')) return summaryAnswer
+    correctionCalls(text)
+    return correctionAnswer(text)
+  }
+}))
 const extractActionItems = vi.fn()
 let actionItemsStored = false
 vi.mock('./actionItems', () => ({
@@ -114,6 +128,10 @@ beforeEach(() => {
   extractActionItems.mockResolvedValue([])
   actionItemsStored = false
   summaryAnswer = '# Protokoll'
+  correctionAnswer = (lines) =>
+    lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
+  correctionCalls.mockClear()
+  delete meta.warning
   templateId = 't'
   vi.mocked(addSummary).mockClear()
 })
@@ -159,6 +177,55 @@ describe('pipeline diarization', () => {
     enqueue('m1')
     await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
     expect(metaUpdates.some((patch) => patch.warning)).toBe(true)
+  })
+
+  it('corrects a new transcript before the summary is written', async () => {
+    diarizationConfig.enabled = false
+    transcribe.mockResolvedValue(fresh)
+
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(correctionCalls).toHaveBeenCalledWith('[1] hej\n[2] då')
+    expect(transcript).toMatchObject({ corrected: true, text: 'Hej Då' })
+    expect(transcript!.segments.map((s) => [s.text, s.originalText, s.startSec])).toEqual([
+      ['Hej', 'hej', 0],
+      ['Då', 'då', 2]
+    ])
+    expect(metaUpdates.some((patch) => patch.warning)).toBe(false)
+  })
+
+  it('summarizes the uncorrected transcript, with a warning, when the correction does not fit', async () => {
+    diarizationConfig.enabled = false
+    transcribe.mockResolvedValue(fresh)
+    correctionAnswer = () => '[1] Hej då'
+
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(transcript).not.toHaveProperty('corrected')
+    expect(transcript!.segments.map((s) => s.text)).toEqual(['hej', 'då'])
+    const warning = metaUpdates.find((patch) => patch.warning)?.warning as { message: string }
+    expect(warning.message).toMatch(/^Rättningen hoppades över/)
+    expect(addSummary).toHaveBeenCalled()
+  })
+
+  it('clears a skipped-correction warning once a later correction works', async () => {
+    diarizationConfig.enabled = false
+    transcript = { ...fresh }
+    meta.warning = { message: 'Rättningen hoppades över: modellen gav ett tomt svar' }
+
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(transcript).toMatchObject({ corrected: true })
+    expect(metaUpdates).toContainEqual({ warning: undefined })
+  })
+
+  it('does not correct a transcript again when the summary is redone', async () => {
+    diarizationConfig.enabled = false
+    transcript = { ...fresh, corrected: true }
+
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(correctionCalls).not.toHaveBeenCalled()
   })
 
   it('takes the action items from a new transcript', async () => {

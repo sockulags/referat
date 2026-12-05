@@ -52,7 +52,8 @@ import { liveTranscriptionDefault } from '../shared/live'
 import { addProjectSummary, buildProjectInput, PROJECT_OVERVIEW_PROMPT } from './projectSummary'
 import { extractActionItems, needsActionItems } from './actionItems'
 import { splitSummaryKind } from './summaryKind'
-import { AUTOMATIC_TEMPLATE_ID } from './summaryTemplates'
+import { AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
+import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
  * 'diarize' = re-run diarization on the existing transcript, then summarize.
@@ -270,6 +271,55 @@ export function applyGlossaryToMeeting(meetingId: string): number | null {
   return hits
 }
 
+const CORRECTION_SKIPPED = 'Rättningen hoppades över'
+
+/**
+ * Let the summary's backend correct misheard words and punctuation in a
+ * transcript that has not been corrected yet. A failure is a warning: the
+ * summary is still written, from the uncorrected transcript, and the next
+ * re-summarize tries again.
+ */
+async function runCorrection(meetingId: string): Promise<void> {
+  const transcript = readTranscript(meetingId)
+  if (!transcript || transcript.corrected || transcript.segments.length === 0) return
+  const projectId = readMeta(meetingId)?.projectId
+  try {
+    const corrected = await correctTranscript(transcript, (lines) =>
+      summarize(lines, getSummaryConfig(), {
+        promptTemplate: CORRECTION_PROMPT,
+        glossary: glossaryPromptBlock(termsForProject(projectId)),
+        project: projectPromptBlock(getProject(projectId)),
+        focus: ''
+      })
+    )
+    // Merged onto the transcript as it is now: a speaker renamed meanwhile stays renamed.
+    const current = readTranscript(meetingId)
+    const merged = current && withCorrectionFrom(current, corrected)
+    if (!merged) {
+      // Left uncorrected; the next re-summarize tries again.
+      console.warn(`[pipeline] ${meetingId}: transcript changed during correction, result dropped`)
+      return
+    }
+    writeTranscript(meetingId, merged)
+    if (readMeta(meetingId)?.warning?.message.startsWith(CORRECTION_SKIPPED)) {
+      updateMeta(meetingId, { warning: undefined })
+    }
+  } catch (err) {
+    // Another warning (diarization) says more about the meeting; keep it.
+    const warning = readMeta(meetingId)?.warning
+    if (warning && !warning.message.startsWith(CORRECTION_SKIPPED)) return
+    const { message, detail } = classifyError(err)
+    updateMeta(meetingId, {
+      warning: {
+        message: message.startsWith(CORRECTION_SKIPPED)
+          ? message
+          : `${CORRECTION_SKIPPED}: ${message}`,
+        detail
+      }
+    })
+  }
+}
+
 /**
  * Run one summary through the provider. Rejects an empty answer rather than
  * storing it: reasoning-heavy models can burn the whole context budget on
@@ -433,13 +483,16 @@ async function runJob(job: Job): Promise<void> {
 
   applySourceAttribution(meetingId)
 
+  updateMeta(meetingId, { status: 'summarizing' })
+  emit({ meetingId, status: 'summarizing' })
+
+  await runCorrection(meetingId)
+
   // Correct misheard terms before summarizing. This also runs for a plain
   // re-summarize, so editing the glossary and pressing "update protocol" is
   // enough to re-correct the transcript along with the minutes.
   applyGlossaryToMeeting(meetingId)
 
-  updateMeta(meetingId, { status: 'summarizing' })
-  emit({ meetingId, status: 'summarizing' })
   try {
     const transcript = readTranscript(meetingId)
     if (!transcript) throw new Error('Transkript saknas — kan inte sammanfatta')

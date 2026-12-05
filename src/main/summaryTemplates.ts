@@ -221,6 +221,33 @@ Regler:
 Transkription:
 {{transcript}}`
 
+/**
+ * The AI correction of a transcript before it is summarized. Not a template:
+ * users cannot pick or edit it. The segments arrive as numbered lines and must
+ * come back as exactly as many (see transcriptCorrection.ts).
+ */
+export const CORRECTION_PROMPT = `Du rättar en automatisk transkribering av tal. Varje rad nedan är ett segment
+och börjar med sitt nummer inom hakparentes.
+
+Rätta bara:
+- ord som transkriberingen har hört fel, särskilt namn, produkter och facktermer; använd
+  ordlistan och bakgrunden nedan när de finns,
+- stavning, stor bokstav och skiljetecken.
+
+Behåll allt annat ordagrant. Utfyllnadsord som "eh" och "liksom", omtag, upprepningar,
+talspråk och ordföljd står kvar. Skriv inte om, förkorta inte och lägg inte till något.
+Slå aldrig ihop och dela aldrig segment, även när en mening fortsätter på nästa rad.
+
+Svara med exakt samma antal rader, i samma ordning och med samma nummer inom hakparentes,
+och ingenting annat.
+
+{{projekt}}
+
+{{ordlista}}
+
+Segment:
+{{transcript}}`
+
 /** The seeded templates, in the order they appear in every picker. */
 export function builtInTemplates(): SummaryTemplate[] {
   return [

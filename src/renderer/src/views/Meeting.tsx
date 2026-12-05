@@ -36,6 +36,7 @@ import { AudioPlayer } from '../components/AudioPlayer'
 import { ActionItems } from '../components/ActionItems'
 import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
+import { diffWords } from '../../../shared/wordDiff'
 
 type Tab = 'protocol' | 'transcript'
 
@@ -821,7 +822,6 @@ function TranscriptTab({
                   key={`${seg.startSec}-${i}`}
                   segment={seg}
                   query={query}
-                  terms={terms}
                   speakerName={name}
                   suggestedName={suggestedName}
                   onRenameSpeaker={renameSpeaker}
@@ -967,7 +967,6 @@ function isDefaultSpeakerName(name: string): boolean {
 function SegmentRow({
   segment,
   query,
-  terms,
   speakerName,
   suggestedName,
   onRenameSpeaker,
@@ -976,8 +975,6 @@ function SegmentRow({
 }: {
   segment: TranscriptSegment
   query: string
-  /** Glossary terms, used to mark the words this segment had corrected. */
-  terms?: GlossaryTerm[]
   /** Display name for the segment's speaker, when diarization ran. */
   speakerName?: string
   /** Name suggested by voice recognition, when the speaker is still unnamed. */
@@ -1075,7 +1072,7 @@ function SegmentRow({
           {query.trim()
             ? highlight(segment.text, query)
             : segment.originalText
-              ? markCorrections(segment.text, terms ?? [])
+              ? markChanges(segment.originalText, segment.text)
               : segment.text}
         </p>
       </div>
@@ -1084,41 +1081,25 @@ function SegmentRow({
 }
 
 /**
- * Mark the glossary's spellings in a segment the glossary rewrote, so a
- * correction is visible rather than silent. Only runs when the segment
- * actually changed, and search highlighting takes precedence.
+ * Mark the words the AI correction or the glossary changed, with what was
+ * heard on hover, so a correction is visible rather than silent. Only runs
+ * when the segment actually changed, and search highlighting takes precedence.
  */
-function markCorrections(text: string, terms: GlossaryTerm[]): JSX.Element[] | string {
-  const names = terms.map((t) => t.canonical).filter(Boolean)
-  if (names.length === 0) return text
-  // Longest first so "Azure DevOps" is marked as one term, not two.
-  const pattern = [...names]
-    .sort((a, b) => b.length - a.length)
-    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|')
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${pattern})(?![\\p{L}\\p{N}_])`, 'gu')
-
-  const parts: JSX.Element[] = []
-  let idx = 0
-  let key = 0
-  let m = re.exec(text)
-  if (!m) return text
-  while (m) {
-    if (m.index > idx) parts.push(<span key={key++}>{text.slice(idx, m.index)}</span>)
-    parts.push(
+function markChanges(heard: string, text: string): (JSX.Element | string)[] {
+  return diffWords(heard, text).flatMap((part, n) => {
+    const space = n > 0 ? [' '] : []
+    if (part.heard === undefined) return [...space, part.text]
+    return [
+      ...space,
       <span
-        key={key++}
-        title={strings.meeting.glossaryCorrectedTitle}
+        key={n}
+        title={part.heard ? strings.meeting.heardAs(part.heard) : strings.meeting.addedWords}
         className="underline decoration-dotted decoration-1 underline-offset-2 decoration-fg-subtle"
       >
-        {m[0]}
+        {part.text}
       </span>
-    )
-    idx = m.index + m[0].length
-    m = re.exec(text)
-  }
-  if (idx < text.length) parts.push(<span key={key}>{text.slice(idx)}</span>)
-  return parts
+    ]
+  })
 }
 
 /** Highlight query matches without dangerouslySetInnerHTML. */
