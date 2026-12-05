@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   RendererApi,
   PipelineProgressEvent,
+  QuestionProgressEvent,
   UpdateDownloadedEvent,
   LocalAiComponentStatus,
   CallEvent,
@@ -36,6 +37,9 @@ const api: RendererApi = {
   resummarize: invoke('resummarize'),
   generateSummary: invoke('generateSummary'),
   deleteSummary: invoke('deleteSummary'),
+  listQuestions: invoke('listQuestions'),
+  askQuestion: invoke('askQuestion'),
+  saveAnswerAsSummary: invoke('saveAnswerAsSummary'),
   extractActionItems: invoke('extractActionItems'),
   updateActionItems: invoke('updateActionItems'),
   exportActionItems: invoke('exportActionItems'),
@@ -103,6 +107,7 @@ const api: RendererApi = {
 
   // Events
   onPipelineProgress: listen<PipelineProgressEvent>(IPC.pipelineProgress),
+  onQuestionProgress: listen<QuestionProgressEvent>(IPC.questionProgress),
   onUpdateDownloaded: listen<UpdateDownloadedEvent>(IPC.updateDownloaded),
   onLocalAiComponentProgress: listen<LocalAiComponentStatus>(IPC.localAiComponentProgress),
   onCallDetected: listen<CallEvent>(IPC.callDetected),

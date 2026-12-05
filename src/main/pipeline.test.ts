@@ -14,6 +14,7 @@ const meta: { id: string; status: string; durationSec: number; warning?: { messa
   durationSec: 60
 }
 let transcript: Transcript | undefined
+let summaries: { id: string; templateId: string; focus: string }[] = []
 const metaUpdates: Record<string, unknown>[] = []
 
 vi.mock('./storage', () => ({
@@ -21,7 +22,7 @@ vi.mock('./storage', () => ({
   audioSegmentPaths: () => ['a.webm', 'b.webm'],
   hasTranscript: () => transcript !== undefined,
   listMeetings: () => [],
-  listSummaries: () => [],
+  listSummaries: () => summaries,
   readLevelEnvelope: () => undefined,
   readMeta: () => meta,
   readTranscript: () => transcript,
@@ -90,7 +91,7 @@ vi.mock('./actionItems', () => ({
 }))
 
 const { enqueue } = await import('./pipeline')
-const { addSummary } = await import('./storage')
+const { addSummary, updateSummaryMarkdown } = await import('./storage')
 
 const fresh: Transcript = {
   language: 'sv',
@@ -133,7 +134,9 @@ beforeEach(() => {
   correctionCalls.mockClear()
   delete meta.warning
   templateId = 't'
+  summaries = []
   vi.mocked(addSummary).mockClear()
+  vi.mocked(updateSummaryMarkdown).mockClear()
 })
 
 describe('pipeline diarization', () => {
@@ -226,6 +229,31 @@ describe('pipeline diarization', () => {
     enqueue('m1', 'summarize')
     await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
     expect(correctionCalls).not.toHaveBeenCalled()
+  })
+
+  it('leaves an answer saved from Fråga as it is when the summaries are redone', async () => {
+    diarizationConfig.enabled = false
+    transcript = { ...fresh, corrected: true }
+    summaries = [
+      { id: 's1', templateId: 't', focus: '' },
+      { id: 'a1', templateId: 'fraga', focus: '' }
+    ]
+
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(vi.mocked(updateSummaryMarkdown).mock.calls.map((call) => call[1])).toEqual(['s1'])
+    expect(addSummary).not.toHaveBeenCalled()
+  })
+
+  it('makes a summary when the only ones left are saved answers', async () => {
+    diarizationConfig.enabled = false
+    transcript = { ...fresh, corrected: true }
+    summaries = [{ id: 'a1', templateId: 'fraga', focus: '' }]
+
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(updateSummaryMarkdown).not.toHaveBeenCalled()
+    expect(addSummary).toHaveBeenCalled()
   })
 
   it('takes the action items from a new transcript', async () => {

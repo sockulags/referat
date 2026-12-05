@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { Transcript } from '../shared/types'
 import {
+  addQuestion,
   addSummary,
   clearProject,
   createMeeting,
@@ -14,6 +15,7 @@ import {
   listSummaries,
   readActionItems,
   readMeta,
+  readQuestions,
   readTranscript,
   renameSpeaker,
   setMeetingProject,
@@ -98,6 +100,26 @@ describe('action items', () => {
       JSON.stringify([item, { id: 'a2', text: 'utan ägare' }])
     )
     expect(readActionItems(MEETING_ID)).toEqual([item])
+  })
+})
+
+describe('questions', () => {
+  it('appends to questions.json and reads the questions back, oldest first', () => {
+    expect(readQuestions(MEETING_ID)).toEqual([])
+    const first = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten (runt 1:20).')
+    const second = addQuestion(MEETING_ID, 'Och sedan?', 'Inget mer.')
+    expect(readQuestions(MEETING_ID)).toEqual([first, second])
+    expect(first).toMatchObject({ question: 'Vad sa Anna?', answer: 'Om budgeten (runt 1:20).' })
+    expect(existsSync(join(userData, 'meetings', MEETING_ID, 'questions.json'))).toBe(true)
+  })
+
+  it('drops entries that are not questions', () => {
+    const kept = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten.')
+    writeFileSync(
+      join(userData, 'meetings', MEETING_ID, 'questions.json'),
+      JSON.stringify([kept, { id: 'q2', question: 'utan svar' }, 'text'])
+    )
+    expect(readQuestions(MEETING_ID)).toEqual([kept])
   })
 })
 

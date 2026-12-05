@@ -238,6 +238,22 @@ export const strings = {
   meeting: {
     tabProtocol: 'Protokoll',
     tabTranscript: 'Transkript',
+    tabQuestions: 'Fråga',
+    questionsList: 'Frågor och svar',
+    questionsEmpty:
+      'Fråga vad du vill om inspelningen. Svaret bygger på transkriptet och säger ungefär när något sades.',
+    questionsLoadFailed: 'De tidigare frågorna kunde inte läsas',
+    questionLabel: 'Din fråga',
+    questionPlaceholder: 'T.ex. Vad sa Anna om budgeten?',
+    questionAsk: 'Fråga',
+    questionThinking: 'Läser transkriptet…',
+    questionFailed: 'Frågan kunde inte besvaras',
+    questionSaveAsSummary: 'Spara som sammanfattning',
+    questionSavedShort: 'Sparad',
+    questionSaved: 'Svaret är sparat som sammanfattning',
+    questionSaveFailed: 'Svaret kunde inte sparas',
+    questionTemplates: 'Ny sammanfattning:',
+    questionTemplatesLabel: 'Ny sammanfattning från mall',
     renameHint: 'Klicka för att byta namn',
     summariesAllDeleted:
       'Du har tagit bort alla sammanfattningar av det här mötet. Transkriptet finns kvar — skapa en ny sammanfattning från valfri mall.',

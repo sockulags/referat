@@ -6,7 +6,7 @@
 // The prompt says so, frames the text, and shows exactly that case.
 
 import type { SummaryConfig } from '../settings'
-import { rewriteWithSummaryProvider } from './summary'
+import { askSummaryProvider } from './summary'
 
 /**
  * The dictation engine types the raw text instead once its time is up, and an
@@ -66,7 +66,7 @@ export async function rewriteDictation(
   config: SummaryConfig,
   timeoutMs = REWRITE_TIMEOUT_MS
 ): Promise<string> {
-  const answer = await rewriteWithSummaryProvider(
+  const answer = await askSummaryProvider(
     dictationRewritePrompt(text, instruction, glossaryBlock),
     config,
     timeoutMs

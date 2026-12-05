@@ -12,6 +12,12 @@ export const PROTOCOL_TEMPLATE_ID = 'protokoll'
 /** Lets the model decide what kind of recording it is and how to summarize it. */
 export const AUTOMATIC_TEMPLATE_ID = 'automatisk'
 
+/**
+ * Marks a summary saved from an answer in the Fråga tab. No template has this
+ * id, and a re-summarize leaves these summaries as they are.
+ */
+export const ANSWER_TEMPLATE_ID = 'fraga'
+
 /** The template a meeting uses when nothing else has been chosen. */
 export const DEFAULT_TEMPLATE_ID = AUTOMATIC_TEMPLATE_ID
 

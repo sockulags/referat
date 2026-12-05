@@ -47,6 +47,7 @@ import { readViskaConfig, runViskaImport, viskaConfigPath } from './viskaImport'
 import { mergeImportedDictation, recordViskaImport } from './settings'
 import { addGlossaryEntry } from './glossary'
 import { applyNativeTheme, titleBarOverlay, trackTitleBar } from './titleBar'
+import { closeQuestionSession } from './questions'
 
 // Test hook: E2E harnesses point userData at a scratch directory so runs are
 // isolated and repeatable. Also keeps `electron out/main` dev runs from
@@ -396,6 +397,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  closeQuestionSession()
   stopAllLocalAiComponents()
   shutdownDictation()
   isQuitting = true

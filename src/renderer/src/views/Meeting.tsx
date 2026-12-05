@@ -34,11 +34,12 @@ import { FOLLOW_UP_TEMPLATE_ID } from '../../../shared/templates'
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 import { AudioPlayer } from '../components/AudioPlayer'
 import { ActionItems } from '../components/ActionItems'
+import { QuestionsTab } from '../components/QuestionsTab'
 import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
 import { diffWords } from '../../../shared/wordDiff'
 
-type Tab = 'protocol' | 'transcript'
+type Tab = 'protocol' | 'transcript' | 'questions'
 
 /** The DOM id of a transcript segment, so a search hit can scroll to it. */
 function segmentDomId(startSec: number): string {
@@ -141,12 +142,26 @@ export function Meeting(): JSX.Element {
             <TabButton active={tab === 'transcript'} onClick={() => setTab('transcript')}>
               {strings.meeting.tabTranscript}
             </TabButton>
+            <TabButton active={tab === 'questions'} onClick={() => setTab('questions')}>
+              {strings.meeting.tabQuestions}
+            </TabButton>
           </div>
 
-          {tab === 'protocol' ? (
+          {tab === 'protocol' && (
             <ProtocolTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
-          ) : (
+          )}
+          {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
+          )}
+          {tab === 'questions' && (
+            <QuestionsTab
+              meeting={meeting}
+              onChanged={load}
+              onSummaryStarted={async () => {
+                setTab('protocol')
+                await load()
+              }}
+            />
           )}
 
           {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
