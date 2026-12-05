@@ -252,6 +252,7 @@ export const strings = {
     questionSavedShort: 'Sparad',
     questionSaved: 'Svaret är sparat som sammanfattning',
     questionSaveFailed: 'Svaret kunde inte sparas',
+    questionSummaryFailed: 'Sammanfattningen kunde inte startas',
     questionTemplates: 'Ny sammanfattning:',
     questionTemplatesLabel: 'Ny sammanfattning från mall',
     renameHint: 'Klicka för att byta namn',

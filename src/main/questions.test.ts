@@ -7,10 +7,12 @@ vi.mock('electron', () => ({ app: { getPath: () => '' } }))
 
 let transcript: Transcript
 const stored = new Map<string, MeetingQuestion[]>()
-const addSummary = vi.fn()
+const addSummary = vi.fn((..._a: unknown[]) => ({ id: 'sum1' }))
+const deleted = new Set<string>()
 
 vi.mock('./storage', () => ({
-  readMeta: (id: string) => ({ id, title: 'Rekryteringsmöte', createdAt: '2026-10-09T08:00:00Z' }),
+  readMeta: (id: string) =>
+    deleted.has(id) ? null : { id, title: 'Rekryteringsmöte', createdAt: '2026-10-09T08:00:00Z' },
   readTranscript: () => transcript,
   readQuestions: (id: string) => stored.get(id) ?? [],
   addQuestion: (id: string, question: string, answer: string) => {
@@ -18,7 +20,12 @@ vi.mock('./storage', () => ({
     stored.set(id, [...(stored.get(id) ?? []), entry])
     return entry
   },
-  addSummary: (...a: unknown[]) => addSummary(...a)
+  addSummary: (...a: unknown[]) => addSummary(...a),
+  markQuestionSaved: (id: string, questionId: string, summaryId: string) => {
+    const list = stored.get(id) ?? []
+    const found = list.find((q) => q.id === questionId)
+    return found && { ...found, savedAs: summaryId }
+  }
 }))
 
 let config = { backend: 'codex', model: '' }
@@ -28,9 +35,13 @@ vi.mock('./settings', () => ({ getSummaryConfig: () => config }))
 class FakeSession implements AgentSession {
   prompts: string[] = []
   closed = false
+  /** Set to hold the next turn until the test calls it. */
+  hold: Promise<void> | null = null
   constructor(private readonly answers: (string | Error)[]) {}
   async send(prompt: string, options: AgentTurnOptions): Promise<string> {
     this.prompts.push(prompt)
+    if (this.hold) await this.hold
+    if (this.closed) throw new AgentError('Codex avslutades')
     const answer = this.answers.shift() ?? 'svar'
     if (answer instanceof Error) throw answer
     const half = Math.ceil(answer.length / 2)
@@ -77,7 +88,9 @@ const meetingTranscript: Transcript = {
 }
 
 beforeEach(() => {
+  vi.useRealTimers()
   closeQuestionSession()
+  deleted.clear()
   transcript = meetingTranscript
   stored.clear()
   sessions.length = 0
@@ -154,6 +167,52 @@ describe('askQuestion with an agent', () => {
     expect(sessions[1].prompts[0].endsWith('Fråga: Andra frågan?')).toBe(true)
   })
 
+  it('clears what a failed turn streamed before the new session answers', async () => {
+    nextAnswers = [['Första.', new AgentError('Codex avslutades')], ['Andra.']]
+    await askQuestion('m1', 'Första frågan?', () => undefined)
+    const streamed: string[] = []
+
+    await askQuestion('m1', 'Andra frågan?', (t) => streamed.push(t))
+
+    expect(streamed).toEqual(['', '', 'And', 'Andra.'])
+  })
+
+  it('does not redo a question whose meeting was deleted meanwhile', async () => {
+    await askQuestion('m1', 'Första frågan?', () => undefined)
+    let release = (): void => undefined
+    sessions[0].hold = new Promise((resolve) => (release = resolve))
+
+    const asking = askQuestion('m1', 'Andra frågan?', () => undefined)
+    await vi.waitFor(() => expect(sessions[0].prompts).toHaveLength(2))
+    deleted.add('m1')
+    closeQuestionSession('m1')
+    release()
+
+    await expect(asking).rejects.toThrow('Codex avslutades')
+    expect(sessions).toHaveLength(1)
+    expect(stored.get('m1')).toHaveLength(1)
+  })
+
+  it('leaves another meeting alone when one meeting is deleted', async () => {
+    await askQuestion('m1', 'Fråga?', () => undefined)
+    closeQuestionSession('m2')
+    expect(sessions[0].closed).toBe(false)
+    closeQuestionSession('m1')
+    expect(sessions[0].closed).toBe(true)
+  })
+
+  it('closes a session after ten quiet minutes', async () => {
+    vi.useFakeTimers()
+    await askQuestion('m1', 'Fråga?', () => undefined)
+    vi.advanceTimersByTime(9 * 60_000)
+    expect(sessions[0].closed).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    expect(sessions[0].closed).toBe(true)
+
+    await askQuestion('m1', 'En till?', () => undefined)
+    expect(sessions).toHaveLength(2)
+  })
+
   it('does not wait a second time after a timeout', async () => {
     nextAnswers = [['Första.', new AgentError('Codex svarar inte (timeout)')]]
     await askQuestion('m1', 'Första frågan?', () => undefined)
@@ -187,6 +246,8 @@ describe('askQuestion with an agent', () => {
     nextAnswers = [['  ']]
     await expect(askQuestion('m1', 'Fråga?', () => undefined)).rejects.toThrow('tomt svar')
     expect(stored.get('m1')).toBeUndefined()
+    // The session saw a question that was never stored.
+    expect(sessions[0].closed).toBe(true)
   })
 })
 
@@ -210,8 +271,9 @@ describe('saving an answer as a summary', () => {
   it('names the summary after the question', async () => {
     await askQuestion('m1', 'Vad sa Anna om budgeten?', () => undefined)
 
-    saveAnswerAsSummary('m1', 'q1')
+    const marked = saveAnswerAsSummary('m1', 'q1')
 
+    expect(marked).toMatchObject({ id: 'q1', savedAs: 'sum1' })
     expect(addSummary).toHaveBeenCalledWith('m1', {
       templateId: 'fraga',
       templateName: 'Vad sa Anna om budgeten?',

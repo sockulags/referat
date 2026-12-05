@@ -13,6 +13,7 @@ import {
   dismissSpeakerSuggestion,
   listMeetings,
   listSummaries,
+  markQuestionSaved,
   readActionItems,
   readMeta,
   readQuestions,
@@ -111,6 +112,14 @@ describe('questions', () => {
     expect(readQuestions(MEETING_ID)).toEqual([first, second])
     expect(first).toMatchObject({ question: 'Vad sa Anna?', answer: 'Om budgeten (runt 1:20).' })
     expect(existsSync(join(userData, 'meetings', MEETING_ID, 'questions.json'))).toBe(true)
+  })
+
+  it('marks the summary an answer was saved as', () => {
+    const first = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten.')
+    const second = addQuestion(MEETING_ID, 'Och sedan?', 'Inget mer.')
+    expect(markQuestionSaved(MEETING_ID, first.id, 'sum1')).toEqual({ ...first, savedAs: 'sum1' })
+    expect(readQuestions(MEETING_ID)).toEqual([{ ...first, savedAs: 'sum1' }, second])
+    expect(markQuestionSaved(MEETING_ID, 'gone', 'sum2')).toBeUndefined()
   })
 
   it('drops entries that are not questions', () => {

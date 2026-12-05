@@ -460,6 +460,8 @@ export interface MeetingQuestion {
   /** Markdown. */
   answer: string
   askedAt: string // ISO 8601
+  /** The summary the answer was saved as, if it was. */
+  savedAs?: string
 }
 
 /** A stored answer, or why there is none, in words the user can act on. */
@@ -630,8 +632,8 @@ export interface RendererApi {
    * and resolves, stored, once it is complete. One question at a time.
    */
   askQuestion(meetingId: string, question: string): Promise<AskQuestionResult>
-  /** Store an answer as a new summary named after its question. */
-  saveAnswerAsSummary(meetingId: string, questionId: string): Promise<void>
+  /** Store an answer as a new summary named after its question; returns the question marked saved. */
+  saveAnswerAsSummary(meetingId: string, questionId: string): Promise<MeetingQuestion>
   /**
    * Take the action items from the meeting's transcript, for meetings recorded
    * before this ran in the pipeline. Takes as long as a model call.

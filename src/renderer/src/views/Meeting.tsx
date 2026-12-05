@@ -153,7 +153,8 @@ export function Meeting(): JSX.Element {
           {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
           )}
-          {tab === 'questions' && (
+          {/* Kept mounted while hidden, so an answer still streaming is there to come back to. */}
+          <div hidden={tab !== 'questions'}>
             <QuestionsTab
               meeting={meeting}
               onChanged={load}
@@ -162,7 +163,7 @@ export function Meeting(): JSX.Element {
                 await load()
               }}
             />
-          )}
+          </div>
 
           {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
         </>

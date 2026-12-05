@@ -573,6 +573,23 @@ export function addQuestion(id: string, question: string, answer: string): Meeti
   return entry
 }
 
+/** Note the summary a question's answer was saved as; returns the question, or undefined when gone. */
+export function markQuestionSaved(
+  id: string,
+  questionId: string,
+  summaryId: string
+): MeetingQuestion | undefined {
+  const questions = readQuestions(id)
+  const found = questions.find((q) => q.id === questionId)
+  if (!found) return undefined
+  const marked = { ...found, savedAs: summaryId }
+  writeJsonAtomic(
+    questionsPath(id),
+    questions.map((q) => (q.id === questionId ? marked : q))
+  )
+  return marked
+}
+
 export function deleteMeeting(id: string): void {
   metaCache.delete(id)
   const dir = meetingDir(id)

@@ -92,8 +92,18 @@ export function QuestionsTab({
   }
 
   const startSummary = async (templateId: string): Promise<void> => {
-    await window.api.generateSummary(meetingId, templateId, '')
+    try {
+      await window.api.generateSummary(meetingId, templateId, '')
+    } catch {
+      toast(strings.meeting.questionSummaryFailed, 'error')
+      return
+    }
     await onSummaryStarted()
+  }
+
+  const markSaved = async (marked: MeetingQuestion): Promise<void> => {
+    setQuestions((list) => list.map((q) => (q.id === marked.id ? marked : q)))
+    await onChanged()
   }
 
   return (
@@ -107,7 +117,14 @@ export function QuestionsTab({
       {(questions.length > 0 || pending) && (
         <ol className="flex flex-col gap-6" aria-label={strings.meeting.questionsList}>
           {questions.map((q) => (
-            <QuestionItem key={q.id} meetingId={meetingId} item={q} onSaved={onChanged} />
+            <QuestionItem
+              key={q.id}
+              meetingId={meetingId}
+              item={q}
+              // Saved, unless that summary has been deleted since.
+              saved={!!q.savedAs && meeting.summaries.some((s) => s.id === q.savedAs)}
+              onSaved={markSaved}
+            />
           ))}
           {pending && (
             <li className="flex flex-col gap-2" aria-busy="true">
@@ -211,15 +228,17 @@ function QuestionText({ text }: { text: string }): JSX.Element {
 function QuestionItem({
   meetingId,
   item,
+  saved,
   onSaved
 }: {
   meetingId: string
   item: MeetingQuestion
-  onSaved: () => Promise<void>
+  saved: boolean
+  onSaved: (marked: MeetingQuestion) => Promise<void>
 }): JSX.Element {
   const toast = useApp((s) => s.toast)
   const [copied, setCopied] = useState(false)
-  const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const copy = async (): Promise<void> => {
     await navigator.clipboard.writeText(item.answer)
@@ -228,13 +247,15 @@ function QuestionItem({
   }
 
   const save = async (): Promise<void> => {
+    setSaving(true)
     try {
-      await window.api.saveAnswerAsSummary(meetingId, item.id)
-      setSaved(true)
+      const marked = await window.api.saveAnswerAsSummary(meetingId, item.id)
       toast(strings.meeting.questionSaved)
-      await onSaved()
+      await onSaved(marked)
     } catch {
       toast(strings.meeting.questionSaveFailed, 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -259,7 +280,7 @@ function QuestionItem({
           variant="ghost"
           size="sm"
           onClick={() => void save()}
-          disabled={saved}
+          disabled={saved || saving}
           iconLeft={saved ? <IconCheck size={16} /> : <IconDocument size={16} />}
         >
           {saved ? strings.meeting.questionSavedShort : strings.meeting.questionSaveAsSummary}

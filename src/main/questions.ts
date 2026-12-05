@@ -8,7 +8,14 @@
 // questions. One question is answered at a time.
 
 import type { MeetingMeta, MeetingQuestion, Transcript } from '../shared/types'
-import { addQuestion, addSummary, readMeta, readQuestions, readTranscript } from './storage'
+import {
+  addQuestion,
+  addSummary,
+  markQuestionSaved,
+  readMeta,
+  readQuestions,
+  readTranscript
+} from './storage'
 import { getSummaryConfig, type SummaryConfig } from './settings'
 import { askSummaryProvider, openSummaryAgent, userFacingAgentError } from './providers/summary'
 import { AgentError, TEXT_ONLY_INSTRUCTIONS, type AgentSession } from './providers/agent'
@@ -66,13 +73,18 @@ interface OpenSession {
 let current: OpenSession | null = null
 let asking = false
 
+/** Close one session, and forget it if it is the open one. */
+function closeSession(open: OpenSession): void {
+  clearTimeout(open.idle)
+  open.session.close()
+  if (current === open) current = null
+}
+
 /** Close the open session, if any; with a meeting id, only that meeting's. */
 export function closeQuestionSession(meetingId?: string): void {
   if (!current) return
   if (meetingId !== undefined && !current.key.startsWith(`${meetingId}\n`)) return
-  clearTimeout(current.idle)
-  current.session.close()
-  current = null
+  closeSession(current)
 }
 
 function sessionKey(meetingId: string, config: SummaryConfig, material: string): string {
@@ -100,8 +112,11 @@ async function turn(
       onText(text)
     }
   })
-  open.idle = setTimeout(closeQuestionSession, SESSION_IDLE_MS)
-  open.idle.unref?.()
+  // A session closed or replaced meanwhile is not kept alive, and never closes another.
+  if (current === open) {
+    open.idle = setTimeout(() => closeSession(open), SESSION_IDLE_MS)
+    open.idle.unref?.()
+  }
   return answer
 }
 
@@ -113,13 +128,16 @@ async function askAgent(
   question: string,
   onText: (text: string) => void
 ): Promise<string> {
-  if (current?.key === key) {
+  const reused = current?.key === key ? current : null
+  if (reused) {
     try {
-      return await turn(current, questionPrompt(null, history, question), onText)
+      return await turn(reused, questionPrompt(null, history, question), onText)
     } catch (err) {
-      closeQuestionSession()
+      // Closed here on purpose (the meeting was deleted, the app quits): nothing to redo.
+      const closedHere = current !== reused
+      closeSession(reused)
       // A session that went quiet would make a retry wait just as long.
-      if (isTimeout(err)) throw userFacingAgentError(err)
+      if (closedHere || isTimeout(err)) throw userFacingAgentError(err)
       // Codex can end an app-server that sat idle; a new session gets everything again.
     }
   }
@@ -132,7 +150,7 @@ async function askAgent(
   try {
     return await turn(opened, questionPrompt(material, history, question), onText)
   } catch (err) {
-    closeQuestionSession()
+    closeSession(opened)
     throw userFacingAgentError(err)
   }
 }
@@ -174,7 +192,12 @@ export async function askQuestion(
             asked,
             onText
           )
-    if (!answer.trim()) throw new UserFacingError('Modellen gav ett tomt svar')
+    if (!answer.trim()) {
+      // The session saw a question that is not stored; start the next one afresh.
+      closeQuestionSession(meetingId)
+      throw new UserFacingError('Modellen gav ett tomt svar')
+    }
+    if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte längre')
     return addQuestion(meetingId, asked, answer.trim())
   } finally {
     asking = false
@@ -190,14 +213,18 @@ export function answerSummaryName(question: string): string {
   return `${(lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
 }
 
-/** Store an answer as a new summary, named after its question. */
-export function saveAnswerAsSummary(meetingId: string, questionId: string): void {
+/**
+ * Store an answer as a new summary, named after its question, and return the
+ * question marked with that summary so it is not saved twice.
+ */
+export function saveAnswerAsSummary(meetingId: string, questionId: string): MeetingQuestion {
   const saved = readQuestions(meetingId).find((q) => q.id === questionId)
   if (!saved) throw new UserFacingError('Frågan finns inte längre')
-  addSummary(meetingId, {
+  const summary = addSummary(meetingId, {
     templateId: ANSWER_TEMPLATE_ID,
     templateName: answerSummaryName(saved.question),
     focus: '',
     markdown: saved.answer
   })
+  return markQuestionSaved(meetingId, questionId, summary.id) ?? saved
 }
