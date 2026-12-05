@@ -118,6 +118,14 @@ function normalizeTemplates(stored: unknown, legacyPrompt?: string): SummaryTemp
   return [...merged, ...custom]
 }
 
+/**
+ * Before 0.15 Codex ran as `codex exec` under the backend 'codex-cli'. It is
+ * the same choice now, through the app-server, with the same model.
+ */
+function migratedBackend(stored: unknown): Partial<StoredSummary> {
+  return stored === 'codex-cli' ? { backend: 'codex' } : {}
+}
+
 /** Fall back to the protocol template when the stored id no longer exists. */
 function resolveDefaultId(templates: SummaryTemplate[], stored: unknown): string {
   if (typeof stored === 'string' && templates.some((t) => t.id === stored)) return stored
@@ -198,6 +206,7 @@ function load(): StoredSettings {
         summary: {
           ...base.summary,
           ...parsed.summary,
+          ...migratedBackend(parsed.summary?.backend),
           templates,
           defaultTemplateId: resolveDefaultId(templates, storedSummary?.defaultTemplateId)
         },

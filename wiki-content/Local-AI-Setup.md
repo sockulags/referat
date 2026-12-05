@@ -38,7 +38,7 @@ is several gigabytes and turns the same work into seconds.
 ## Local minutes generation
 
 Transcription and minutes generation are independent. For minutes you can use an authenticated
-Codex CLI, an internal endpoint, a cloud provider, or a local OpenAI-compatible server such as
+Codex, Claude, an internal endpoint, a cloud provider, or a local OpenAI-compatible server such as
 Ollama. To use Ollama:
 
 ```bash

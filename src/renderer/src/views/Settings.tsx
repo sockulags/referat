@@ -12,12 +12,16 @@ import type {
 import { useApp, applyTheme, type SettingsTab } from '../store'
 import { strings } from '../strings'
 import {
-  SUMMARY_PRESETS,
+  SUMMARY_API_PRESETS,
   TRANSCRIPTION_PRESETS,
   presetLabel,
   summaryDefaults,
-  transcriptionDefaults
+  summaryKind,
+  transcriptionDefaults,
+  type SummaryKind
 } from '../presets'
+import { AgentStatus } from '../components/AgentStatus'
+import { ChoiceCards, type Choice } from '../components/ChoiceCards'
 import { Button } from '../components/ui/Button'
 import { Input, Select, Textarea, Field } from '../components/ui/Field'
 import { Toggle } from '../components/ui/Toggle'
@@ -27,7 +31,16 @@ import { ConnectionTest } from '../components/ConnectionTest'
 import { MicrophoneOptions } from '../components/MicrophoneOptions'
 import { ComponentInstallCard } from '../components/LocalAiComponents'
 import { useLocalAiComponents } from '../components/useLocalAiComponents'
-import { IconSun, IconMoon, IconMonitor, IconChevronDown, IconFolder } from '../components/icons'
+import {
+  IconSun,
+  IconMoon,
+  IconMonitor,
+  IconChevronDown,
+  IconFolder,
+  IconLaptop,
+  IconCloud,
+  IconSpark
+} from '../components/icons'
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 import { cn } from '../components/ui/cn'
 import { SaveRow, Section } from './settings/Section'
@@ -374,6 +387,9 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  const [models, setModels] = useState<string[]>([])
+  const kind = summaryKind(preset)
+
   const onPreset = (p: SummaryPreset): void => {
     setPreset(p)
     const d = summaryDefaults(p)
@@ -381,7 +397,34 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
     setBaseUrl(d.baseUrl)
     setModel(d.model)
     setFlavor(d.apiFlavor)
+    setModels([])
   }
+
+  // Switching back to the card that is saved restores what was saved.
+  const onKind = (k: SummaryKind): void => {
+    if (k === summaryKind(s.preset)) {
+      setPreset(s.preset)
+      setBackend(s.backend)
+      setBaseUrl(s.baseUrl)
+      setModel(s.model)
+      setFlavor(s.apiFlavor)
+      setModels([])
+    } else onPreset(k === 'api' ? 'openai' : k)
+  }
+
+  const cards: Choice<SummaryKind>[] = (['codex', 'claude', 'local', 'api'] as const).map((k) => ({
+    key: k,
+    icon:
+      k === 'local' ? (
+        <IconLaptop size={22} />
+      ) : k === 'api' ? (
+        <IconCloud size={22} />
+      ) : (
+        <IconSpark size={22} />
+      ),
+    title: strings.settings.summary.cards[k].title,
+    body: strings.settings.summary.cards[k].body
+  }))
 
   const save = async (): Promise<void> => {
     setSaving(true)
@@ -420,33 +463,43 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
       title={strings.settings.summary.title}
       description={strings.settings.summary.description}
     >
-      <PresetSelect
-        label={strings.settings.transcription.preset}
-        value={preset}
-        options={SUMMARY_PRESETS}
-        onChange={(v) => onPreset(v as SummaryPreset)}
+      <ChoiceCards
+        label={strings.settings.summary.choice}
+        choices={cards}
+        value={kind}
+        onChange={onKind}
+        columns={2}
       />
-      {backend === 'codex-cli' ? (
+      {kind === 'codex' || kind === 'claude' ? (
         <>
-          <div
-            role="note"
-            className="rounded-xl border border-border-strong bg-surface-2 px-4 py-3.5"
-          >
-            <p className="text-sm font-medium text-fg">{strings.settings.summary.codexTitle}</p>
-            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-              {strings.settings.summary.codexDescription}
-            </p>
-          </div>
+          <p role="note" className="text-sm leading-relaxed text-fg-muted">
+            {strings.settings.summary.agentNote}
+          </p>
           <Input
-            label={strings.settings.summary.codexModel}
+            label={strings.settings.summary.agentModel}
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder={strings.settings.summary.codexModelPlaceholder}
-            hint={strings.settings.summary.codexModelHint}
+            placeholder={strings.settings.summary.agentModelPlaceholder}
+            hint={strings.settings.summary.agentModelHint}
+            list="summary-agent-models"
+            autoComplete="off"
           />
+          <datalist id="summary-agent-models">
+            {models.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
         </>
       ) : (
         <>
+          {kind === 'api' && (
+            <PresetSelect
+              label={strings.settings.summary.service}
+              value={preset}
+              options={SUMMARY_API_PRESETS}
+              onChange={(v) => onPreset(v as SummaryPreset)}
+            />
+          )}
           <div className="grid grid-cols-2 gap-4">
             <Input
               label={strings.settings.transcription.baseUrl}
@@ -497,13 +550,23 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
 
       <SaveRow onSave={save} saving={saving} />
       <div className="pt-4 border-t border-border">
-        <ConnectionTest
-          label={backend === 'codex-cli' ? strings.settings.summary.testCodex : undefined}
-          run={async () => {
-            await save()
-            return window.api.testSummaryConnection()
-          }}
-        />
+        {kind === 'codex' || kind === 'claude' ? (
+          <AgentStatus
+            key={kind}
+            test={async () => {
+              await save()
+              return window.api.testSummaryConnection()
+            }}
+            onModels={setModels}
+          />
+        ) : (
+          <ConnectionTest
+            run={async () => {
+              await save()
+              return window.api.testSummaryConnection()
+            }}
+          />
+        )}
       </div>
     </Section>
   )

@@ -28,6 +28,14 @@
   `TranscriptionProvider { transcribe(file, opts): Promise<Transcript> }`,
   `SummaryProvider { summarize(transcript, template): Promise<string> }`.
   Även `testConnection(): Promise<{ok, message}>` per provider.
+- **Agenter för sammanfattning** (`src/main/providers/agent.ts`, `codex.ts`, `claude.ts`):
+  Codex via `codex app-server` (JSON-RPC över stdio, en process och en efemär tråd per session)
+  och Claude via Claude Agent SDK. En session tar en prompt i taget och minns tidigare turer.
+  Agenterna får inga verktyg, inget skal, ingen webb, inga MCP-servrar och kör i en tom
+  tillfällig mapp. `codexStatus.ts` jämför den installerade Codex med de metoder och fält
+  referat använder, ur Codex eget schema. Claude Code-programmet som SDK:n kör laddas ner vid
+  behov (`src/main/claudeRuntime.ts`) i exakt SDK:ns version och kontrolleras mot lockfilens
+  integritetshash; det packas inte med i installationen.
 - **Projekt** (`src/main/projects.ts`): `userData/projects.json` (id, namn, standardmall).
   Ett möte pekar på sitt projekt med `projectId` i meta.json — mötesmappen flyttas aldrig,
   så att flytta ett möte är en ändring i metadata. Utan `projectId` är mötet "Utan projekt",

@@ -58,9 +58,10 @@ recording once you stop, with the same quality as before.
 
 ## Summarization
 
-The service that turns the transcript into the actual minutes. HTTP providers support
-**OpenAI-compatible** chat completions and **Anthropic** messages. The separate **Codex CLI**
-preset can instead run the summarization through a locally installed Codex CLI.
+The service that turns the transcript into the actual minutes. Settings shows four cards:
+**Codex** and **Claude** run the summarization through your own logged-in agent and need no API
+key; **Local model** and **API key** are HTTP providers for **OpenAI-compatible** chat
+completions and **Anthropic** messages.
 
 **Fields**
 
@@ -80,30 +81,35 @@ preset can instead run the summarization through a locally installed Codex CLI.
 | OpenAI       | OpenAI-compatible | `https://api.openai.com/v1`                     | `gpt-4o-mini`              | yes     |
 | Azure OpenAI | OpenAI-compatible | `https://<resource>.openai.azure.com/openai/v1` | `gpt-4o`                   | yes     |
 | Anthropic    | Anthropic         | `https://api.anthropic.com`                     | `claude-3-5-sonnet-latest` | yes     |
-| Codex CLI    | Codex CLI         | _(uses the installed CLI)_                      | _(CLI default)_            | no      |
+| Codex        | Codex app-server  | _(uses the installed Codex)_                    | _(Codex default)_          | no      |
+| Claude       | Claude Agent SDK  | _(downloaded once by referat)_                  | _(Claude default)_         | no      |
 | Custom       | OpenAI-compatible | _(empty — enter your own)_                      | _(empty)_                  | depends |
 
-### Codex CLI preset
+### Codex and Claude
 
-Choose **Codex CLI** when Codex CLI is installed and authenticated on the machine. Verify the
-prerequisite in PowerShell:
+Both agents get only the text they are to process: no tools, no files, no shell, no web search,
+no MCP servers or plugins, and nothing is kept in their history. Each run starts in an empty
+temporary folder that is removed afterwards. The agent still sends the prompt and transcript on
+under its own login, subject to that account's policies and usage limits. referat stores no key
+for either; keys saved for HTTP providers stay encrypted and are never sent to an agent.
 
-```powershell
-codex login status
-codex exec --ephemeral --skip-git-repo-check "Svara endast OK"
-```
+**Codex** runs through `codex app-server`, using the Codex installed on the computer and its
+login (`codex login`). Each run is an ephemeral thread with a read-only sandbox and every
+switchable Codex tool turned off for that thread. Codex still reads your `config.toml`, but the
+thread overrides its MCP servers, tools, web search, history and service tier. **Testa
+anslutning** checks that the installed Codex has every part of the app-server protocol referat
+uses (from `codex app-server generate-json-schema`), shows its version, account and models, and
+runs one short turn with the chosen model. A Codex that lacks part of the protocol gets
+**Uppdatera Codex**: referat runs `npm install -g @openai/codex@<version>` itself for an npm
+install and shows the command for any other.
 
-referat sends the rendered minutes prompt through stdin and reads only the final message from
-stdout. Each run is ephemeral and uses an empty temporary working directory. User config,
-rules, shell commands, apps, plugins, web search and local Codex history are disabled for the
-run. The temporary directory is removed afterwards. The CLI still sends the prompt and
-transcript onward under its own login, subject to that account's policies and usage limits.
+**Claude** runs through the Claude Agent SDK with the Claude Code program built for that SDK
+version. The program (about 335 MB) is not part of the installer: the first test offers to
+download it from npm, checked against the integrity hash in referat's lockfile, into
+`%LOCALAPPDATA%\referat\local-ai`. Claude uses the login of Claude Code on the computer; when
+there is none, **Logga in** opens a console with the program, where `/login` signs in.
 
-No API key is stored by referat for this preset. Keys previously saved for HTTP presets remain
-encrypted so switching provider does not erase them, but they are never sent to Codex. Use
-**Test Codex** in Settings to perform a small authenticated end-to-end request.
-
-**If the test reports that the CLI was not found** while `codex` works in your terminal, the
+**If the Codex test reports that Codex was not found** while `codex` works in your terminal, the
 app was started with an environment that does not carry the Codex directory on `PATH` — a
 shortcut or launcher created before the install, for instance. referat therefore also looks in
 the standard install locations (`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, `~/.codex/bin`, the

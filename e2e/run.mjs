@@ -127,7 +127,12 @@ async function main() {
       '--use-fake-ui-for-media-stream',
       `--use-file-for-fake-audio-capture=${fakeAudio}`
     ],
-    env: { ...process.env, REFERAT_USER_DATA: userData }
+    env: {
+      ...process.env,
+      REFERAT_USER_DATA: userData,
+      // A stand-in Codex, so the Codex card can be tested end to end.
+      REFERAT_CODEX_PATH: path.join(HERE, 'fixtures', 'codex.cmd')
+    }
   })
 
   page = await app.firstWindow()
@@ -152,7 +157,20 @@ async function main() {
   await page.getByText('Nästa', { exact: true }).click()
   await page.waitForTimeout(400)
 
-  // --- Step 3: connection test (mock server delays ~2-3s per endpoint)
+  // --- Step 3: who writes the summary. A Codex on the computer is preselected;
+  // this walkthrough keeps the company server for the summary too.
+  await shot('onboarding-summary')
+  assert(await seen('Vem skriver sammanfattningen?'), 'onboarding asks who writes the summary')
+  assert(
+    (await page.getByRole('radio', { name: /Codex/ }).getAttribute('aria-checked')) === 'true',
+    'a Codex found on the computer is preselected'
+  )
+  assert(await seen('Hittad på datorn'), 'the found Codex is marked as found')
+  await page.getByText('Samma som transkriberingen').click()
+  await page.getByText('Nästa', { exact: true }).click()
+  await page.waitForTimeout(400)
+
+  // --- Step 4: connection test (mock server delays ~2-3s per endpoint)
   await shot('onboarding-test')
   await page.getByText('Testa anslutningen', { exact: true }).click()
   await page.waitForTimeout(9000)
@@ -162,14 +180,14 @@ async function main() {
   else await page.getByText('Fortsätt ändå').click()
   await page.waitForTimeout(400)
 
-  // --- Step 4: mic test
+  // --- Step 5: mic test
   await shot('onboarding-mic')
   await page.waitForTimeout(2500)
   await shot('onboarding-mic-live')
   await page.getByText('Nästa', { exact: true }).click()
   await page.waitForTimeout(400)
 
-  // --- Step 5: dictation, optional; it cannot be turned on uninstalled
+  // --- Step 6: dictation, optional; it cannot be turned on uninstalled
   await shot('onboarding-dictation')
   assert(await seen('Vill du också kunna diktera?'), 'onboarding offers dictation last')
   assert(
@@ -253,32 +271,32 @@ async function main() {
   await settingsTab('Möten')
   await transcriptionCard.getByLabel('Förval').selectOption('custom')
 
-  // Codex summary backend: selecting it hides HTTP/key fields, explains the
-  // existing-login behavior, and persists the backend discriminator.
+  // Codex summary backend: the card hides the HTTP and key fields, tests the
+  // app-server (the mock Codex) and shows its version, account and models.
   await settingsTab('AI-tjänst')
   const summaryCard = page
     .getByRole('heading', { name: 'Sammanfattning', exact: true })
     .locator('../..')
-  await summaryCard.getByLabel('Förval').selectOption('codex')
+  await summaryCard.getByRole('radio', { name: /^Codex/ }).click()
   await page.waitForTimeout(300)
   assert(
-    await seen('Använder din befintliga Codex-inloggning'),
-    'Codex preset explains that it reuses the existing login'
-  )
-  assert(
     (await summaryCard.getByLabel('API-nyckel').count()) === 0,
-    'Codex preset does not ask for an API key'
+    'the Codex card does not ask for an API key'
   )
-  await summaryCard.getByRole('button', { name: 'Spara', exact: true }).click()
+  await summaryCard.getByRole('button', { name: 'Testa anslutning', exact: true }).click()
+  await summaryCard.getByText('test@example.com').waitFor({ timeout: 20000 })
+  assert(await seen('Fungerar'), 'the Codex test passes against the app-server')
+  assert(await seen('0.166.0'), "the Codex test shows Codex's version")
   const savedCodexSettings = await page.evaluate(() => window.api.getSettings())
   assert(
-    savedCodexSettings.summary.backend === 'codex-cli',
-    'Codex preset persists the codex-cli backend'
+    savedCodexSettings.summary.backend === 'codex',
+    'the Codex card persists the codex backend'
   )
   await shot('settings-codex')
 
   // Restore the mock HTTP summary provider used by the rest of this walkthrough.
-  await summaryCard.getByLabel('Förval').selectOption('custom')
+  await summaryCard.getByRole('radio', { name: /^API-nyckel/ }).click()
+  await summaryCard.getByLabel('Tjänst').selectOption('custom')
   await summaryCard.getByLabel('Bas-URL').fill('http://localhost:8000/v1')
   await summaryCard.getByRole('button', { name: 'Spara', exact: true }).click()
 

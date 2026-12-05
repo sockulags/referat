@@ -362,6 +362,15 @@ export const strings = {
       apiKey: 'API-nyckel',
       apiKeyHint: 'Klistras in en gång och sparas krypterat på din dator.'
     },
+    summary: {
+      title: 'Vem skriver sammanfattningen?',
+      body: 'Har du Codex eller Claude kan de skriva sammanfattningen med din befintliga inloggning. Annars används samma AI som för transkriberingen.',
+      same: {
+        title: 'Samma som transkriberingen',
+        body: 'Det du valde i förra steget.'
+      },
+      found: 'Hittad på datorn'
+    },
     test: {
       title: 'Vi provar anslutningen',
       body: 'Vi kollar att referat når AI:n för både transkribering och sammanfattning.',
@@ -504,14 +513,50 @@ export const strings = {
       description: 'Tjänsten som skapar själva protokollet från transkriptet.',
       flavor: 'API-typ',
       flavorOpenAiCompatible: 'OpenAI-kompatibel',
-      codexTitle: 'Använder din befintliga Codex-inloggning',
-      codexDescription:
-        'Referat kör den Codex CLI som redan finns på datorn, alltid i standardhastighet. Codex kräver ingen API-nyckel och varje protokoll körs utan beständig Codex-historik.',
-      testCodex: 'Testa Codex',
-      codexModel: 'Modell',
-      codexModelPlaceholder: 'Codex standardmodell',
-      codexModelHint:
-        'Lämna tomt för att låta Codex välja. Säger Codex att modellen inte stöds, skriv in en modell som ditt konto har tillgång till — de listas med /model i Codex.',
+      choice: 'Vem skriver sammanfattningen',
+      cards: {
+        codex: {
+          title: 'Codex',
+          body: 'Med din Codex-inloggning. Ingen API-nyckel.'
+        },
+        claude: {
+          title: 'Claude',
+          body: 'Med din Claude-inloggning. Ingen API-nyckel.'
+        },
+        local: {
+          title: 'Lokal modell',
+          body: 'En modellserver på datorn eller i nätverket, t.ex. Ollama.'
+        },
+        api: {
+          title: 'API-nyckel',
+          body: 'OpenAI, Azure OpenAI, Anthropic eller en egen adress.'
+        }
+      },
+      agentNote:
+        'Agenten får bara texten den ska bearbeta. Den har inga verktyg, kan inte läsa filer eller söka på webben, och inget sparas i dess historik.',
+      service: 'Tjänst',
+      agentModel: 'Modell',
+      agentModelPlaceholder: 'Agentens standardmodell',
+      agentModelHint:
+        'Lämna tomt för att låta agenten välja. Testa anslutningen för att se vilka modeller kontot har.',
+      status: {
+        notTested: 'Inte testad än',
+        version: 'Version',
+        account: 'Konto'
+      },
+      updateCodex: 'Uppdatera Codex',
+      updatingCodex: 'Uppdaterar Codex…',
+      updateCodexManual:
+        'Uppdatera Codex med kommandot nedan, eller på samma sätt som det installerades:',
+      codexLogin: 'Öppna en terminal och kör codex login, och testa sedan igen.',
+      downloadClaude: 'Ladda ner Claude-programmet',
+      downloadingClaude: 'Laddar ner…',
+      downloadClaudeHint:
+        'Claude körs med ett program som referat laddar ner en gång, i exakt den version referat är byggd för. Det tar cirka 335 MB på disk.',
+      downloadClaudeFailed: 'Claude-programmet kunde inte laddas ner',
+      claudeLogin: 'Logga in',
+      claudeLoginHint:
+        'Ett fönster med Claude Code öppnas. Skriv /login, följ stegen i webbläsaren och testa sedan igen här.',
       advanced: 'Avancerat: mallar',
       templatesHint:
         'En mall är instruktionen som styr vad sammanfattningen blir. Du väljer mall när du startar ett möte, och kan skapa fler sammanfattningar av samma möte efteråt.',
@@ -678,7 +723,8 @@ export const strings = {
       openai: 'OpenAI',
       azure: 'Azure OpenAI',
       anthropic: 'Anthropic',
-      codex: 'Codex CLI',
+      codex: 'Codex',
+      claude: 'Claude',
       custom: 'Egen adress'
     }
   },

@@ -196,8 +196,13 @@ export type ProjectOverviewResult =
 // ---------- Settings & providers ----------
 
 export type TranscriptionPreset = 'built-in' | 'local' | 'openai' | 'azure' | 'custom'
-export type SummaryPreset = 'local' | 'openai' | 'azure' | 'anthropic' | 'codex' | 'custom'
-export type SummaryBackend = 'http' | 'codex-cli'
+export type SummaryPreset =
+  'local' | 'openai' | 'azure' | 'anthropic' | 'codex' | 'claude' | 'custom'
+/**
+ * http calls a configured model endpoint. codex and claude run the user's
+ * logged-in agent (Codex app-server, Claude Agent SDK) and need no API key.
+ */
+export type SummaryBackend = 'http' | 'codex' | 'claude'
 
 export interface TranscriptionSettings {
   preset: TranscriptionPreset
@@ -219,10 +224,6 @@ export interface TranscriptionSettings {
 
 export interface SummarySettings {
   preset: SummaryPreset
-  /**
-   * HTTP calls a configured model endpoint. codex-cli reuses an existing,
-   * locally authenticated Codex CLI session and never needs an API key.
-   */
   backend: SummaryBackend
   /** 'openai-compatible' covers OpenAI, Azure, Ollama, internal servers. */
   apiFlavor: 'openai-compatible' | 'anthropic'
@@ -392,6 +393,33 @@ export interface ConnectionTestResult {
   message: string
   /** Raw technical detail behind "visa detaljer". */
   detail?: string
+  /** An agent's own version (Codex, Claude Code), when it reported one. */
+  version?: string
+  /** The account an agent is logged in with. */
+  account?: string
+  /** The models an agent offers, for the model field's suggestions. */
+  models?: string[]
+  /** What the user can do about an agent that does not work yet. */
+  action?: AgentAction
+}
+
+/**
+ * - `update-codex`: the installed Codex lacks part of the protocol. `canRun`
+ *   when referat can run `command` itself (an npm install).
+ * - `codex-login`, `claude-login`: the agent has no login to use.
+ * - `download-claude`: the Claude Code program is not downloaded yet.
+ */
+export type AgentAction =
+  | { kind: 'update-codex'; command: string; canRun: boolean }
+  | { kind: 'codex-login' }
+  | { kind: 'claude-login' }
+  | { kind: 'download-claude' }
+
+/** Which agents this computer has, for the onboarding's preselection. */
+export interface DetectedAgents {
+  codex: boolean
+  /** Claude Code has been logged in on this computer. */
+  claude: boolean
 }
 
 // ---------- Recording ----------
@@ -669,6 +697,13 @@ export interface RendererApi {
   clearDictations(): Promise<void>
   testTranscriptionConnection(): Promise<ConnectionTestResult>
   testSummaryConnection(): Promise<ConnectionTestResult>
+  /** Update an npm-installed Codex to the version referat offers, then test. */
+  updateCodex(): Promise<ConnectionTestResult>
+  /** Download the Claude Code program the Agent SDK runs. */
+  installClaudeRuntime(): Promise<void>
+  /** A console window with Claude Code, to log in with /login. */
+  openClaudeLogin(): Promise<void>
+  detectAgents(): Promise<DetectedAgents>
   testDiarizationConnection(): Promise<ConnectionTestResult>
   listLocalAiComponents(): Promise<LocalAiComponentStatus[]>
   installLocalAiComponent(component: LocalAiComponent): Promise<LocalAiComponentStatus>
