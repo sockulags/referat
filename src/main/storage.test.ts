@@ -230,6 +230,23 @@ describe('summaries', () => {
     expect(summaries[1].fileName).toBe(second)
   })
 
+  it('keeps the kind a summary was taken for, and the kind of its re-run', () => {
+    const first = addSummary(MEETING_ID, {
+      templateId: 'automatisk',
+      templateName: 'Automatisk',
+      focus: '',
+      kind: 'Föreläsning',
+      markdown: '# Ett'
+    })
+    add('Protokoll', '', '# Två')
+    expect(listSummaries(MEETING_ID).map((s) => s.kind)).toEqual(['Föreläsning', undefined])
+
+    updateSummaryMarkdown(MEETING_ID, first.id, '# Ny', 'Intervju')
+    expect(listSummaries(MEETING_ID)[0]).toMatchObject({ kind: 'Intervju', markdown: '# Ny' })
+    updateSummaryMarkdown(MEETING_ID, first.id, '# Utan typ')
+    expect(listSummaries(MEETING_ID)[0]).not.toHaveProperty('kind')
+  })
+
   it('shows a meeting recorded before templates existed as one summary', () => {
     writeFileSync(
       join(userData, 'meetings', MEETING_ID, 'protocol.md'),

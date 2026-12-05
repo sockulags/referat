@@ -413,26 +413,43 @@ export function listSummaries(id: string): MeetingSummary[] {
     const markdown = readSummaryFile(id, entry.fileName)
     // Skip entries whose file is gone rather than showing an empty summary.
     if (markdown === undefined) continue
-    summaries.push({ ...entry, markdown })
+    summaries.push({ ...withKind(entry, entry.kind), markdown })
   }
   return summaries
+}
+
+/** The entry with this kind, or without one; a hand-edited kind that is not text is dropped. */
+function withKind(entry: SummaryEntry, kind: unknown): SummaryEntry {
+  const next: SummaryEntry = { ...entry }
+  delete next.kind
+  if (typeof kind === 'string' && kind) next.kind = kind
+  return next
 }
 
 /** Append a new summary and return it, markdown included. */
 export function addSummary(
   id: string,
-  summary: { templateId: string; templateName: string; focus: string; markdown: string }
+  summary: {
+    templateId: string
+    templateName: string
+    focus: string
+    kind?: string
+    markdown: string
+  }
 ): MeetingSummary {
   const dir = meetingDir(id)
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  const entry: SummaryEntry = {
-    id: randomUUID(),
-    fileName: summaryFileName(id, summary.templateName, summary.focus),
-    templateId: summary.templateId,
-    templateName: summary.templateName,
-    focus: summary.focus,
-    createdAt: new Date().toISOString()
-  }
+  const entry = withKind(
+    {
+      id: randomUUID(),
+      fileName: summaryFileName(id, summary.templateName, summary.focus),
+      templateId: summary.templateId,
+      templateName: summary.templateName,
+      focus: summary.focus,
+      createdAt: new Date().toISOString()
+    },
+    summary.kind
+  )
   writeFileSync(join(dir, entry.fileName), summary.markdown, 'utf-8')
   writeSummaryIndex(id, [...readSummaryIndex(id), entry])
   return { ...entry, markdown: summary.markdown }
@@ -440,26 +457,36 @@ export function addSummary(
 
 /**
  * Overwrite an existing summary's markdown, keeping its file name and place in
- * the list — this is what a re-run after a speaker rename does. A legacy
- * protocol.md is upgraded to a real index entry on the way.
+ * the list — this is what a re-run after a speaker rename does. The kind is
+ * the new answer's, so a re-run can drop or change it. A legacy protocol.md
+ * is upgraded to a real index entry on the way.
  */
-export function updateSummaryMarkdown(id: string, summaryId: string, markdown: string): void {
+export function updateSummaryMarkdown(
+  id: string,
+  summaryId: string,
+  markdown: string,
+  kind?: string
+): void {
   const existing = listSummaries(id).find((s) => s.id === summaryId)
   if (!existing) return
   writeFileSync(join(meetingDir(id), existing.fileName), markdown, 'utf-8')
   const entries = readSummaryIndex(id)
-  if (entries.some((e) => e.id === summaryId)) return
-  writeSummaryIndex(id, [
-    {
-      id: existing.id,
-      fileName: existing.fileName,
-      templateId: existing.templateId,
-      templateName: existing.templateName,
-      focus: existing.focus,
-      createdAt: existing.createdAt
-    },
-    ...entries
-  ])
+  if (entries.some((e) => e.id === summaryId)) {
+    writeSummaryIndex(
+      id,
+      entries.map((e) => (e.id === summaryId ? withKind(e, kind) : e))
+    )
+    return
+  }
+  const legacy: SummaryEntry = {
+    id: existing.id,
+    fileName: existing.fileName,
+    templateId: existing.templateId,
+    templateName: existing.templateName,
+    focus: existing.focus,
+    createdAt: existing.createdAt
+  }
+  writeSummaryIndex(id, [withKind(legacy, kind), ...entries])
 }
 
 /**

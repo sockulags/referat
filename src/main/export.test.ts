@@ -52,6 +52,12 @@ describe('exportedMarkdown', () => {
     )
   })
 
+  it('adds them to an Automatisk summary too, which does not write them either', () => {
+    expect(exportedMarkdown(withItems, { ...summary, templateId: 'automatisk' }, now)).toContain(
+      '## Actionpunkter\n\n- Skicka kravlistan'
+    )
+  })
+
   it('leaves a protocol that already has the heading as it is', () => {
     const old = { ...summary, markdown: '## Actionpunkter\n\n- Gammal punkt' }
     expect(exportedMarkdown(withItems, old, now)).toBe(old.markdown)

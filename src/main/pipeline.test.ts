@@ -64,7 +64,8 @@ const transcribe = vi.fn()
 const diarize = vi.fn()
 vi.mock('./providers/transcription', () => ({ transcribe: (...a: unknown[]) => transcribe(...a) }))
 vi.mock('./providers/diarization', () => ({ diarize: (...a: unknown[]) => diarize(...a) }))
-vi.mock('./providers/summary', () => ({ summarize: async () => '# Protokoll' }))
+let summaryAnswer = '# Protokoll'
+vi.mock('./providers/summary', () => ({ summarize: async () => summaryAnswer }))
 const extractActionItems = vi.fn()
 let actionItemsStored = false
 vi.mock('./actionItems', () => ({
@@ -73,6 +74,7 @@ vi.mock('./actionItems', () => ({
 }))
 
 const { enqueue } = await import('./pipeline')
+const { addSummary } = await import('./storage')
 
 const fresh: Transcript = {
   language: 'sv',
@@ -109,6 +111,8 @@ beforeEach(() => {
   extractActionItems.mockReset()
   extractActionItems.mockResolvedValue([])
   actionItemsStored = false
+  summaryAnswer = '# Protokoll'
+  vi.mocked(addSummary).mockClear()
 })
 
 describe('pipeline diarization', () => {
@@ -161,6 +165,19 @@ describe('pipeline diarization', () => {
     enqueue('m1')
     await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
     expect(extractActionItems).toHaveBeenCalledWith('m1')
+  })
+
+  it('stores the kind Automatisk names on the summary, not in its text', async () => {
+    diarizationConfig.enabled = false
+    transcribe.mockResolvedValue(fresh)
+    summaryAnswer = 'Typ: Föreläsning\n\n## Ämne\nFotosyntes'
+
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
+    expect(addSummary).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({ kind: 'Föreläsning', markdown: '## Ämne\nFotosyntes' })
+    )
   })
 
   it('keeps the action items there are when the summary is redone', async () => {

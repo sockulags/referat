@@ -56,7 +56,9 @@ describe('summary backend settings', () => {
     expect(getSettings().summary).toMatchObject({
       preset: 'openai',
       backend: 'http',
-      baseUrl: 'https://api.openai.com/v1'
+      baseUrl: 'https://api.openai.com/v1',
+      // The protocol was all 0.5 had, so new recordings keep starting with it.
+      defaultTemplateId: 'protokoll'
     })
 
     saveSummarySettings({
@@ -83,8 +85,7 @@ describe('summary backend settings', () => {
 
   it('turns a hand-edited 0.5 prompt into the protocol template', () => {
     // The single promptTemplate is what 0.5 wrote; it must not be discarded.
-    expect(getSettings().summary.templates[0]).toMatchObject({
-      id: 'protokoll',
+    expect(getSettings().summary.templates.find((t) => t.id === 'protokoll')).toMatchObject({
       builtIn: true,
       promptTemplate: 'Sammanfatta {{transcript}}'
     })
@@ -138,7 +139,7 @@ describe('summary backend settings', () => {
     expect(protocol()).toBe(edited)
   })
 
-  it('falls back to the protocol template when the default id no longer exists', () => {
+  it('falls back to Automatisk when the default id no longer exists', () => {
     saveSummarySettings({
       preset: 'codex',
       backend: 'codex',
@@ -148,7 +149,7 @@ describe('summary backend settings', () => {
       templates: [],
       defaultTemplateId: 'borttagen'
     })
-    expect(getSettings().summary.defaultTemplateId).toBe('protokoll')
+    expect(getSettings().summary.defaultTemplateId).toBe('automatisk')
   })
 
   it('has a text about the recording until the user changes or clears it', () => {

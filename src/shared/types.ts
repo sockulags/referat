@@ -125,6 +125,8 @@ export interface MeetingSummary {
   templateName: string
   /** What the user asked it to focus on. Empty means the whole meeting. */
   focus: string
+  /** What Automatisk took the recording for, e.g. "Föreläsning". */
+  kind?: string
   createdAt: string // ISO 8601
   markdown: string
 }

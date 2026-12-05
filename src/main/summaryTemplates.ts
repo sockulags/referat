@@ -6,8 +6,14 @@
 import type { SummaryTemplate } from '../shared/types'
 import { FOLLOW_UP_TEMPLATE_ID } from '../shared/templates'
 
+/** The meeting protocol: Sammanfattning, Beslut and Öppna frågor. */
+export const PROTOCOL_TEMPLATE_ID = 'protokoll'
+
+/** Lets the model decide what kind of recording it is and how to summarize it. */
+export const AUTOMATIC_TEMPLATE_ID = 'automatisk'
+
 /** The template a meeting uses when nothing else has been chosen. */
-export const DEFAULT_TEMPLATE_ID = 'protokoll'
+export const DEFAULT_TEMPLATE_ID = AUTOMATIC_TEMPLATE_ID
 
 /**
  * The 0.5 protocol prompt, unchanged. Settings compares against it to tell an
@@ -80,8 +86,49 @@ Transkription:
  * word for word, was never edited and gets the current text.
  */
 export const SUPERSEDED_PROMPTS: Record<string, string[]> = {
-  [DEFAULT_TEMPLATE_ID]: [DEFAULT_PROMPT_TEMPLATE]
+  [PROTOCOL_TEMPLATE_ID]: [DEFAULT_PROMPT_TEMPLATE]
 }
+
+/**
+ * The model names what it heard on a first line, "Typ: <typ>", which referat
+ * removes from the text and shows as "Tolkad som" (see summaryKind.ts).
+ * Action items stay out for the same reason as in the protocol.
+ */
+const AUTOMATIC = `Du skriver ett referat av en inspelning. Det kan vara ett möte, en föreläsning,
+en intervju, ett samtal eller en egen anteckning, och referatet ska passa det som spelades in.
+
+Läs hela transkriptionen och avgör först vilken typ av inspelning det är. Välj en av dessa:
+Möte med beslut, Avstämning, Intervju, Föreläsning, Genomgång, Samtal, Egen anteckning,
+Idémöte, Annat.
+
+Skriv typen på första raden, exakt i formen "Typ: Föreläsning". Lämna sedan en tom rad och
+skriv referatet i Markdown, med rubriker och struktur som passar typen:
+
+- Möte med beslut: ## Sammanfattning, ## Beslut och ## Öppna frågor.
+- Avstämning: vad var och en rapporterade, vad som hindrar och vad som händer härnäst.
+- Intervju: vem som intervjuades och om vad, och svaren i sak ordnade efter ämne.
+- Föreläsning eller Genomgång: ämnet, huvudpunkterna i den ordning de togs upp med
+  förklaringarna, begrepp som definierades och det viktigaste att komma ihåg.
+- Samtal: vad samtalet handlade om, vad var och en tog upp och vad man kom fram till.
+- Egen anteckning: tankarna ordnade efter ämne, med idéer och saker att göra för sig.
+- Idémöte: idéerna grupperade efter tema, vilka som fick medhåll och vad som ska undersökas.
+- Annat: en struktur som passar innehållet.
+
+Regler:
+- Svara på samma språk som transkriptionen är skriven på, men skriv typen som i listan ovan.
+- Använd bara rubriker som Beslut och Öppna frågor när inspelningen är ett möte.
+- Skriv ingen egen rubrik för actionpunkter; de visas separat.
+- Använd endast information som finns i transkriptionen. Hitta aldrig på namn, beslut eller siffror.
+- Var koncis och saklig.
+
+{{projekt}}
+
+{{ordlista}}
+
+{{fokus}}
+
+Transkription:
+{{transcript}}`
 
 const QUICK_SUMMARY = `Du sammanfattar ett möte för någon som inte var med och har två minuter på sig.
 Skriv löpande text i Markdown, 8–12 meningar, utan rubriker och utan punktlistor.
@@ -177,8 +224,9 @@ Transkription:
 /** The seeded templates, in the order they appear in every picker. */
 export function builtInTemplates(): SummaryTemplate[] {
   return [
+    { id: AUTOMATIC_TEMPLATE_ID, name: 'Automatisk', promptTemplate: AUTOMATIC, builtIn: true },
     {
-      id: DEFAULT_TEMPLATE_ID,
+      id: PROTOCOL_TEMPLATE_ID,
       name: 'Protokoll',
       promptTemplate: PROTOCOL,
       builtIn: true
