@@ -273,7 +273,7 @@ export function applyGlossaryToMeeting(meetingId: string): number | null {
 /**
  * Run one summary through the provider. Rejects an empty answer rather than
  * storing it: reasoning-heavy models can burn the whole context budget on
- * thinking and come back with nothing. A leading "Typ:" line (Automatisk)
+ * thinking and come back with nothing. A leading "Typ:" line
  * from Automatisk comes back as the kind, not as text.
  */
 async function generateSummaryText(
