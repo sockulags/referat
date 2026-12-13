@@ -101,6 +101,7 @@ export class MeetingRecorder {
   private sampling = false
   /** Serialize chunk writes so ordering survives the async arrayBuffer()/IPC. */
   private writeChain: Promise<void> = Promise.resolve()
+  private writeFailed = false
   private pcm?: AudioWorkletNode
   private pcmFrames = 0
   private readonly segmentStartsSec = [0]
@@ -299,10 +300,15 @@ export class MeetingRecorder {
         const blob = ev.data
         // Enqueue synchronously so chunk order is preserved even though
         // arrayBuffer() and the IPC append are async.
-        this.writeChain = this.writeChain.then(async () => {
-          const buf = await blob.arrayBuffer()
-          await this.onChunk?.(buf, index)
-        })
+        this.writeChain = this.writeChain
+          .then(async () => {
+            if (this.writeFailed) return
+            const buf = await blob.arrayBuffer()
+            await this.onChunk?.(buf, index)
+          })
+          .catch(() => {
+            this.writeFailed = true
+          })
       }
     }
     this.recorder = recorder
@@ -420,6 +426,7 @@ export class MeetingRecorder {
     // Wait for every enqueued chunk (including the final one) to be written
     // before resolving — otherwise finishRecording could close the file first.
     await this.writeChain
+    if (this.writeFailed) throw new Error('Kunde inte spara ljudet')
     if (this.pcm && !this.pcmFailed) {
       let timer: ReturnType<typeof setTimeout> | undefined
       await Promise.race([

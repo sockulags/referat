@@ -185,7 +185,16 @@ export function registerIpcHandlers(): void {
     storage.appendAudioChunk(meetingId, chunk, segmentIndex)
   )
   handle('finishRecording', async (meetingId, durationSec, live) => {
-    await storage.finishRecording(meetingId, durationSec)
+    if (live === 'interrupted') {
+      void finishLiveMeeting(meetingId)
+      return storage.finishRecording(meetingId, durationSec, 'interrupted')
+    }
+    try {
+      await storage.finishRecording(meetingId, durationSec)
+    } catch (error) {
+      void finishLiveMeeting(meetingId)
+      throw error
+    }
     const transcript = await finishLiveMeeting(meetingId, live?.frames)
     if (transcript && live) transcript.segmentStartsSec = live.segmentStartsSec
     enqueue(meetingId, 'full', undefined, transcript)

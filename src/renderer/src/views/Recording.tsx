@@ -211,9 +211,17 @@ export function Recording(): JSX.Element {
     liveQueueRef.current?.stop()
     const rec = recorderRef.current
     const id = meetingIdRef.current
+    const durationSec = Math.floor(elapsedMsRef.current / 1000)
     try {
       await rec?.stop()
-      const durationSec = Math.floor(elapsedMsRef.current / 1000)
+    } catch {
+      rec?.cleanup()
+      if (id)
+        await window.api.finishRecording(id, durationSec, 'interrupted').catch(() => undefined)
+      navigate('home')
+      return
+    }
+    try {
       if (id) {
         const envelope = rec?.getEnvelope()
         // Best-effort: losing the envelope costs the speaker labels, not the

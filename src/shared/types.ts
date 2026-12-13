@@ -673,7 +673,7 @@ export interface RendererApi {
   finishRecording(
     meetingId: string,
     durationSec: number,
-    live?: { frames: number; segmentStartsSec: number[] }
+    live?: { frames: number; segmentStartsSec: number[] } | 'interrupted'
   ): Promise<void>
   cancelRecording(meetingId: string): Promise<void>
   /**
