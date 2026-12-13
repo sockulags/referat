@@ -19,6 +19,7 @@ import { AgentError } from './agent'
 import {
   isLoginFailure,
   openClaudeSession,
+  prepareClaudeForRecording,
   testClaude,
   type ClaudeQuery,
   type QueryFunction
@@ -82,6 +83,22 @@ function fakeQuery(replies: Reply[]): {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.installed.mockReturnValue(true)
+})
+
+it('prepares an installed Claude runtime once without sending any prompts', async () => {
+  const fake = fakeQuery([])
+  mocks.installed.mockReturnValue(false)
+  await prepareClaudeForRecording(fake.create)
+  expect(mocks.install).not.toHaveBeenCalled()
+  expect(mocks.mkdtemp).not.toHaveBeenCalled()
+  mocks.installed.mockReturnValue(true)
+  await Promise.all([
+    prepareClaudeForRecording(fake.create),
+    prepareClaudeForRecording(fake.create)
+  ])
+  expect(mocks.mkdtemp).toHaveBeenCalledOnce()
+  expect(fake.closed()).toBe(true)
+  expect(fake.prompts).toEqual([])
 })
 
 describe('openClaudeSession', () => {
