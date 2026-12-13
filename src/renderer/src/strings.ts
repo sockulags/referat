@@ -197,7 +197,6 @@ export const strings = {
     recording: 'Spelar in',
     recorded: 'Inspelad',
     transcribing: 'Transkriberar',
-    diarizing: 'Identifierar talare',
     summarizing: 'Sammanfattar',
     done: 'Klar',
     error: 'Fel'
@@ -223,6 +222,7 @@ export const strings = {
       'referat behöver tillgång till mikrofonen för att spela in. Tillåt mikrofon i Windows sekretessinställningar och försök igen.',
     starting: 'Startar inspelning…',
     liveTitle: 'Live-text',
+    streamingNote: 'Nedtonad text är preliminär.',
     liveNote: 'Förhandsvisning — hela transkriptet skapas när du stoppar.',
     liveWaiting: 'Texten dyker upp här efter en stund.',
     liveBehind: 'Transkriberingen hinner inte med, så vissa delar hoppas över.',
@@ -301,6 +301,12 @@ export const strings = {
     summaryGenerating: 'Skapar sammanfattningen…',
     summaryFocusLabel: (focus: string): string => `Fokus: ${focus}`,
     summaryKindLabel: (kind: string): string => `Tolkad som: ${kind}`,
+    transcriptMenu: 'Transkriptalternativ',
+    retranscribe: 'Transkribera om',
+    updatingTranscript: 'Bearbetar inspelningen …',
+    retranscribeTitle: 'Transkribera om hela inspelningen?',
+    retranscribeBody:
+      'Det nuvarande transkriptet ersätts och alla mallbaserade sammanfattningar görs om. Namn från äldre talaridentifiering försvinner. Sparade svar och actionpunkter behålls.',
     transcriptEmpty: 'Transkriptet är inte klart än.',
     searchTranscript: 'Sök i transkriptet',
     noMatches: 'Inga träffar',
@@ -316,8 +322,6 @@ export const strings = {
     warningTitle: 'Protokollet är klart — med en notis',
     speakerRenameHint: 'Klicka för att byta namn på talaren',
     speakerNamePlaceholder: 'Namn, t.ex. Anna',
-    speakerSuggestionHint: 'Föreslaget namn utifrån rösten — klicka för att bekräfta eller ändra',
-    speakerSuggestionDismiss: 'Nej, ta bort förslaget',
     speakersChangedHint:
       'Du har ändrat talarnamn. Skapa protokollet igen så används de nya namnen.',
     updateProtocol: 'Uppdatera protokollet',
@@ -343,7 +347,6 @@ export const strings = {
     steps: {
       recorded: 'Inspelad',
       transcribing: 'Transkriberar',
-      diarizing: 'Identifierar talare',
       summarizing: 'Sammanfattar',
       done: 'Klart'
     }
@@ -589,44 +592,13 @@ export const strings = {
       templateDelete: 'Ta bort mallen',
       templateBuiltIn: 'Inbyggd mall — går att ändra, men inte att ta bort.'
     },
-    diarization: {
-      title: 'Talare',
-      description: 'Märker upp vem som säger vad i transkriptet, som "Talare 1" och "Talare 2".',
+    microphoneName: {
+      title: 'Namn i transkriptet',
+      description:
+        'När du spelar in systemljud kan Referat skilja din mikrofon från övriga deltagare. Alla som hörs via systemljudet visas som ”Övriga”.',
       userName: 'Ditt namn',
-      userNameHint:
-        'Används som ditt talarnamn i transkript och protokoll. Referat vet vilka delar som kom från din mikrofon, så namnet sätts åt dig — utan namn står det "Jag". Fungerar även utan talaridentifiering.',
-      userNamePlaceholder: 'T.ex. Anna Svensson',
-      enable: 'Identifiera talare',
-      enableHint:
-        'Kräver en lokal talarserver på din dator eller i nätverket — se guiden på webbplatsen. Namnen går att ändra i efterhand.',
-      baseUrl: 'Serveradress',
-      baseUrlHint:
-        'Adressen till talarservern, t.ex. http://127.0.0.1:8300. Skriv IP-adressen hellre än localhost — servern lyssnar på 127.0.0.1, och localhost kan slå upp till IPv6 i stället.',
-      backend: 'Kör talaridentifiering',
-      builtIn: 'På den här datorn',
-      server: 'Egen server',
-      setupTitle: 'Installera lokal talaridentifiering',
-      setupDescription:
-        'Talarmodellen följer med komponenten, så inget konto och ingen nyckel behövs. Välj CPU eller Nvidia-GPU och installera. Modellen kommer från pyannote och används under CC-BY-4.0.',
-      cpuTitle: 'CPU',
-      cpuDescription: 'Fungerar utan Nvidia-GPU men kan ta lång tid för ett helt möte.',
-      gpuTitle: 'Nvidia GPU',
-      gpuDescription: 'Rekommenderas för långa möten. Komponenten kräver flera GB diskutrymme.',
-      recognition: {
-        enable: 'Känn igen talare mellan möten',
-        enableHint:
-          'När du namnger en talare sparas ett röstavtryck på din dator, och nästa gång rösten hörs föreslås namnet med ett frågetecken — du bekräftar alltid själv. Har du fyllt i ditt namn ovan sparas även din egen röst automatiskt, eftersom appen vet vilken talare som är du. Röstavtryck räknas som biometriska uppgifter: berätta för mötesdeltagarna och ta bort avtryck på begäran.',
-        profilesTitle: 'Sparade röster',
-        profilesEmpty:
-          'Inga sparade röster än. Namnge en talare i ett transkript så sparas rösten här.',
-        profileMeetings: 'möten',
-        forget: 'Glöm rösten',
-        forgetAll: 'Glöm alla röster',
-        forgetAllConfirmTitle: 'Glöm alla röster?',
-        forgetAllConfirmBody:
-          'Alla sparade röstavtryck tas bort. Namn som redan står i transkript påverkas inte. Det går inte att ångra.',
-        forgetAllConfirm: 'Ja, glöm alla'
-      }
+      userNameHint: 'Lämna tomt för att visa ”Jag” vid tal från din mikrofon.',
+      userNamePlaceholder: 'T.ex. Anna Svensson'
     },
     dictation: {
       title: 'Diktering',

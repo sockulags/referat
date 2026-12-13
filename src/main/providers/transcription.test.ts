@@ -108,6 +108,30 @@ describe('transcribe', () => {
     expect(t.segmentStartsSec).toEqual([0, 12])
   })
 
+  it('offsets word timing from later files on the same timeline as their speakers', async () => {
+    queueFetch([
+      jsonResponse({ duration: 12, segments: [] }),
+      jsonResponse({
+        segments: [
+          {
+            start: 1,
+            end: 3,
+            text: 'Ja nej',
+            word_times: [
+              [1, 2],
+              [2, 3]
+            ]
+          }
+        ]
+      })
+    ])
+    const t = await transcribe([makeFile('start.webm'), makeFile('answer.webm')], config, 15)
+    expect(t.segments[0].wordTimes).toEqual([
+      [13, 14],
+      [14, 15]
+    ])
+  })
+
   it('offsets by the file length the server reports, so times match the audio', async () => {
     const a = makeFile('a.webm')
     const b = makeFile('b.webm')
@@ -121,6 +145,18 @@ describe('transcribe', () => {
 
     expect(t.segments.map((s) => s.startSec)).toEqual([0, 602])
     expect(t.segmentStartsSec).toEqual([0, 600])
+  })
+
+  it('keeps the duration of a silent recording between two speech files', async () => {
+    const paths = ['first', 'silent', 'last'].map((name) => makeFile(name + '.webm'))
+    queueFetch([
+      jsonResponse({ duration: 12.9, segments: [{ start: 0, end: 7, text: 'A' }] }),
+      jsonResponse({ duration: 15, text: '', segments: [] }),
+      jsonResponse({ duration: 12.72, segments: [{ start: 1, end: 9, text: 'B' }] })
+    ])
+    const t = await transcribe(paths, config, 40)
+    expect(t.segmentStartsSec).toEqual([0, 12.9, 27.9])
+    expect(t.segments[1].startSec).toBeCloseTo(28.9)
   })
 
   it('falls back to a proportional offset when a segment yields no timings', async () => {

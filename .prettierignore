@@ -1,3 +1,7 @@
+**/.venv/
+.claude/worktrees/
+.agent-os/
+diarization-server/
 out
 dist
 pnpm-lock.yaml
@@ -6,5 +10,4 @@ tsconfig.json
 tsconfig.*.json
 site/
 scripts/
-diarization-server/
 dictation-engine/

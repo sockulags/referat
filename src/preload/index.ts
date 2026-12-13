@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  MeetingLiveEvent,
   RendererApi,
   PipelineProgressEvent,
   QuestionProgressEvent,
@@ -34,6 +35,9 @@ const api: RendererApi = {
   searchMeetings: invoke('searchMeetings'),
   renameMeeting: invoke('renameMeeting'),
   retryPipeline: invoke('retryPipeline'),
+  retranscribe: invoke('retranscribe'),
+  feedMeeting: invoke('feedMeeting'),
+  onMeetingLive: listen<MeetingLiveEvent>(IPC.meetingLive),
   resummarize: invoke('resummarize'),
   generateSummary: invoke('generateSummary'),
   deleteSummary: invoke('deleteSummary'),
@@ -46,10 +50,6 @@ const api: RendererApi = {
 
   // Speakers
   renameSpeaker: invoke('renameSpeaker'),
-  dismissSpeakerSuggestion: invoke('dismissSpeakerSuggestion'),
-  listSpeakerProfiles: invoke('listSpeakerProfiles'),
-  deleteSpeakerProfile: invoke('deleteSpeakerProfile'),
-  deleteAllSpeakerProfiles: invoke('deleteAllSpeakerProfiles'),
 
   // Glossary
   listGlossaryTerms: invoke('listGlossaryTerms'),
@@ -81,7 +81,6 @@ const api: RendererApi = {
   getSettings: invoke('getSettings'),
   saveTranscriptionSettings: invoke('saveTranscriptionSettings'),
   saveSummarySettings: invoke('saveSummarySettings'),
-  saveDiarizationSettings: invoke('saveDiarizationSettings'),
   saveGeneralSettings: invoke('saveGeneralSettings'),
   saveDictationSettings: invoke('saveDictationSettings'),
   listDictationMicrophones: invoke('listDictationMicrophones'),
@@ -95,7 +94,6 @@ const api: RendererApi = {
   installClaudeRuntime: invoke('installClaudeRuntime'),
   openClaudeLogin: invoke('openClaudeLogin'),
   detectAgents: invoke('detectAgents'),
-  testDiarizationConnection: invoke('testDiarizationConnection'),
   listLocalAiComponents: invoke('listLocalAiComponents'),
   installLocalAiComponent: invoke('installLocalAiComponent'),
   removeLocalAiComponent: invoke('removeLocalAiComponent'),

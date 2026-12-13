@@ -3,20 +3,9 @@ productName: referat
 directories:
   buildResources: build
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!site/*'
-  - '!docs/*'
-  - '!diarization-server/**'
-  - '!transcription-server/**'
-  - '!dictation-engine/**'
-  - '!wiki-content/*'
-  - '!e2e/**'
-  - '!scripts/**'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - 'out/**'
+  - 'resources/**'
+
   # The Claude Code program the Agent SDK runs (335 MB) is downloaded on first
   # use instead (src/main/claudeRuntime.ts).
   - '!node_modules/@anthropic-ai/claude-agent-sdk-*/**'

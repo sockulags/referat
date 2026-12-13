@@ -7,11 +7,9 @@ import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import type {
   AppSettings,
-  DiarizationSettings,
   DictationSettings,
   SaveTranscriptionSettings,
   SaveSummarySettings,
-  SaveDiarizationSettings,
   SaveGeneralSettings,
   SpeechModel,
   SummaryTemplate
@@ -49,13 +47,9 @@ interface StoredSummary {
   apiKeyEnc?: string
 }
 
-/** Local unauthenticated companion server — no API key to store. */
-type StoredDiarization = DiarizationSettings
-
 interface StoredSettings {
   transcription: StoredTranscription
   summary: StoredSummary
-  diarization: StoredDiarization
   dictation: DictationSettings
   viskaImport?: { at: string; terms: number }
   /** Bluetooth headsets the user has been told dictation leaves alone. */
@@ -150,12 +144,6 @@ function defaults(): StoredSettings {
       templates: builtInTemplates(),
       defaultTemplateId: DEFAULT_TEMPLATE_ID
     },
-    diarization: {
-      enabled: false,
-      backend: 'built-in',
-      baseUrl: 'http://127.0.0.1:8300',
-      recognitionEnabled: false
-    },
     dictation: {
       enabled: false,
       hotkey: 'f9',
@@ -216,7 +204,6 @@ function load(): StoredSettings {
               (storedSummary?.promptTemplate !== undefined ? PROTOCOL_TEMPLATE_ID : undefined)
           )
         },
-        diarization: { ...base.diarization, ...parsed.diarization },
         dictation: { ...base.dictation, ...parsed.dictation },
         ...(parsed.viskaImport ? { viskaImport: parsed.viskaImport } : {}),
         ...(Array.isArray(parsed.headsetNotices)
@@ -312,12 +299,6 @@ export function getSettings(): AppSettings {
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
     },
-    diarization: {
-      enabled: s.diarization.enabled,
-      backend: s.diarization.backend,
-      baseUrl: s.diarization.baseUrl,
-      recognitionEnabled: s.diarization.recognitionEnabled
-    },
     dictation: { ...s.dictation },
     viskaImport: s.viskaImport ?? null,
     speechModel: s.speechModel,
@@ -387,17 +368,6 @@ export function setDefaultSummaryTemplate(id: string): void {
   if (!s.summary.templates.some((t) => t.id === id)) return
   if (s.summary.defaultTemplateId === id) return
   s.summary = { ...s.summary, defaultTemplateId: id }
-  persist(s)
-}
-
-export function saveDiarizationSettings(payload: SaveDiarizationSettings): void {
-  const s = load()
-  s.diarization = {
-    enabled: payload.enabled,
-    backend: payload.backend,
-    baseUrl: payload.baseUrl,
-    recognitionEnabled: payload.recognitionEnabled
-  }
   persist(s)
 }
 
@@ -512,21 +482,9 @@ export function getTranscriptionConfig(): TranscriptionConfig {
   }
 }
 
-export type DiarizationConfig = DiarizationSettings
-
 /** What to call the person at the microphone. Empty when never set. */
 export function getUserName(): string {
   return load().userName
-}
-
-export function getDiarizationConfig(): DiarizationConfig {
-  const s = load()
-  return {
-    enabled: s.diarization.enabled,
-    backend: s.diarization.backend,
-    baseUrl: s.diarization.baseUrl,
-    recognitionEnabled: s.diarization.recognitionEnabled
-  }
 }
 
 export function getSummaryConfig(): SummaryConfig {

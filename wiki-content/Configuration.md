@@ -1,9 +1,7 @@
 # Configuration
 
-All settings live under **Settings** in the app. There are six groups: **Audio**,
-**Transcription**, **Summarization**, **Ordlista** (glossary), **Speakers** and
-**Appearance**. This page explains every field, and [projects](#projects), which are managed
-from the home screen.
+Configure audio, transcription, summaries and your glossary in **Settings**.
+Manage [projects](#projects) from the home screen.
 
 referat uses two independent providers: **transcription** (speech → text) and
 **summarization** (text → minutes). You configure them separately, so you can mix modes —
@@ -237,43 +235,12 @@ the project name. Open one to fix the spelling, add or remove variants (one per 
 between a project and every meeting (**Gäller för**), or delete the term. The glossary lives in
 `%APPDATA%\referat\glossary.json`.
 
-## Speakers
+## Microphone and system audio
 
-Optional speaker identification ("who said what") — transcript segments are labelled
-**Talare 1**, **Talare 2**, … and the labels can be renamed; the names flow into the minutes
-when the protocol is regenerated. Off by default. Install the managed CPU or NVIDIA component
-in Settings, or use an external companion server. The managed component carries its model
-weights inside the package: no account, no token, and no network access after install. See
-[Speaker Diarization](Speaker-Diarization) for the full setup. In the app's Swedish UI the
-group is called **Talare**.
-
-**Fields**
-
-- **Your name** (_Ditt namn_) — what to call you in transcripts and minutes. referat knows
-  which parts came from your microphone, so this name is applied for you; leave it empty
-  and the label is simply _Jag_. It applies whether or not speaker identification is on,
-  and with voice recognition on it is also the name your own voice profile is saved under.
-- **Identify speakers** (_Identifiera talare_) — the on/off toggle. When off, meetings are
-  processed exactly as before.
-- **Run speaker identification** — choose the managed component or an external server.
-- **Server address** (_Serveradress_) — the external diarization server's address. Default
-  `http://localhost:8300`.
-- **Test connection** (_Testa anslutning_) — checks the server's `/health` endpoint; a
-  network error means the address is wrong or the server isn't running.
-- **Recognize speakers across meetings** (_Känn igen talare mellan möten_) — optional
-  sub-toggle, off by default; only shown when speaker identification is on. When on,
-  renaming a speaker saves a local voiceprint, and in later meetings a matching voice is
-  suggested with a question mark ("Anna?") for you to confirm or dismiss. Voiceprints are
-  biometric data and everything is stored locally — see
-  [Speaker Diarization](Speaker-Diarization) for details, data locations and the GDPR
-  notes.
-- **Saved voices** (_Sparade röster_) — the list of saved voice profiles, shown when
-  recognition is on. Each entry has a **"Glöm rösten"** button that removes that voice;
-  **"Glöm alla röster"** removes all of them (with a confirmation — it can't be undone).
-  Names already written in transcripts are unaffected.
-
-A diarization failure never blocks the minutes: the meeting gets a warning note and the
-protocol is still produced, just without speaker labels.
+Under **Settings → Möten → Namn i transkriptet**, enter your name to replace
+_Jag_ in new transcripts. When system audio is recorded, referat compares the
+levels of the two sources. System audio is labelled _Övriga_. Participants
+on that channel share one label. Existing transcripts keep their saved names.
 
 ## Projects
 
@@ -338,6 +305,5 @@ choice, connection test and microphone test.
 ## Related pages
 
 - **[Local AI Setup](Local-AI-Setup)** — concrete local values and the Docker command.
-- **[Speaker Diarization](Speaker-Diarization)** — the optional speaker server in detail.
 - **[Architecture](Architecture)** — how keys and settings are stored.
 - **[FAQ](FAQ)** — common questions.

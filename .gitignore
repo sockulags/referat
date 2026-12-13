@@ -3,6 +3,7 @@ dist
 out
 .DS_Store
 .eslintcache
+.agent-os/evidence/
 *.log*
 e2e/artifacts
 
@@ -14,12 +15,11 @@ transcription-server/build/
 transcription-server/dist/
 transcription-server/*.spec
 transcription-server/**/__pycache__/
-diarization-server/build/
-diarization-server/dist/
+# Untracked build caches from the retired companion server
+diarization-server/
 dictation-engine/.venv/
 dictation-engine/.pytest_cache/
 dictation-engine/build/
 dictation-engine/dist/
 dictation-engine/*.spec
 dictation-engine/**/__pycache__/
-diarization-server/*.spec

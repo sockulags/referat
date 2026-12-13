@@ -130,6 +130,10 @@ async function main() {
     env: {
       ...process.env,
       REFERAT_USER_DATA: userData,
+      // Installed speech components live under LOCALAPPDATA, outside userData.
+      // Keep onboarding independent from the developer's installed engines.
+      LOCALAPPDATA: userData,
+      REFERAT_DICTATION_ENGINE: '',
       // A stand-in Codex, so the Codex card can be tested end to end.
       REFERAT_CODEX_PATH: path.join(HERE, 'fixtures', 'codex.cmd')
     }
@@ -202,7 +206,6 @@ async function main() {
   await shot('home-empty')
   assert(await seen('Starta inspelning'), 'onboarding completes -> home shows "Starta inspelning"')
 
-  // --- Settings: enable speaker identification against the mock server
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
   await shot('settings')
@@ -245,7 +248,15 @@ async function main() {
   await page.waitForTimeout(500)
 
   await settingsTab('Möten')
-  assert(await seen('Identifiera talare'), 'the meetings tab shows the speaker section')
+  assert(await seen('Namn i transkriptet'), 'meeting settings explain microphone and system labels')
+  assert(
+    (await page.getByText('Identifiera talare', { exact: true }).count()) === 0,
+    'no retired speaker controls'
+  )
+  await page.getByLabel('Ditt namn', { exact: true }).fill('Anna')
+  await page.getByLabel('Ditt namn', { exact: true }).press('Enter')
+  await page.waitForFunction(async () => (await window.api.getSettings()).userName === 'Anna')
+  await shot('settings-microphone-name')
   const transcriptionCard = page
     .getByRole('heading', { name: 'Transkribering', exact: true })
     .locator('../..')
@@ -300,23 +311,6 @@ async function main() {
   await summaryCard.getByLabel('Bas-URL').fill('http://localhost:8000/v1')
   await summaryCard.getByRole('button', { name: 'Spara', exact: true }).click()
 
-  await settingsTab('Möten')
-  await page.getByLabel('Identifiera talare').click()
-  await page.waitForTimeout(300)
-  // Voice recognition across meetings (renaming a speaker saves a profile).
-  assert(await seen('Känn igen talare mellan möten'), 'settings shows the voice recognition toggle')
-  await page.getByLabel('Känn igen talare mellan möten').click()
-  await page.waitForTimeout(300)
-  await page.getByLabel('Kör talaridentifiering').selectOption('server')
-  await page.getByLabel('Serveradress').fill('http://localhost:8000')
-  await page
-    .getByRole('heading', { name: 'Talare', exact: true })
-    .locator('../..')
-    .getByRole('button', { name: 'Spara', exact: true })
-    .click()
-  await page.waitForTimeout(1000)
-  await shot('settings-diarization')
-
   // Dictation: it cannot be switched on before its component is installed,
   // which this walkthrough does not download.
   await settingsTab('Diktering')
@@ -338,7 +332,7 @@ async function main() {
   )
   await page.getByRole('button', { name: 'Hem', exact: true }).click()
   await page.waitForTimeout(1000)
-  assert(await seen('Starta inspelning'), 'back home after enabling speaker identification')
+  assert(await seen('Starta inspelning'), 'back home after settings')
 
   const title = page.getByPlaceholder(/titel/i)
   // The template picker decides what the automatic summary becomes.
@@ -382,7 +376,15 @@ async function main() {
     .catch(() => false)
   await shot('recording-12s')
   assert(liveText, 'live text from the transcriber appears while still recording')
-  await page.getByText('Stoppa och spara').click()
+  const stop = page.getByText('Stoppa och spara')
+  assert(
+    await stop.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      return box.top >= 0 && box.bottom <= window.innerHeight
+    }),
+    'stop is fully visible without scrolling when live text appears'
+  )
+  await stop.click()
   await page.waitForTimeout(1500)
 
   // --- Pipeline -> protocol (transcription ~3s + summary ~2s + buffer)
@@ -607,6 +609,25 @@ async function main() {
       'a word the AI correction changed shows what was heard on hover'
     )
 
+    const options = page.getByLabel('Transkriptalternativ')
+    await options.click()
+    await page.getByRole('button', { name: 'Transkribera om', exact: true }).click()
+    await shot('retranscribe-confirm')
+    await page.getByRole('button', { name: 'Avbryt', exact: true }).last().click()
+    assert(await options.isVisible(), 'cancelling leaves the transcript alone')
+    await options.click()
+    await page.getByRole('button', { name: 'Transkribera om', exact: true }).click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Transkribera om', exact: true })
+      .click()
+    await options.waitFor({ state: 'hidden', timeout: 5000 })
+    await options.waitFor({ state: 'visible', timeout: 60000 })
+    assert(
+      (await correctedWord.count()) === 1,
+      'transcribing again runs correction on the new transcript'
+    )
+
     // Playback: the recording loads through the media protocol, and a
     // transcript timestamp moves the player to that point.
     const audioLoads = await page.evaluate(
@@ -640,25 +661,6 @@ async function main() {
     await shot('search')
     if (found) await searchHit.click()
     assert(await seen('00:12 / 00:15', 8000), 'a search hit opens the meeting at that moment')
-
-    // Speaker labels from diarization (mock server: S1/S2 -> Talare 1/Talare 2).
-    assert(await seen('Talare 1', 8000), 'transcript tab shows speaker label "Talare 1"')
-    assert(await seen('Talare 2', 5000), 'transcript tab shows speaker label "Talare 2"')
-    await shot('transcript-speakers')
-
-    // Rename flow: click a "Talare 1" label, type a name, Enter -> renamed everywhere.
-    await page.getByText('Talare 1', { exact: true }).first().click()
-    await page.waitForTimeout(400)
-    const speakerInput = page.getByPlaceholder('Namn, t.ex. Anna')
-    await speakerInput.fill('Anna')
-    await speakerInput.press('Enter')
-    await page.waitForTimeout(1500)
-    assert(await seen('Anna', 5000), 'renamed speaker label "Anna" is visible')
-    assert(
-      (await page.getByText('Talare 1', { exact: true }).count()) === 0,
-      'old label "Talare 1" is gone after the rename'
-    )
-    await shot('transcript-renamed')
 
     // Glossary: select a misheard word in the transcript, give it the correct
     // spelling, and the transcript is rewritten in place.
@@ -802,7 +804,6 @@ async function main() {
   await page.waitForTimeout(400)
   assert(await seen('Veckomöte HR', 3000), 'the project lists the moved meeting')
 
-  // --- Second meeting: the voice enrolled as "Anna" is recognized again
   const title2 = page.getByPlaceholder(/titel/i)
   if (await title2.count()) await title2.fill('Uppföljning HR')
   await page.getByText('Starta inspelning', { exact: true }).first().click()
@@ -835,25 +836,10 @@ async function main() {
 
   await page.getByText('Transkript', { exact: true }).first().click()
   await page.waitForTimeout(600)
-  assert(await seen('Anna?', 8000), 'second meeting transcript shows the "Anna?" voice suggestion')
-  await shot('transcript-suggestion')
-
-  // Confirm the suggestion: click the label, keep the prefilled name, Enter.
-  await page.getByText('Anna?', { exact: true }).first().click()
-  await page.waitForTimeout(400)
-  const suggestionInput = page.getByPlaceholder('Namn, t.ex. Anna')
   assert(
-    (await suggestionInput.inputValue()) === 'Anna',
-    'rename input is prefilled with the suggested name "Anna"'
+    await seen('Annonsmall CMS', 8000),
+    'second transcript is available without a speaker server'
   )
-  await suggestionInput.press('Enter')
-  await page.waitForTimeout(1500)
-  assert(await seen('Anna', 5000), 'confirmed speaker label "Anna" is visible')
-  assert(
-    (await page.getByText('Anna?', { exact: true }).count()) === 0,
-    'suggestion label "Anna?" is gone after confirming'
-  )
-  await shot('transcript-suggestion-confirmed')
 
   // --- Project glossary: in a project's meeting a new term defaults to that
   // project only.
@@ -889,15 +875,8 @@ async function main() {
     assert(await seen('Introdagen', 5000), 'the project term corrects the project meeting')
   }
 
-  // --- Settings: the saved voice is listed under "Sparade röster"
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
-  await page.getByRole('tab', { name: 'Möten', exact: true }).click()
-  await page.waitForTimeout(300)
-  assert(await seen('Sparade röster', 8000), 'settings shows the saved voices list')
-  assert(await seen('Anna', 5000), 'saved voice "Anna" is listed under "Sparade röster"')
-  await shot('settings-voices')
-
   // --- Settings: the glossary term added from the transcript is listed
   await page.getByRole('tab', { name: 'Ordlista', exact: true }).click()
   await page.waitForTimeout(300)

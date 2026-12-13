@@ -6,6 +6,7 @@
 import { app } from 'electron'
 import { join } from 'path'
 import {
+  appendFileSync,
   mkdirSync,
   existsSync,
   readFileSync,
@@ -26,9 +27,7 @@ import type {
   Transcript
 } from '../shared/types'
 import type { LevelEnvelope } from '../shared/levels'
-import { dismissSuggestionInTranscript, renameSpeakerInTranscript } from './diarize'
-import { getDiarizationConfig } from './settings'
-import { upsertProfile } from './speakerProfiles'
+import { renameSpeakerInTranscript } from './transcriptSpeakers'
 import { readJsonArray, writeJsonAtomic } from './jsonFile'
 
 function meetingsDir(): string {
@@ -135,6 +134,7 @@ export function readMeta(id: string): MeetingMeta | null {
   if (cached) return structuredClone(cached)
   try {
     const meta = JSON.parse(readFileSync(metaPath(id), 'utf-8')) as MeetingMeta
+    if (String(meta.status) === 'diarizing') meta.status = 'summarizing'
     metaCache.set(id, meta)
     return structuredClone(meta)
   } catch {
@@ -248,6 +248,10 @@ export function readTranscript(id: string): Transcript | undefined {
   }
 }
 
+export function appendLiveSegment(id: string, segment: Transcript['segments'][number]): void {
+  appendFileSync(join(meetingDir(id), 'live-transcript.jsonl'), JSON.stringify(segment) + '\n')
+}
+
 export function writeTranscript(id: string, transcript: Transcript): void {
   writeJsonAtomic(transcriptPath(id), transcript)
 }
@@ -277,36 +281,12 @@ export function writeLevelEnvelope(id: string, envelope: LevelEnvelope): void {
   writeJsonAtomic(levelsPath(id), envelope, true)
 }
 
-/**
- * Set a diarized speaker's display name. No-op when transcript/speaker is
- * missing. A successful non-empty rename settles any recognition suggestion
- * for that speaker, and — with voice recognition enabled and an embedding on
- * the transcript — enrolls/updates the local voice profile for the name.
- */
 export function renameSpeaker(id: string, speakerId: string, name: string): void {
   const transcript = readTranscript(id)
   if (!transcript) return
-  let next = renameSpeakerInTranscript(transcript, speakerId, name)
+  const next = renameSpeakerInTranscript(transcript, speakerId, name)
   if (next === transcript) return
-
-  const trimmed = name.trim()
-  if (trimmed) {
-    // The user has decided — whatever recognition suggested is now moot.
-    next = dismissSuggestionInTranscript(next, speakerId)
-    const embedding = next.speakerEmbeddings?.[speakerId]
-    if (embedding && getDiarizationConfig().recognitionEnabled) {
-      upsertProfile(trimmed, embedding)
-    }
-  }
   writeTranscript(id, next)
-}
-
-/** Reject a recognition suggestion. No-op when the suggestion is absent. */
-export function dismissSpeakerSuggestion(id: string, speakerId: string): void {
-  const transcript = readTranscript(id)
-  if (!transcript) return
-  const next = dismissSuggestionInTranscript(transcript, speakerId)
-  if (next !== transcript) writeTranscript(id, next)
 }
 
 // ---- Summaries ----
@@ -512,9 +492,14 @@ export function deleteSummary(id: string, summaryId: string): void {
 export function getMeeting(id: string): MeetingDetail | null {
   const meta = readMeta(id)
   if (!meta) return null
+  const transcript = readTranscript(id)
+  if (transcript) {
+    Reflect.deleteProperty(transcript, 'speakerEmbeddings')
+    Reflect.deleteProperty(transcript, 'speakerSuggestions')
+  }
   return {
     ...meta,
-    transcript: readTranscript(id),
+    transcript,
     summaries: listSummaries(id),
     actionItems: readActionItems(id),
     audioSegments: audioSegmentPaths(id).length

@@ -11,6 +11,9 @@ export const IPC = {
   searchMeetings: 'meetings:search',
   renameMeeting: 'meetings:rename',
   retryPipeline: 'pipeline:retry',
+  retranscribe: 'pipeline:retranscribe',
+  feedMeeting: 'recording:feed',
+  meetingLive: 'recording:live',
   resummarize: 'pipeline:resummarize',
   generateSummary: 'summaries:generate',
   deleteSummary: 'summaries:delete',
@@ -23,10 +26,6 @@ export const IPC = {
 
   // Speakers
   renameSpeaker: 'speakers:rename',
-  dismissSpeakerSuggestion: 'speakers:dismiss-suggestion',
-  listSpeakerProfiles: 'speakers:list-profiles',
-  deleteSpeakerProfile: 'speakers:delete-profile',
-  deleteAllSpeakerProfiles: 'speakers:delete-all-profiles',
 
   // Glossary
   listGlossaryTerms: 'glossary:list',
@@ -58,7 +57,6 @@ export const IPC = {
   getSettings: 'settings:get',
   saveTranscriptionSettings: 'settings:save-transcription',
   saveSummarySettings: 'settings:save-summary',
-  saveDiarizationSettings: 'settings:save-diarization',
   saveGeneralSettings: 'settings:save-general',
   saveDictationSettings: 'settings:save-dictation',
   listDictationMicrophones: 'dictation:list-microphones',
@@ -72,7 +70,6 @@ export const IPC = {
   installClaudeRuntime: 'settings:install-claude',
   openClaudeLogin: 'settings:claude-login',
   detectAgents: 'settings:detect-agents',
-  testDiarizationConnection: 'settings:test-diarization',
   listLocalAiComponents: 'local-ai:list',
   installLocalAiComponent: 'local-ai:install',
   removeLocalAiComponent: 'local-ai:remove',
@@ -114,6 +111,7 @@ export const IPC = {
 /** RendererApi methods that are requests to main, as opposed to event subscriptions. */
 export type InvokeName = Exclude<
   keyof RendererApi,
+  | 'onMeetingLive'
   | 'onPipelineProgress'
   | 'onQuestionProgress'
   | 'onUpdateDownloaded'
