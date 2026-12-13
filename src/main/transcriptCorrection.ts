@@ -15,6 +15,11 @@ import { UserFacingError } from './providers/shared'
 const CHUNK_CHARS = 4000
 const CHUNK_SEGMENTS = 150
 
+// Shorter agent requests keep output latency down. Limit simultaneous CLI processes.
+const AGENT_CHARS = 3000
+const AGENT_SEGMENTS = 110
+const AGENT_CONCURRENCY = 3
+
 /** Sends one chunk of numbered lines to the model and returns its answer. */
 export type CorrectChunk = (numberedLines: string) => Promise<string>
 
@@ -23,16 +28,17 @@ function heard(seg: TranscriptSegment): string {
   return seg.originalText ?? seg.text
 }
 
-/** Segment indexes in chunks of at most CHUNK_CHARS characters and CHUNK_SEGMENTS lines. */
-export function correctionChunks(texts: string[]): number[][] {
+/** Group segment indexes by text size and line count without splitting a segment. */
+export function correctionChunks(
+  texts: string[],
+  maxChars = CHUNK_CHARS,
+  maxSegments = CHUNK_SEGMENTS
+): number[][] {
   const chunks: number[][] = []
   let current: number[] = []
   let size = 0
   texts.forEach((text, i) => {
-    if (
-      current.length > 0 &&
-      (size + text.length > CHUNK_CHARS || current.length >= CHUNK_SEGMENTS)
-    ) {
+    if (current.length > 0 && (size + text.length > maxChars || current.length >= maxSegments)) {
       chunks.push(current)
       current = []
       size = 0
@@ -119,27 +125,72 @@ export function applyCorrection(transcript: Transcript, corrected: string[]): Tr
  */
 export async function correctTranscript(
   transcript: Transcript,
-  correct: CorrectChunk
+  correct: CorrectChunk,
+  changesOnly?: CorrectChunk
 ): Promise<Transcript> {
   const texts = transcript.segments.map(heard)
   const corrected: string[] = [...texts]
-  for (const chunk of correctionChunks(texts)) {
-    const answer = await correct(numberedLines(chunk.map((i) => texts[i])))
-    if (!answer.trim()) {
-      throw new UserFacingError('Rättningen hoppades över: modellen gav ett tomt svar')
-    }
-    const lines = parseNumberedLines(answer, chunk.length)
-    if (!lines) {
-      // The detail names counts, not text: it is stored with the meeting's metadata.
-      const numbered = answer.split(/\r?\n/).filter((l) => /^\s*\[\d+\]/.test(l)).length
-      throw new UserFacingError(
-        'Rättningen hoppades över: svaret hade inte samma antal segment som transkriptet',
-        `Väntade ${chunk.length} numrerade rader (segment ${chunk[0] + 1}–${chunk.at(-1)! + 1}), fick ${numbered}.`
-      )
-    }
-    chunk.forEach((segmentIndex, i) => (corrected[segmentIndex] = lines[i]))
+  const chunks = changesOnly
+    ? correctionChunks(texts, AGENT_CHARS, AGENT_SEGMENTS)
+    : correctionChunks(texts)
+  const width = changesOnly ? AGENT_CONCURRENCY : 1
+  for (let start = 0; start < chunks.length; start += width) {
+    // Drain in-flight requests before a failed correction can release the pipeline.
+    const results = await Promise.allSettled(
+      chunks.slice(start, start + width).map(async (chunk) => {
+        const originals = chunk.map((i) => texts[i])
+        const input = numberedLines(originals)
+        const edits = changesOnly && parseChanges(await changesOnly(input), originals)
+        const lines = edits ?? (await correctFullChunk(chunk, input, correct))
+        chunk.forEach((index, i) => (corrected[index] = lines[i]))
+      })
+    )
+    for (const result of results) if (result.status === 'rejected') throw result.reason
   }
   return applyCorrection(transcript, corrected)
+}
+
+// A missing end marker may mean the output was cut off. Retry the whole chunk
+// in the strict format instead of silently treating the remaining lines as unchanged.
+function parseChanges(answer: string, originals: string[]): string[] | null {
+  const lines = answer
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (lines.pop() !== 'KLAR') return null
+  const result = [...originals]
+  let previous = 0
+  for (const line of lines) {
+    const match = /^\[(\d+)\]\s+(.+)$/.exec(line)
+    if (!match) return null
+    const number = Number(match[1])
+    if (number <= previous || number > result.length) return null
+    result[number - 1] = match[2]
+    previous = number
+  }
+  return result
+}
+
+async function correctFullChunk(
+  chunk: number[],
+  input: string,
+  correct: CorrectChunk
+): Promise<string[]> {
+  const answer = await correct(input)
+  if (!answer.trim()) {
+    throw new UserFacingError('Rättningen hoppades över: modellen gav ett tomt svar')
+  }
+  const lines = parseNumberedLines(answer, chunk.length)
+  if (!lines) {
+    // The detail names counts, not text: it is stored with the meeting's metadata.
+    const numbered = answer.split(/\r?\n/).filter((l) => /^\s*\[\d+\]/.test(l)).length
+    throw new UserFacingError(
+      'Rättningen hoppades över: svaret hade inte samma antal segment som transkriptet',
+      `Väntade ${chunk.length} numrerade rader (segment ${chunk[0] + 1}–${chunk.at(-1)! + 1}), fick ${numbered}.`
+    )
+  }
+  return lines
 }
 
 /**

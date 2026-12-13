@@ -25,6 +25,85 @@ function answering(...lines: string[]): (input: string) => Promise<string> {
   return async () => lines.map((line, i) => `[${i + 1}] ${line}`).join('\n')
 }
 
+describe('agent correction', () => {
+  it('only replaces numbered lines and preserves the times and unchanged segments', async () => {
+    const before = transcript('hej', 'mitt i', 'slut')
+    const full = vi.fn()
+    const result = await correctTranscript(
+      before,
+      full,
+      async () => '[1] Hej!\r\n[3] Slut.\r\nKLAR'
+    )
+    expect(result.text).toBe('Hej! mitt i Slut.')
+    expect(result.segments[1]).toEqual(before.segments[1])
+    expect(result.segments[2]).toMatchObject({ startSec: 10, endSec: 15, originalText: 'slut' })
+    expect(full).not.toHaveBeenCalled()
+  })
+
+  it('accepts a complete answer without edits', async () => {
+    const full = vi.fn()
+    const result = await correctTranscript(transcript('Hej!'), full, async () => 'KLAR')
+    expect(result).toMatchObject({ corrected: true, text: 'Hej!' })
+    expect(full).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    '',
+    '[1] Hej',
+    '[1] Hej\n[1] Hej\nKLAR',
+    '[2] Då\n[1] Hej\nKLAR',
+    '[0] Hej\nKLAR',
+    '[3] Då\nKLAR',
+    '[1] \nKLAR',
+    'Svar:\nKLAR'
+  ])('retries malformed edits in full (%j)', async (answer) => {
+    const full = vi.fn(answering('Hej!', 'Då.'))
+    const result = await correctTranscript(transcript('hej', 'då'), full, async () => answer)
+    expect(full).toHaveBeenCalledWith('[1] hej\n[2] då')
+    expect(result.text).toBe('Hej! Då.')
+  })
+
+  it('bounds concurrent requests and applies out-of-order results to the right chunk', async () => {
+    const before = transcript(...Array.from({ length: 331 }, (_, i) => 'rad ' + i))
+    const finish: ((answer: string) => void)[] = []
+    const pending = correctTranscript(
+      before,
+      vi.fn(),
+      () => new Promise((resolve) => finish.push(resolve))
+    )
+    expect(finish).toHaveLength(3)
+    finish[2]('[1] Rad 220\nKLAR')
+    finish[0]('[1] Rad 0\nKLAR')
+    finish[1]('KLAR')
+    await vi.waitFor(() => expect(finish).toHaveLength(4))
+    finish[3]('[1] Rad 330\nKLAR')
+    const result = await pending
+    expect([0, 110, 220, 330].map((i) => result.segments[i].text)).toEqual([
+      'Rad 0',
+      'rad 110',
+      'Rad 220',
+      'Rad 330'
+    ])
+  })
+
+  it('drains outstanding requests and discards edits when the full retry also fails', async () => {
+    const before = transcript(...Array(111).fill('hej'))
+    let release!: (value: string) => void
+    const slow = new Promise<string>((resolve) => {
+      release = resolve
+    })
+    const done = vi.fn()
+    const pending = correctTranscript(before, answering('Hej!'), async (input) =>
+      input.includes('[2]') ? 'invalid' : slow
+    ).finally(done)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(done).not.toHaveBeenCalled()
+    release('[1] Hej!\nKLAR')
+    await expect(pending).rejects.toThrow(/antal segment/)
+    expect(before.segments[110].text).toBe('hej')
+  })
+})
+
 describe('correctTranscript', () => {
   it('corrects a misheard term and keeps what was heard and the times', async () => {
     const before = transcript('vi kör kuber netes nu', 'eh det funkar')

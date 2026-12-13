@@ -227,12 +227,7 @@ Regler:
 Transkription:
 {{transcript}}`
 
-/**
- * The AI correction of a transcript before it is summarized. Not a template:
- * users cannot pick or edit it. The segments arrive as numbered lines and must
- * come back as exactly as many (see transcriptCorrection.ts).
- */
-export const CORRECTION_PROMPT = `Du rättar en automatisk transkribering av tal. Varje rad nedan är ett segment
+const CORRECTION_RULES = `Du rättar en automatisk transkribering av tal. Varje rad nedan är ett segment
 och börjar med sitt nummer inom hakparentes.
 
 Rätta bara:
@@ -242,17 +237,35 @@ Rätta bara:
 
 Behåll allt annat ordagrant. Utfyllnadsord som "eh" och "liksom", omtag, upprepningar,
 talspråk och ordföljd står kvar. Skriv inte om, förkorta inte och lägg inte till något.
-Slå aldrig ihop och dela aldrig segment, även när en mening fortsätter på nästa rad.
+Slå aldrig ihop och dela aldrig segment, även när en mening fortsätter på nästa rad.`
 
-Svara med exakt samma antal rader, i samma ordning och med samma nummer inom hakparentes,
-och ingenting annat.
-
-{{projekt}}
+const CORRECTION_INPUT = `{{projekt}}
 
 {{ordlista}}
 
 Segment:
 {{transcript}}`
+
+export const CORRECTION_PROMPT = `${CORRECTION_RULES}
+
+Svara med exakt samma antal rader, i samma ordning och med samma nummer inom hakparentes,
+och ingenting annat.
+
+${CORRECTION_INPUT}`
+
+export const CHANGES_ONLY_PROMPT = `${CORRECTION_RULES}
+
+Radbrytningar är tidsgränser, inte meningsslut. Läs raderna tillsammans. Flytta aldrig ord
+mellan rader. Ändra bara tydliga fel. Behåll fungerande interpunktion och gissa inte.
+Svara bara med de rader som behöver rättas, i stigande nummerordning.
+Behåll radens ursprungliga nummer och skriv hela den rättade raden, exempelvis:
+[3] Vi använder Kubernetes.
+[17] Varför?
+KLAR
+
+Utelämna oförändrade rader. Avsluta alltid med KLAR på en egen rad. Om allt stämmer, svara bara KLAR.
+
+${CORRECTION_INPUT}`
 
 /** The seeded templates, in the order they appear in every picker. */
 export function builtInTemplates(): SummaryTemplate[] {

@@ -34,7 +34,12 @@ import { liveTranscriptionDefault } from '../shared/live'
 import { addProjectSummary, buildProjectInput, PROJECT_OVERVIEW_PROMPT } from './projectSummary'
 import { extractActionItems, needsActionItems } from './actionItems'
 import { splitSummaryKind } from './summaryKind'
-import { ANSWER_TEMPLATE_ID, AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
+import {
+  ANSWER_TEMPLATE_ID,
+  AUTOMATIC_TEMPLATE_ID,
+  CORRECTION_PROMPT,
+  CHANGES_ONLY_PROMPT
+} from './summaryTemplates'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
@@ -169,13 +174,20 @@ async function runCorrection(meetingId: string): Promise<void> {
   if (!transcript || transcript.corrected || transcript.segments.length === 0) return
   const projectId = readMeta(meetingId)?.projectId
   try {
-    const corrected = await correctTranscript(transcript, (lines) =>
-      summarize(lines, getSummaryConfig('correction'), {
-        promptTemplate: CORRECTION_PROMPT,
+    const config = getSummaryConfig('correction')
+    const correct = (promptTemplate: string) => (lines: string) =>
+      summarize(lines, config, {
+        promptTemplate,
         glossary: glossaryPromptBlock(termsForProject(projectId)),
         project: projectPromptBlock(getProject(projectId)),
         focus: ''
       })
+    const corrected = await correctTranscript(
+      transcript,
+      correct(CORRECTION_PROMPT),
+      config.backend === 'codex' || config.backend === 'claude'
+        ? correct(CHANGES_ONLY_PROMPT)
+        : undefined
     )
     // Merged onto the transcript as it is now: a speaker renamed meanwhile stays renamed.
     const current = readTranscript(meetingId)
@@ -364,13 +376,22 @@ async function runJob(job: Job): Promise<void> {
   try {
     const transcript = readTranscript(meetingId)
     if (!transcript) throw new Error('Transkript saknas — kan inte sammanfatta')
-    await runSummaries(meetingId, transcript)
+    const { backend } = getSummaryConfig()
+    if (backend === 'codex' || backend === 'claude') {
+      const [summary, actions] = await Promise.allSettled([
+        runSummaries(meetingId, transcript),
+        runActionItems(meetingId)
+      ])
+      if (summary.status === 'rejected') throw summary.reason
+      if (actions.status === 'rejected') throw actions.reason
+    } else {
+      await runSummaries(meetingId, transcript)
+      await runActionItems(meetingId)
+    }
   } catch (err) {
     fail(meetingId, 'summarize', err)
     return
   }
-
-  await runActionItems(meetingId)
 
   // Clear any previous error and mark done.
   updateMeta(meetingId, { status: 'done', error: undefined })

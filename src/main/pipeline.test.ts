@@ -36,10 +36,11 @@ vi.mock('./storage', () => ({
   }
 }))
 
+let backend = 'http'
 let templateId = 't'
 
 vi.mock('./settings', () => ({
-  getSummaryConfig: () => ({}),
+  getSummaryConfig: () => ({ backend }),
   getSummaryTemplate: () => ({ id: templateId, name: 'Mall', promptTemplate: '{{transkript}}' }),
   getTranscriptionConfig: () => ({}),
   getUserName: () => ''
@@ -60,7 +61,7 @@ vi.mock('./projectSummary', () => ({
 
 const transcribe = vi.fn()
 vi.mock('./providers/transcription', () => ({ transcribe: (...a: unknown[]) => transcribe(...a) }))
-let summaryAnswer = '# Protokoll'
+let summaryAnswer: string | Promise<string> = '# Protokoll'
 /** How the model answers the correction: by default every line, capitalized. */
 let correctionAnswer = (lines: string): string =>
   lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
@@ -95,6 +96,7 @@ const finalStatus = (): unknown =>
   [...metaUpdates].reverse().find((patch) => patch.status === 'done' || patch.status === 'error')
 
 beforeEach(() => {
+  backend = 'http'
   transcript = undefined
   metaUpdates.length = 0
   transcribe.mockReset()
@@ -113,6 +115,48 @@ beforeEach(() => {
 })
 
 describe('recording pipeline', () => {
+  it.each(['codex', 'claude'])(
+    'starts actions on corrected text while %s writes the summary',
+    async (agent) => {
+      backend = agent
+      correctionAnswer = () => '[1] Hej!\nKLAR'
+      let release!: () => void
+      summaryAnswer = new Promise<string>((resolve) => {
+        release = () => resolve('# Protokoll')
+      })
+      enqueue('m1', 'full', undefined, fresh)
+      try {
+        await vi.waitFor(() => expect(extractActionItems).toHaveBeenCalledOnce())
+        expect(transcript?.text).toBe('Hej! då')
+        expect(addSummary).not.toHaveBeenCalled()
+        expect(finalStatus()).toBeUndefined()
+      } finally {
+        release()
+      }
+      await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+      expect(addSummary).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('waits for pending actions even when the agent summary fails', async () => {
+    backend = 'codex'
+    correctionAnswer = () => 'KLAR'
+    summaryAnswer = ''
+    let release!: () => void
+    extractActionItems.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    )
+    enqueue('m1', 'full', undefined, fresh)
+    try {
+      await vi.waitFor(() => expect(extractActionItems).toHaveBeenCalledOnce())
+      expect(finalStatus()).toBeUndefined()
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'error' }))
+  })
   it('keeps only the names of sources found on retranscription', async () => {
     const { readLevelEnvelope } = await import('./storage')
     vi.mocked(readLevelEnvelope).mockReturnValueOnce({
