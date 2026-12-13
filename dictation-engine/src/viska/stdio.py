@@ -16,6 +16,8 @@ ingen tangent förrän värden skickat "configure". Se docs/motorlage.md för
 hela protokollet.
 """
 
+import base64
+import binascii
 import copy
 import json
 import logging
@@ -30,6 +32,10 @@ log = logging.getLogger("viska.stdio")
 
 PROTOCOL = 1
 LEVEL_INTERVAL_S = 0.05
+
+# Ett kommando som svarar själv senare (meeting_stop), eller inte alls när
+# det gick bra (meeting_audio, som kommer många gånger i sekunden).
+NO_REPLY = object()
 
 
 class JsonOut:
@@ -238,6 +244,8 @@ class EngineHost:
         self.engine.take_over_key = self._take_over_key
         self.hotkey = None
         self.server = None  # transkriberingsservern för mötesljud, när den körs
+        self.meeting = None  # mötets livetranskribering, när den körs
+        self.meeting_id = None
         self.configured = False
         self.running = True
 
@@ -267,12 +275,14 @@ class EngineHost:
             self.out.send("error", cmd=cmd, id=ident, message="Okänt kommando")
             return
         try:
-            result = handler(message) or {}
+            result = handler(message)
         except Exception as e:  # noqa: BLE001
             log.exception("Kommandot %s misslyckades", cmd)
             self.out.send("error", cmd=cmd, id=ident, message=str(e))
             return
-        self.out.send("ok", cmd=cmd, id=ident, **result)
+        if result is NO_REPLY:
+            return
+        self.out.send("ok", cmd=cmd, id=ident, **(result or {}))
 
     def cmd_configure(self, message: dict) -> dict:
         """Nya inställningar. Bara kända nycklar tas emot; resten rapporteras
@@ -382,10 +392,92 @@ class EngineHost:
             self.server.start()
         return {"port": self.server.port, "url": f"http://127.0.0.1:{self.server.port}/v1"}
 
+
+    def cmd_meeting_start(self, message: dict) -> dict:
+        """Starta livetranskribering av ett möte vars ljud värden matar in.
+        Ett möte i taget."""
+        if self.meeting is not None:
+            raise ValueError("ett möte transkriberas redan")
+        from viska.meeting import MeetingTranscription
+
+        meeting_id = message.get("meeting")
+        language = message.get("language") or self.engine.language
+        if language not in ("sv", "en"):
+            raise ValueError("språket måste vara sv eller en")
+
+        def segment(start, end, text, times):
+            self.out.send(
+                "meeting_segment", meeting=meeting_id, start=start, end=end, text=text,
+                word_times=times,
+            )
+
+        def partial(text):
+            self.out.send(
+                "meeting_partial", meeting=meeting_id, text=text, behind_s=round(meeting.behind_s, 1)
+            )
+
+        def failed(error):
+            self.out.send("meeting_failed", meeting=meeting_id, message=error)
+
+        meeting = MeetingTranscription(
+            self.engine.transcriber_for,
+            language,
+            on_segment=segment,
+            on_partial=partial,
+            on_failed=failed,
+        )
+        self.meeting = meeting
+        self.meeting_id = meeting_id
+        meeting.start()
+        return {"started": True}
+
+    def cmd_meeting_audio(self, message: dict):
+        """Mer ljud: `pcm` är 16 kHz mono 16-bitars PCM (little endian) i
+        base64. Svarar bara vid fel."""
+        if self.meeting is None:
+            raise ValueError("inget möte transkriberas")
+        from viska.meeting import pcm16_to_float
+
+        try:
+            data = base64.b64decode(message.get("pcm") or "", validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise ValueError(f"pcm är inte base64: {e}") from e
+        self.meeting.feed(pcm16_to_float(data))
+        return NO_REPLY
+
+    def cmd_meeting_stop(self, message: dict):
+        """Stoppa mötet. Svansen skrivs ut och låses (som meeting_segment)
+        innan svaret kommer. Under tiden tar motorn emot andra kommandon."""
+        if self.meeting is None or message.get("meeting", self.meeting_id) != self.meeting_id:
+            return {"stopped": False}
+        meeting, self.meeting = self.meeting, None
+        self.meeting_id = None
+        if message.get("discard"):
+            meeting.abort()
+            return {"stopped": True}
+        ident = message.get("id")
+
+        def finish():
+            try:
+                duration = meeting.stop()
+            except Exception as e:
+                log.exception("Mötet kunde inte avslutas")
+                self.out.send("error", cmd="meeting_stop", id=ident, message=str(e))
+                return
+            self.out.send(
+                "ok", cmd="meeting_stop", id=ident, stopped=True, duration_s=round(duration, 2)
+            )
+
+        threading.Thread(target=finish, daemon=True, name="viska-meeting-stop").start()
+        return NO_REPLY
+
     def cmd_quit(self, _message: dict) -> None:
         self.running = False
 
     def close(self) -> None:
+        if self.meeting is not None:
+            self.meeting.abort()
+            self.meeting = None
         if self.server is not None:
             self.server.stop()
             self.server = None

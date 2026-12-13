@@ -365,6 +365,8 @@ class DictationEngine:
         transcriber = self.transcribers.get(lang)
         if transcriber is None:
             self.load_model(lang, quiet=True)
+            while lang in self._loading_langs:
+                time.sleep(0.1)
             transcriber = self.transcribers.get(lang)
         if transcriber is None:
             raise RuntimeError("modellen kunde inte laddas")
