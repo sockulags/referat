@@ -557,20 +557,11 @@ export const strings = {
       agentNote:
         'Agenten får bara texten den ska bearbeta. Den har inga verktyg, kan inte läsa filer eller söka på webben, och inget sparas i dess historik.',
       service: 'Tjänst',
-      agentModel: 'Modell',
-      agentModelPlaceholder: 'Agentens standardmodell',
-      agentModelHint:
-        'Lämna tomt för att låta agenten välja. Testa anslutningen för att se vilka modeller kontot har.',
       status: {
         version: 'Version',
         account: 'Konto'
       },
-      updateCodex: 'Uppdatera Codex',
-      updatingCodex: 'Uppdaterar Codex…',
-      updateCodexManual:
-        'Uppdatera Codex med kommandot nedan, eller på samma sätt som det installerades:',
-      codexLogin: 'Öppna en terminal och kör codex login, och testa sedan igen.',
-      installCodex: 'Så installerar du Codex',
+      codexLogin: 'Logga in i webbläsaren och testa sedan anslutningen igen.',
       downloadClaude: 'Ladda ner Claude-programmet',
       downloadingClaude: 'Laddar ner…',
       downloadClaudeHint:

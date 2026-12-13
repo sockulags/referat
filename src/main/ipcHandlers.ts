@@ -35,8 +35,9 @@ import { searchMeetings } from './search'
 import { applyOpenAtLogin } from './background'
 import { testTranscriptionConnection, transcribeLiveWindow } from './providers/transcription'
 import { testSummaryConnection } from './providers/summary'
-import { updateCodex } from './providers/codexStatus'
-import { resolveCodexExecutable } from './providers/codex'
+import { listCodexModels } from './providers/codexStatus'
+import { listClaudeModels } from './providers/claude'
+import { hasCodexLogin, openCodexLogin } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { openExternalSafe } from './security'
@@ -241,12 +242,25 @@ export function registerIpcHandlers(): void {
   handle('testTranscriptionConnection', () =>
     testTranscriptionConnection(settings.getTranscriptionConfig())
   )
-  handle('testSummaryConnection', () => testSummaryConnection(settings.getSummaryConfig()))
-  handle('updateCodex', () => updateCodex(settings.getSummaryConfig().model))
+  handle('testSummaryConnection', async () => {
+    const main = settings.getSummaryConfig()
+    const correction = settings.getSummaryConfig('correction')
+    const result = await testSummaryConnection(main)
+    if (
+      !result.ok ||
+      main.backend === 'http' ||
+      (main.model === correction.model && main.effort === correction.effort)
+    )
+      return result
+    const second = await testSummaryConnection(correction)
+    return second.ok ? result : { ...second, message: `Renskrivning: ${second.message}` }
+  })
+  handle('listAgentModels', (agent) => (agent === 'codex' ? listCodexModels() : listClaudeModels()))
+  handle('openCodexLogin', () => openCodexLogin())
   handle('installClaudeRuntime', () => installClaudeRuntime())
   handle('openClaudeLogin', () => openClaudeLogin())
   handle('detectAgents', () => ({
-    codex: 'executable' in resolveCodexExecutable(),
+    codex: hasCodexLogin(),
     // Only a Claude that can answer right away is offered first; otherwise a
     // user who skips the test would meet the missing program at the first meeting.
     claude: hasClaudeLogin() && isClaudeRuntimeInstalled()

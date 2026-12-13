@@ -3,6 +3,7 @@
 // the plaintext key never crosses back to the renderer.
 
 import { app, safeStorage } from 'electron'
+import { EFFORTS, type AgentPreferences, type ReasoningEffort } from '../shared/types'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import type {
@@ -36,7 +37,7 @@ interface StoredTranscription {
   live?: boolean
 }
 
-interface StoredSummary {
+interface StoredSummary extends AgentPreferences {
   preset: AppSettings['summary']['preset']
   backend: AppSettings['summary']['backend']
   apiFlavor: AppSettings['summary']['apiFlavor']
@@ -295,6 +296,7 @@ export function getSettings(): AppSettings {
       apiFlavor: s.summary.apiFlavor,
       baseUrl: s.summary.baseUrl,
       model: s.summary.model,
+      ...agentPreferences(s.summary),
       hasApiKey: !!s.summary.apiKeyEnc,
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
@@ -327,6 +329,17 @@ export function saveTranscriptionSettings(payload: SaveTranscriptionSettings): v
   persist(s)
 }
 
+function agentPreferences(s: AgentPreferences & Pick<StoredSummary, 'backend'>): AgentPreferences {
+  if (s.backend !== 'codex' && s.backend !== 'claude') return {}
+  return {
+    effort: s.effort && EFFORTS.includes(s.effort) ? s.effort : undefined,
+    correctionModel:
+      typeof s.correctionModel === 'string' ? s.correctionModel.trim() || undefined : undefined,
+    correctionEffort:
+      s.correctionEffort && EFFORTS.includes(s.correctionEffort) ? s.correctionEffort : undefined
+  }
+}
+
 export function saveSummarySettings(payload: SaveSummarySettings): void {
   const s = load()
   // The renderer may send a list that dropped a built-in or renamed one;
@@ -338,6 +351,7 @@ export function saveSummarySettings(payload: SaveSummarySettings): void {
     apiFlavor: payload.apiFlavor,
     baseUrl: payload.baseUrl,
     model: payload.model,
+    ...agentPreferences(payload),
     templates,
     defaultTemplateId: resolveDefaultId(templates, payload.defaultTemplateId),
     apiKeyEnc: resolveKey(payload.apiKey, s.summary.apiKeyEnc)
@@ -463,6 +477,7 @@ export interface SummaryConfig {
   apiFlavor: AppSettings['summary']['apiFlavor']
   baseUrl: string
   model: string
+  effort?: ReasoningEffort
   apiKey: string
 }
 
@@ -487,13 +502,18 @@ export function getUserName(): string {
   return load().userName
 }
 
-export function getSummaryConfig(): SummaryConfig {
+export function getSummaryConfig(task: 'summary' | 'correction' = 'summary'): SummaryConfig {
   const s = load()
+  const prefs = agentPreferences(s.summary)
+  const correction = task === 'correction'
   return {
     backend: s.summary.backend,
     apiFlavor: s.summary.apiFlavor,
     baseUrl: s.summary.baseUrl,
-    model: s.summary.model,
+    model: (correction && prefs.correctionModel) || s.summary.model,
+    effort: correction
+      ? (prefs.correctionEffort ?? (prefs.correctionModel ? undefined : prefs.effort))
+      : prefs.effort,
     apiKey: decryptKey(s.summary.apiKeyEnc)
   }
 }

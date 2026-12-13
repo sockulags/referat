@@ -1,13 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  CODEX_NOTIFICATIONS,
-  CODEX_REQUESTS,
-  CODEX_UPDATE_VERSION,
-  codexUpdateAction,
-  isNpmInstall,
-  missingFromSchema,
-  testCodex
-} from './codexStatus'
+import { CODEX_NOTIFICATIONS, CODEX_REQUESTS, missingFromSchema, testCodex } from './codexStatus'
 
 type Json = Record<string, unknown>
 
@@ -77,39 +69,16 @@ describe('missingFromSchema', () => {
 })
 
 describe('testCodex', () => {
-  it('links to the installation and names the places it searched when Codex is missing', async () => {
+  it('reports the missing executable without suggesting a global update', async () => {
     vi.stubEnv('REFERAT_CODEX_PATH', 'Z:/finns-inte/codex.exe')
     try {
       expect(await testCodex('')).toMatchObject({
         ok: false,
         message: expect.stringContaining('Codex hittades inte'),
-        detail: expect.stringContaining('Z:/finns-inte/codex.exe'),
-        action: { kind: 'install-codex' }
+        detail: expect.stringContaining('Z:/finns-inte/codex.exe')
       })
     } finally {
       vi.unstubAllEnvs()
     }
-  })
-})
-
-describe('updating Codex', () => {
-  it('runs npm itself only for an npm install', () => {
-    expect(isNpmInstall('C:\\Users\\x\\AppData\\Roaming\\npm\\codex.cmd')).toBe(true)
-    expect(
-      isNpmInstall(
-        'C:\\Users\\x\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.exe'
-      )
-    ).toBe(true)
-    expect(
-      isNpmInstall('C:\\Users\\x\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe')
-    ).toBe(false)
-  })
-
-  it('offers the version referat checked its fields against', () => {
-    expect(codexUpdateAction('C:\\Programs\\codex.exe')).toEqual({
-      kind: 'update-codex',
-      command: `npm install -g @openai/codex@${CODEX_UPDATE_VERSION}`,
-      canRun: false
-    })
   })
 })

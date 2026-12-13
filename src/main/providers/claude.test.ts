@@ -3,12 +3,14 @@ import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-a
 
 const mocks = vi.hoisted(() => ({
   installed: vi.fn(() => true),
+  install: vi.fn(async () => {}),
   mkdtemp: vi.fn(() => Promise.resolve('C:\\Temp\\referat-claude-test')),
   rm: vi.fn(() => Promise.resolve())
 }))
 
 vi.mock('../claudeRuntime', () => ({
   isClaudeRuntimeInstalled: mocks.installed,
+  installClaudeRuntime: mocks.install,
   claudeExecutablePath: (): string => 'C:\\local-ai\\claude-0.3.316\\claude.exe'
 }))
 vi.mock('node:fs/promises', () => ({ mkdtemp: mocks.mkdtemp, rm: mocks.rm }))
@@ -86,7 +88,7 @@ describe('openClaudeSession', () => {
   it('runs with no tools, settings, MCP servers or stored session, in an empty folder', async () => {
     const fake = fakeQuery([() => [delta('# Proto'), delta('koll'), success('# Protokoll')]])
     const session = await openClaudeSession(
-      { model: 'sonnet', instructions: 'Bara text.' },
+      { model: 'sonnet', effort: 'high', instructions: 'Bara text.' },
       fake.create
     )
     const deltas: string[] = []
@@ -101,6 +103,7 @@ describe('openClaudeSession', () => {
       cwd: 'C:\\Temp\\referat-claude-test',
       pathToClaudeCodeExecutable: 'C:\\local-ai\\claude-0.3.316\\claude.exe',
       model: 'sonnet',
+      effort: 'high',
       systemPrompt: 'Bara text.',
       tools: [],
       allowedTools: [],
@@ -159,12 +162,12 @@ describe('openClaudeSession', () => {
     await expect(session.send('x', { timeoutMs: 1000 })).rejects.toBeInstanceOf(AgentError)
   })
 
-  it('refuses to start before the program is downloaded', async () => {
+  it('fetches the matching Claude runtime for a saved backend after an upgrade', async () => {
     mocks.installed.mockReturnValue(false)
     const fake = fakeQuery([])
-    await expect(openClaudeSession({ model: '', instructions: '' }, fake.create)).rejects.toThrow(
-      /inte nedladdat/
-    )
+    const session = await openClaudeSession({ model: '', instructions: '' }, fake.create)
+    expect(mocks.install).toHaveBeenCalledOnce()
+    session.close()
   })
 })
 
@@ -175,7 +178,7 @@ describe('testClaude', () => {
       ok: true,
       version: '2.1.330',
       account: 'anna@example.com',
-      models: ['sonnet', 'opus']
+      models: [{ id: 'sonnet' }, { id: 'opus' }]
     })
   })
 

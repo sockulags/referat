@@ -88,7 +88,7 @@ export function closeQuestionSession(meetingId?: string): void {
 }
 
 function sessionKey(meetingId: string, config: SummaryConfig, material: string): string {
-  return [meetingId, config.backend, config.model, material].join('\n')
+  return [meetingId, config.backend, config.model, config.effort, material].join('\n')
 }
 
 function isTimeout(err: unknown): boolean {

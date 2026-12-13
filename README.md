@@ -101,7 +101,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - Automatic "me and everyone else" labels whenever system audio is recorded
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
-- Optional minutes generation through Codex (app-server) or Claude (Agent SDK) with your own login
+- Separate model and reasoning settings for rewriting and summaries through Codex or Claude.
+  On Windows x64, referat bundles Codex and downloads the matching Claude runtime on demand.
+  Sign in with your account. No separate CLI installation is required.
 - Markdown and `.docx` export, plus clipboard copy
 - Provider connection tests in the app
 - Crash recovery and per-step retry

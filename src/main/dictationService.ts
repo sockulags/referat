@@ -159,7 +159,7 @@ async function answerRewrite(event: EngineEvent): Promise<void> {
       typeof event.text === 'string' ? event.text : '',
       getSettings().dictation.rewriteInstruction,
       glossaryPromptBlock(listGlossaryTerms().filter((term) => !term.projectId)),
-      getSummaryConfig(),
+      getSummaryConfig('correction'),
       rewriteTimeoutMs(event.timeout_s)
     )
     await running.connection.send('polished', { request, text })

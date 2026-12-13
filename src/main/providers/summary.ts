@@ -44,6 +44,7 @@ async function runAgent(config: SummaryConfig, prompt: string, timeoutMs: number
   try {
     return await runOnce(agentOpener(config), prompt, {
       model: config.model,
+      effort: config.effort,
       instructions: TEXT_ONLY_INSTRUCTIONS,
       timeoutMs
     })
@@ -61,7 +62,7 @@ export async function openSummaryAgent(
   instructions: string
 ): Promise<AgentSession> {
   try {
-    return await agentOpener(config)({ model: config.model, instructions })
+    return await agentOpener(config)({ model: config.model, effort: config.effort, instructions })
   } catch (err) {
     throw userFacingAgentError(err)
   }
@@ -235,8 +236,8 @@ export async function askSummaryProvider(
 }
 
 export async function testSummaryConnection(config: SummaryConfig): Promise<ConnectionTestResult> {
-  if (config.backend === 'codex') return testCodex(config.model)
-  if (config.backend === 'claude') return testClaude(config.model)
+  if (config.backend === 'codex') return testCodex(config.model, config.effort)
+  if (config.backend === 'claude') return testClaude(config.model, undefined, config.effort)
   try {
     // Minimal real request that exercises auth + model.
     if (config.apiFlavor === 'anthropic') {

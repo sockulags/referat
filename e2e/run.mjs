@@ -294,6 +294,15 @@ async function main() {
     (await summaryCard.getByLabel('API-nyckel').count()) === 0,
     'the Codex card does not ask for an API key'
   )
+  await summaryCard.getByLabel('Modell för sammanfattning och frågor').selectOption('gpt-5-codex')
+  await summaryCard.getByLabel('Resonemang för sammanfattning och frågor').selectOption('high')
+  await summaryCard.getByLabel('Modell för renskrivning').selectOption('gpt-5')
+  const correctionEffort = summaryCard.getByLabel('Resonemang för renskrivning')
+  assert(
+    (await correctionEffort.locator('option[value="high"]').count()) === 0,
+    'only supported levels are offered for correction'
+  )
+  await correctionEffort.selectOption('low')
   await summaryCard.getByRole('button', { name: 'Testa anslutning', exact: true }).click()
   await summaryCard.getByText('test@example.com').waitFor({ timeout: 20000 })
   assert(await seen('Fungerar'), 'the Codex test passes against the app-server')
@@ -302,6 +311,13 @@ async function main() {
   assert(
     savedCodexSettings.summary.backend === 'codex',
     'the Codex card persists the codex backend'
+  )
+  assert(
+    savedCodexSettings.summary.model === 'gpt-5-codex' &&
+      savedCodexSettings.summary.effort === 'high' &&
+      savedCodexSettings.summary.correctionModel === 'gpt-5' &&
+      savedCodexSettings.summary.correctionEffort === 'low',
+    'summary and correction save different models and reasoning levels'
   )
   await shot('settings-codex')
 

@@ -17,7 +17,6 @@ import { AgentError } from './agent'
 import {
   CodexError,
   codexErrorMessage,
-  codexInstallCandidates,
   codexSpawnArgs,
   codexVersionFromUserAgent,
   openCodexSession,
@@ -131,7 +130,7 @@ describe('openCodexSession', () => {
   it('starts an ephemeral, read-only thread with every tool off in an empty folder', async () => {
     const server = fakeAppServer([answer('# Proto', 'koll')])
     const session = await openCodexSession(
-      { model: 'gpt-5-codex', instructions: 'Bara text.' },
+      { model: 'gpt-5-codex', effort: 'low', instructions: 'Bara text.' },
       server.spawn
     )
     const deltas: string[] = []
@@ -159,6 +158,7 @@ describe('openCodexSession', () => {
       }
     })
     expect(sentOf(server.sent, 'turn/start')).toMatchObject({
+      effort: 'low',
       threadId: 't1',
       input: [{ type: 'text', text: 'Sammanfatta' }],
       approvalPolicy: 'never',
@@ -206,7 +206,7 @@ describe('openCodexSession', () => {
     const failure = session.send('x', { timeoutMs: 1000 })
     await expect(failure).rejects.toBeInstanceOf(AgentError)
     await expect(failure).rejects.toMatchObject({
-      message: 'Codex är inte inloggat — kör codex login',
+      message: 'Codex är inte inloggat',
       detail: 'Not logged in'
     })
     session.close()
@@ -264,25 +264,15 @@ describe('codexVersionFromUserAgent', () => {
 })
 
 describe('resolveCodexExecutable', () => {
-  it('finds the Windows installer location when PATH does not carry it', () => {
-    const installed = 'C:\\Users\\x\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin\\codex.exe'
-    const resolved = resolveCodexExecutable(
-      lookup({
-        env: { PATH: 'C:\\windows\\system32', PATHEXT: '.EXE;.CMD' },
-        isFile: (path) => path === installed
-      })
-    )
-    expect(resolved).toEqual({ executable: installed })
+  it('uses the packaged Codex even with an incompatible global install or override', () => {
+    const resources = 'C:\\Referat\\resources'
+    const env = { PATH: 'D:\\tools', REFERAT_CODEX_PATH: 'D:\\tools\\codex.exe' }
+    const executable = resources + '\\codex\\bin\\codex.exe'
+    expect(resolveCodexExecutable(lookup({ resources, env, isFile: () => true }))).toEqual({
+      executable
+    })
+    expect(resolveCodexExecutable(lookup({ resources, env }))).toEqual({ searched: [executable] })
   })
-
-  it('prefers PATH over the install locations', () => {
-    const onPath = 'D:\\tools\\codex.exe'
-    const resolved = resolveCodexExecutable(
-      lookup({ env: { PATH: 'D:\\tools', PATHEXT: '.EXE' }, isFile: () => true })
-    )
-    expect(resolved).toEqual({ executable: onPath })
-  })
-
   it('honours an explicit override and reports it alone when it is wrong', () => {
     const env = { REFERAT_CODEX_PATH: 'E:\\custom\\codex.exe', PATH: 'D:\\tools' }
     expect(resolveCodexExecutable(lookup({ env, isFile: () => true }))).toEqual({
@@ -291,11 +281,6 @@ describe('resolveCodexExecutable', () => {
     expect(resolveCodexExecutable(lookup({ env, isFile: () => false }))).toEqual({
       searched: ['E:\\custom\\codex.exe']
     })
-  })
-
-  it('names the install locations it tried when nothing is found', () => {
-    const resolved = resolveCodexExecutable(lookup({ env: { PATH: 'C:\\windows' } }))
-    expect(resolved).toEqual({ searched: codexInstallCandidates(lookup()) })
   })
 
   it('reaches a Homebrew install on macOS', () => {
@@ -347,7 +332,7 @@ describe('codexSpawnArgs', () => {
 describe('codexErrorMessage', () => {
   it('maps authentication failures to an actionable Swedish message', () => {
     const err = new CodexError('failed', 'exit 1', 'Authentication required')
-    expect(codexErrorMessage(err)).toBe('Codex är inte inloggat — kör codex login')
+    expect(codexErrorMessage(err)).toBe('Codex är inte inloggat')
   })
 
   // What a Codex CLI printed when its default model was refused.
@@ -365,7 +350,7 @@ describe('codexErrorMessage', () => {
     const detail =
       'ERROR: {"type":"error","status":400,"error":{"type":"invalid_request_error","message":"The \'gpt-6-luna\' model does not support the \'ultrafast\' service tier."}}'
     expect(codexErrorMessage(new CodexError('failed', 'exit 1', detail))).toContain(
-      'uppdatera Codex'
+      'uppdatera referat'
     )
   })
 

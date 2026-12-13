@@ -5,10 +5,10 @@
 // off, so a session can only read the prompt and answer with text.
 
 import { spawn } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join, posix as posixPath, win32 as winPath, type PlatformPath } from 'node:path'
+import { join, win32 as winPath, posix } from 'node:path'
 import { createInterface } from 'node:readline'
 import { AgentError, type AgentSession, type AgentSessionOptions } from './agent'
 
@@ -30,18 +30,11 @@ export class CodexError extends Error {
   }
 }
 
-// ---- Locating the CLI ----
-//
-// A desktop app cannot rely on PATH. Its environment is whatever launched it —
-// a shortcut, another launcher, or a shell that predates the Codex install —
-// so a working `codex` in the terminal says nothing about what the app sees.
-// We therefore search PATH first and then the known install locations, and
-// report which places were tried when nothing is found.
-
 export interface CodexLookup {
   platform: NodeJS.Platform
   env: NodeJS.ProcessEnv
   home: string
+  resources?: string
   isFile: (path: string) => boolean
 }
 
@@ -50,6 +43,7 @@ function realLookup(): CodexLookup {
     platform: process.platform,
     env: process.env,
     home: homedir(),
+    resources: process.versions.electron && !process.defaultApp ? process.resourcesPath : undefined,
     isFile: (path) => {
       try {
         return statSync(path).isFile()
@@ -59,27 +53,8 @@ function realLookup(): CodexLookup {
     }
   }
 }
-
-// The rules of the target platform, not of the machine running this code, so
-// the lookup stays a pure function of what it is handed.
-function pathRules(platform: NodeJS.Platform): PlatformPath {
-  return platform === 'win32' ? winPath : posixPath
-}
-
-/** Directories the official installers and the common package managers use. */
-export function codexInstallCandidates(lookup: CodexLookup): string[] {
-  const { platform, env, home } = lookup
-  const { join } = pathRules(platform)
-  if (platform === 'win32') {
-    const localAppData = env.LOCALAPPDATA ?? join(home, 'AppData', 'Local')
-    const appData = env.APPDATA ?? join(home, 'AppData', 'Roaming')
-    return [
-      join(localAppData, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'),
-      join(home, '.codex', 'bin', 'codex.exe'),
-      join(appData, 'npm', 'codex.cmd'),
-      join(localAppData, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.cmd')
-    ]
-  }
+export function codexInstallCandidates({ home }: CodexLookup): string[] {
+  const { join } = posix
   return [
     '/opt/homebrew/bin/codex',
     '/usr/local/bin/codex',
@@ -89,39 +64,36 @@ export function codexInstallCandidates(lookup: CodexLookup): string[] {
   ]
 }
 
-function pathCandidates(lookup: CodexLookup): string[] {
-  const { platform, env } = lookup
-  const { join, delimiter } = pathRules(platform)
-  const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean)
-  const extensions =
-    platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').filter(Boolean) : ['']
-  return dirs.flatMap((dir) =>
-    // A PATH entry can be quoted, or hold an environment reference the parent
-    // process never expanded; both simply fail the file check below.
-    extensions.map((ext) => join(dir.replace(/^"|"$/g, ''), CODEX_COMMAND + ext.toLowerCase()))
-  )
+function pathCandidates({ env }: CodexLookup): string[] {
+  return (env.PATH ?? '')
+    .split(':')
+    .filter(Boolean)
+    .map((dir) => posix.join(dir, CODEX_COMMAND))
 }
 
-/**
- * The executable to run, or the list of places searched when there is none.
- * `REFERAT_CODEX_PATH` overrides everything for a non-standard install.
- */
 export function resolveCodexExecutable(
   lookup: CodexLookup = realLookup()
 ): { executable: string } | { searched: string[] } {
-  const override = lookup.env.REFERAT_CODEX_PATH?.trim()
+  const override = !lookup.resources && lookup.env.REFERAT_CODEX_PATH?.trim()
   if (override) {
     return lookup.isFile(override) ? { executable: override } : { searched: [override] }
   }
-
+  if (lookup.platform === 'win32') {
+    const root = lookup.resources
+      ? winPath.join(lookup.resources, 'codex')
+      : winPath.join(
+          process.cwd(),
+          'node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc'
+        )
+    const executable = winPath.join(root, 'bin', 'codex.exe')
+    return lookup.isFile(executable) ? { executable } : { searched: [executable] }
+  }
   const searched = [...pathCandidates(lookup), ...codexInstallCandidates(lookup)]
   const found = searched.find(lookup.isFile)
   if (found) return { executable: found }
   return { searched: [...new Set(codexInstallCandidates(lookup))] }
 }
 
-// Resolved per session rather than cached, so installing Codex and pressing
-// "Testa anslutning" again works without restarting the app.
 export function codexExecutable(): string {
   const resolved = resolveCodexExecutable()
   if ('searched' in resolved) {
@@ -132,6 +104,27 @@ export function codexExecutable(): string {
     )
   }
   return resolved.executable
+}
+
+export function hasCodexLogin(): boolean {
+  return Boolean(
+    (process.defaultApp && process.env.REFERAT_CODEX_PATH) ||
+    existsSync(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json'))
+  )
+}
+
+export async function openCodexLogin(): Promise<void> {
+  const child = spawn(codexExecutable(), ['login'], {
+    cwd: homedir(),
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true
+  })
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('spawn', resolve)
+  })
+  child.unref()
 }
 
 function quoteForCmd(value: string): string {
@@ -148,7 +141,7 @@ export function codexSpawnArgs(
   args: readonly string[],
   lookup: Pick<CodexLookup, 'platform' | 'env'>
 ): { command: string; args: string[]; verbatim: boolean } {
-  const extension = pathRules(lookup.platform).extname(executable).toLowerCase()
+  const extension = winPath.extname(executable).toLowerCase()
   if (lookup.platform === 'win32' && (extension === '.cmd' || extension === '.bat')) {
     const line = [executable, ...args].map(quoteForCmd).join(' ')
     return {
@@ -498,7 +491,8 @@ function awaitTurn(
 class CodexSession implements AgentSession {
   constructor(
     private readonly connected: CodexConnected,
-    private readonly threadId: string
+    private readonly threadId: string,
+    private readonly effort: AgentSessionOptions['effort']
   ) {}
 
   async send(
@@ -521,6 +515,7 @@ class CodexSession implements AgentSession {
     try {
       await connection.request('turn/start', {
         threadId: this.threadId,
+        ...(this.effort ? { effort: this.effort } : {}),
         input: [{ type: 'text', text: prompt, text_elements: [] }],
         approvalPolicy: 'never',
         sandboxPolicy: READ_ONLY_SANDBOX
@@ -561,7 +556,7 @@ export async function openCodexSession(
     if (typeof thread.id !== 'string') {
       throw new CodexError('rpc', 'Codex startade ingen tråd', JSON.stringify(started))
     }
-    return new CodexSession(connected, thread.id)
+    return new CodexSession(connected, thread.id, options.effort)
   } catch (err) {
     connected?.dispose()
     throw toAgentError(err)
@@ -570,12 +565,12 @@ export async function openCodexSession(
 
 // ---- Errors ----
 
-export const CODEX_LOGIN_MESSAGE = 'Codex är inte inloggat — kör codex login'
+export const CODEX_LOGIN_MESSAGE = 'Codex är inte inloggat'
 
 /** A message the user can act on, from what Codex reported. */
 export function codexErrorMessage(err: CodexError): string {
   if (err.kind === 'not-found') {
-    return 'Codex hittades inte — installera Codex, eller peka ut den med REFERAT_CODEX_PATH'
+    return 'Codex hittades inte. Installera om referat.'
   }
   if (err.kind === 'access-denied') {
     return 'Codex kunde inte startas — kontrollera Windows-behörigheterna'
@@ -594,7 +589,7 @@ export function codexErrorMessage(err: CodexError): string {
   }
 
   if (detail.includes('ultrafast')) {
-    return 'Codex fick inte använda Ultrafast för modellen — uppdatera Codex, eller ange en annan modell under Inställningar → AI-tjänst'
+    return 'Codex fick inte använda Ultrafast för modellen — uppdatera referat, eller ange en annan modell under Inställningar → AI-tjänst'
   }
 
   // The API refuses the model Codex picked, e.g. a default the account has no
@@ -608,7 +603,7 @@ export function codexErrorMessage(err: CodexError): string {
     const name =
       /the '([^']+)' model/i.exec(err.detail)?.[1] ??
       /model metadata for `([^`]+)`/i.exec(err.detail)?.[1]
-    return `Codex kan inte använda ${name ? `modellen ${name}` : 'modellen'} — ange en annan modell under Inställningar → AI-tjänst, eller uppdatera Codex`
+    return `Codex kan inte använda ${name ? `modellen ${name}` : 'modellen'} — ange en annan modell under Inställningar → AI-tjänst, eller uppdatera referat`
   }
   if (err.kind === 'exited') return 'Codex avslutades oväntat'
   return 'Codex kunde inte skapa texten'

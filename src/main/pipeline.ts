@@ -170,7 +170,7 @@ async function runCorrection(meetingId: string): Promise<void> {
   const projectId = readMeta(meetingId)?.projectId
   try {
     const corrected = await correctTranscript(transcript, (lines) =>
-      summarize(lines, getSummaryConfig(), {
+      summarize(lines, getSummaryConfig('correction'), {
         promptTemplate: CORRECTION_PROMPT,
         glossary: glossaryPromptBlock(termsForProject(projectId)),
         project: projectPromptBlock(getProject(projectId)),

@@ -63,5 +63,8 @@
     "vitest": {
       "vite": "$vite"
     }
+  },
+  "optionalDependencies": {
+    "@openai/codex-win32-x64": "npm:@openai/codex@0.177.4-win32-x64"
   }
 }
