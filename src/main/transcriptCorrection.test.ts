@@ -64,30 +64,32 @@ describe('agent correction', () => {
   })
 
   it('bounds concurrent requests and applies out-of-order results to the right chunk', async () => {
-    const before = transcript(...Array.from({ length: 331 }, (_, i) => 'rad ' + i))
+    const before = transcript(...Array.from({ length: 341 }, (_, i) => 'rad ' + i))
     const finish: ((answer: string) => void)[] = []
     const pending = correctTranscript(
       before,
       vi.fn(),
       () => new Promise((resolve) => finish.push(resolve))
     )
-    expect(finish).toHaveLength(3)
-    finish[2]('[1] Rad 220\nKLAR')
+    expect(finish).toHaveLength(4)
+    finish[3]('KLAR')
+    finish[2]('[1] Rad 170\nKLAR')
     finish[0]('[1] Rad 0\nKLAR')
     finish[1]('KLAR')
-    await vi.waitFor(() => expect(finish).toHaveLength(4))
-    finish[3]('[1] Rad 330\nKLAR')
+    await vi.waitFor(() => expect(finish).toHaveLength(5))
+    finish[4]('[1] Rad 340\nKLAR')
     const result = await pending
-    expect([0, 110, 220, 330].map((i) => result.segments[i].text)).toEqual([
+    expect([0, 85, 170, 255, 340].map((i) => result.segments[i].text)).toEqual([
       'Rad 0',
-      'rad 110',
-      'Rad 220',
-      'Rad 330'
+      'rad 85',
+      'Rad 170',
+      'rad 255',
+      'Rad 340'
     ])
   })
 
   it('drains outstanding requests and discards edits when the full retry also fails', async () => {
-    const before = transcript(...Array(111).fill('hej'))
+    const before = transcript(...Array(86).fill('hej'))
     let release!: (value: string) => void
     const slow = new Promise<string>((resolve) => {
       release = resolve
@@ -100,7 +102,7 @@ describe('agent correction', () => {
     expect(done).not.toHaveBeenCalled()
     release('[1] Hej!\nKLAR')
     await expect(pending).rejects.toThrow(/antal segment/)
-    expect(before.segments[110].text).toBe('hej')
+    expect(before.segments[85].text).toBe('hej')
   })
 })
 

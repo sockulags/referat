@@ -113,7 +113,7 @@ model uses that model's default effort unless you select a level. Low can reduce
 Higher effort may take longer. The available levels depend on the model.
 
 For a faster recording workflow, choose Low for both correction and summaries.
-After recording stops, Claude and Codex process up to three sections at once and
+After recording stops, Claude and Codex process up to four sections at once and
 return only changed lines. Referat retries an incomplete or misnumbered response
 by requesting all lines in that section. The meeting minutes and action items
 then run in parallel on the corrected transcript. Both must finish before the

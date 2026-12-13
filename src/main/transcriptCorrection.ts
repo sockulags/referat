@@ -16,9 +16,9 @@ const CHUNK_CHARS = 4000
 const CHUNK_SEGMENTS = 150
 
 // Shorter agent requests keep output latency down. Limit simultaneous CLI processes.
-const AGENT_CHARS = 3000
-const AGENT_SEGMENTS = 110
-const AGENT_CONCURRENCY = 3
+const AGENT_CHARS = 2200
+const AGENT_SEGMENTS = 85
+const AGENT_CONCURRENCY = 4
 
 /** Sends one chunk of numbered lines to the model and returns its answer. */
 export type CorrectChunk = (numberedLines: string) => Promise<string>

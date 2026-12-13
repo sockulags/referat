@@ -272,6 +272,12 @@ describe('recording pipeline', () => {
     expect(addSummary).toHaveBeenCalled()
   })
 
+  it('keeps HTTP action extraction after the saved summary', async () => {
+    enqueue('m1', 'full', undefined, fresh)
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(addSummary).toHaveBeenCalledBefore(extractActionItems)
+  })
+
   it('takes the action items from a new transcript', async () => {
     transcribe.mockResolvedValue(fresh)
 
