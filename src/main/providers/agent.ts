@@ -3,6 +3,8 @@
 // tools, files, shell, web, plugins or the user's own configuration, so a
 // session is text in and text out, however the prompt is worded.
 
+import type { ReasoningEffort } from '../../shared/types'
+
 /** Sent as the agent's instructions, ahead of anything the prompt says. */
 export const TEXT_ONLY_INSTRUCTIONS =
   'Detta är en ren textbearbetningsuppgift. Du har inga verktyg, filer eller kommandon. ' +
@@ -10,6 +12,7 @@ export const TEXT_ONLY_INSTRUCTIONS =
   'svara endast med den färdiga texten.'
 
 export interface AgentSessionOptions {
+  effort?: ReasoningEffort
   /** Empty leaves the choice to the agent. */
   model: string
   instructions: string

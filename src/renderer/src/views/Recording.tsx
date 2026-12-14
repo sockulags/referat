@@ -46,6 +46,7 @@ export function Recording(): JSX.Element {
       settings.transcription.preset,
       settings.transcription.baseUrl
     )
+  const [streaming, setStreaming] = useState(false)
   const [live, setLive] = useState<LiveState>({ entries: [], status: 'waiting' })
 
   const recorderRef = useRef<MeetingRecorder | null>(null)
@@ -67,6 +68,7 @@ export function Recording(): JSX.Element {
 
     const recorder = new MeetingRecorder()
     recorderRef.current = recorder
+    let unlisten: (() => void) | undefined
     const liveQueue = liveOn
       ? new LiveQueue(
           (w) => window.api.transcribeLive(w.audio, meetingIdRef.current ?? undefined),
@@ -83,6 +85,29 @@ export function Recording(): JSX.Element {
           pendingStart.projectId || undefined
         )
         meetingIdRef.current = handle.meetingId
+        if (handle.streamPcm) {
+          setStreaming(true)
+          unlisten = window.api.onMeetingLive((event) => {
+            if (event.meetingId !== handle.meetingId) return
+            setLive((state) => {
+              if (event.kind === 'failed' || state.status === 'unavailable')
+                return { ...state, partial: '', status: 'unavailable' }
+              if (event.kind === 'partial')
+                return {
+                  ...state,
+                  partial: event.text,
+                  status: event.behind > 30 ? 'behind' : 'working'
+                }
+              return {
+                entries: [
+                  ...state.entries,
+                  { kind: 'text', startSec: event.segment.startSec, text: event.segment.text }
+                ],
+                status: 'working'
+              }
+            })
+          })
+        }
         // Left on the system default, a meeting uses the microphone dictation
         // would pick, so a Bluetooth headset is avoided the same way.
         const microphoneId = meetingMicrophoneId(
@@ -99,23 +124,30 @@ export function Recording(): JSX.Element {
             }
           },
           onSystemAudioUnavailable: () => setSystemMissing(true),
-          onLiveWindow: liveQueue ? (w) => liveQueue.push(w) : undefined
+          onPcm: handle.streamPcm
+            ? (pcm) => window.api.feedMeeting(handle.meetingId, pcm)
+            : undefined,
+          onPcmError: () => setLive((state) => ({ ...state, status: 'unavailable' })),
+          onLiveWindow: !handle.streamPcm && liveQueue ? (w) => liveQueue.push(w) : undefined
         })
         setHasSystem(recorder.hasSystemAudio)
         setPhase('recording')
       } catch (e) {
+        recorder.cleanup()
         if (isMicPermissionError(e)) {
           setMicDetail(e.detail)
           setPhase('mic-denied')
-          if (meetingIdRef.current) void window.api.cancelRecording(meetingIdRef.current)
         } else {
           setMicDetail(String(e))
           setPhase('mic-denied')
         }
+        if (meetingIdRef.current) void window.api.cancelRecording(meetingIdRef.current)
+        meetingIdRef.current = null
       }
     })()
 
     return () => {
+      unlisten?.()
       liveQueueRef.current?.stop()
       recorderRef.current?.cleanup()
     }
@@ -179,9 +211,17 @@ export function Recording(): JSX.Element {
     liveQueueRef.current?.stop()
     const rec = recorderRef.current
     const id = meetingIdRef.current
+    const durationSec = Math.floor(elapsedMsRef.current / 1000)
     try {
       await rec?.stop()
-      const durationSec = Math.floor(elapsedMsRef.current / 1000)
+    } catch {
+      rec?.cleanup()
+      if (id)
+        await window.api.finishRecording(id, durationSec, 'interrupted').catch(() => undefined)
+      navigate('home')
+      return
+    }
+    try {
       if (id) {
         const envelope = rec?.getEnvelope()
         // Best-effort: losing the envelope costs the speaker labels, not the
@@ -189,7 +229,7 @@ export function Recording(): JSX.Element {
         if (envelope && envelope.mic.length > 0) {
           await window.api.saveLevelEnvelope(id, envelope).catch(() => undefined)
         }
-        await window.api.finishRecording(id, durationSec)
+        await window.api.finishRecording(id, durationSec, rec?.liveCapture)
         navigate('meeting', id)
         return
       }
@@ -221,9 +261,9 @@ export function Recording(): JSX.Element {
   const isStarting = phase === 'starting'
 
   return (
-    <div className="mx-auto max-w-lg px-5 py-10 flex flex-col items-center text-center min-h-full justify-center">
+    <div className="mx-auto max-w-lg px-5 py-4 flex flex-col items-center text-center min-h-full justify-center">
       {/* Recording indicator */}
-      <div className="flex items-center gap-2.5 mb-8">
+      <div className="flex items-center gap-2.5 mb-3">
         <span className="relative flex h-3 w-3">
           {!isPaused && (
             <span className="absolute inline-flex h-full w-full rounded-full bg-rec opacity-60 animate-ping" />
@@ -295,7 +335,7 @@ export function Recording(): JSX.Element {
       {/* Timer */}
       <div
         className={cn(
-          'text-6xl font-semibold tabular-nums tracking-tight mb-10 transition-colors',
+          'text-6xl font-semibold tabular-nums tracking-tight mb-5 transition-colors',
           isPaused ? 'text-fg-subtle' : 'text-fg'
         )}
       >
@@ -303,7 +343,7 @@ export function Recording(): JSX.Element {
       </div>
 
       {/* Level meters */}
-      <div className="w-full flex flex-col gap-5 mb-10">
+      <div className="w-full flex flex-col gap-3 mb-5">
         <LevelMeter
           level={levels.mic}
           label={strings.recording.micLabel}
@@ -326,10 +366,10 @@ export function Recording(): JSX.Element {
         </div>
       )}
 
-      {liveOn && !isStarting && <LivePanel state={live} />}
+      {liveOn && !isStarting && <LivePanel state={live} streaming={streaming} />}
 
       {/* Controls */}
-      <div className="flex items-center gap-3">
+      <div className="sticky bottom-0 z-10 flex w-full items-center justify-center gap-3 bg-bg py-3">
         <Button
           variant="secondary"
           size="lg"
@@ -356,7 +396,7 @@ export function Recording(): JSX.Element {
       <button
         onClick={() => setShowCancel(true)}
         disabled={phase === 'finishing'}
-        className="mt-6 text-sm text-fg-subtle hover:text-danger transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded"
+        className="text-sm text-fg-subtle hover:text-danger transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded"
       >
         {strings.recording.cancel}
       </button>
@@ -376,14 +416,14 @@ export function Recording(): JSX.Element {
 }
 
 /** The running preview text. Follows the newest line unless the reader has scrolled up. */
-function LivePanel({ state }: { state: LiveState }): JSX.Element {
+function LivePanel({ state, streaming }: { state: LiveState; streaming: boolean }): JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
 
   useEffect(() => {
     const el = scrollRef.current
     if (el && pinnedRef.current) el.scrollTop = el.scrollHeight
-  }, [state.entries])
+  }, [state.entries, state.partial])
 
   const onScroll = (): void => {
     const el = scrollRef.current
@@ -400,20 +440,22 @@ function LivePanel({ state }: { state: LiveState }): JSX.Element {
   return (
     <section
       aria-label={strings.recording.liveTitle}
-      className="w-full mb-8 text-left rounded-[10px] border border-border bg-surface animate-fade-in"
+      className="w-full text-left rounded-[10px] border border-border bg-surface animate-fade-in"
     >
       <div className="flex items-baseline justify-between gap-3 px-4 pt-3 pb-2">
         <h2 className="text-sm font-medium text-fg">{strings.recording.liveTitle}</h2>
-        <span className="text-xs text-fg-subtle">{strings.recording.liveNote}</span>
+        <span className="text-xs text-fg-subtle">
+          {streaming ? strings.recording.streamingNote : strings.recording.liveNote}
+        </span>
       </div>
       <div
         ref={scrollRef}
         onScroll={onScroll}
         aria-live="polite"
         data-testid="live-transcript"
-        className="max-h-48 overflow-y-auto px-4 pb-3 flex flex-col gap-2"
+        className="max-h-[clamp(4rem,calc(100vh-35rem),12rem)] overflow-y-auto px-4 pb-3 flex flex-col gap-2"
       >
-        {state.entries.length === 0 ? (
+        {state.entries.length === 0 && !state.partial ? (
           <p className="text-sm text-fg-subtle">{strings.recording.liveWaiting}</p>
         ) : (
           state.entries.map((entry, i) =>
@@ -430,6 +472,11 @@ function LivePanel({ state }: { state: LiveState }): JSX.Element {
               </p>
             )
           )
+        )}
+        {state.partial && (
+          <p className="text-sm text-fg-subtle leading-relaxed" data-testid="live-partial">
+            {state.partial}
+          </p>
         )}
       </div>
       {notice && <p className="border-t border-border px-4 py-2 text-xs text-fg-muted">{notice}</p>}

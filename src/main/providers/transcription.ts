@@ -1,5 +1,6 @@
 // OpenAI-compatible transcription client (multipart -> /audio/transcriptions).
 
+import { wordTimes } from '../transcriptSpeakers'
 import { readFile } from 'fs/promises'
 import { basename } from 'path'
 import type {
@@ -109,6 +110,7 @@ async function resolveConfig(config: TranscriptionConfig): Promise<Transcription
 }
 
 interface VerboseSegment {
+  word_times?: unknown
   start?: number
   end?: number
   text?: string
@@ -140,11 +142,17 @@ function buildTranscript(
   }
 
   const language = data.language || fallbackLanguage || 'sv'
+  // Even a completely silent file advances the clock for subsequent speech.
+  const duration =
+    typeof data.duration === 'number' && data.duration > 0
+      ? { audioDurationSec: data.duration }
+      : {}
 
   if (Array.isArray(data.segments) && data.segments.length > 0) {
     const segments: TranscriptSegment[] = data.segments.map((s) => ({
       startSec: typeof s.start === 'number' ? s.start : 0,
       endSec: typeof s.end === 'number' ? s.end : durationSec,
+      ...wordTimes(s.word_times, s.text ?? ''),
       text: (s.text ?? '').trim()
     }))
     const text = segments
@@ -155,9 +163,7 @@ function buildTranscript(
       language,
       segments,
       text: data.text?.trim() || text,
-      ...(typeof data.duration === 'number' && data.duration > 0
-        ? { audioDurationSec: data.duration }
-        : {})
+      ...duration
     }
   }
 
@@ -165,7 +171,8 @@ function buildTranscript(
   const text = (data.text ?? '').trim()
   return {
     language,
-    segments: text ? [{ startSec: 0, endSec: durationSec, text }] : [],
+    ...duration,
+    segments: text ? [{ startSec: 0, endSec: duration.audioDurationSec ?? durationSec, text }] : [],
     text
   }
 }
@@ -265,6 +272,7 @@ export async function transcribe(
       segments.push({
         startSec: seg.startSec + offset,
         endSec: seg.endSec + offset,
+        ...wordTimes(seg.wordTimes, seg.text, offset),
         text: seg.text
       })
     }

@@ -3,6 +3,9 @@
 import { ipcMain, app, clipboard, BrowserWindow } from 'electron'
 import type { QuestionProgressEvent, RendererApi } from '../shared/types'
 import {
+  feedMeeting,
+  finishLiveMeeting,
+  startLiveMeeting,
   applyDictationSettings,
   applySpeechModel,
   dictationMicrophone,
@@ -12,7 +15,6 @@ import {
 import { IPC, type InvokeName } from './ipc'
 import * as storage from './storage'
 import * as settings from './settings'
-import * as speakerProfiles from './speakerProfiles'
 import * as glossary from './glossary'
 import * as dictationHistory from './dictationHistory'
 import * as projects from './projects'
@@ -33,11 +35,11 @@ import { searchMeetings } from './search'
 import { applyOpenAtLogin } from './background'
 import { testTranscriptionConnection, transcribeLiveWindow } from './providers/transcription'
 import { testSummaryConnection } from './providers/summary'
-import { updateCodex } from './providers/codexStatus'
-import { resolveCodexExecutable } from './providers/codex'
+import { listCodexModels } from './providers/codexStatus'
+import { listClaudeModels } from './providers/claude'
+import { hasCodexLogin, openCodexLogin } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
-import { testDiarizationConnection } from './providers/diarization'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
 import { applyNativeTheme, setTitleBarTheme } from './titleBar'
@@ -90,6 +92,12 @@ export function registerIpcHandlers(): void {
   handle('searchMeetings', (query, filter) => searchMeetings(query, filter))
   handle('renameMeeting', (id, title) => storage.renameMeeting(id, title))
   handle('retryPipeline', (id) => retryPipeline(id))
+  handle('retranscribe', (id) => {
+    if (storage.readMeta(id)?.status === 'done' && storage.audioSegmentPaths(id).length) {
+      closeQuestionSession(id)
+      enqueue(id, 'full')
+    }
+  })
   handle('resummarize', (id) => resummarize(id))
   handle('generateSummary', (meetingId, templateId, focus) =>
     generateSummary(meetingId, templateId, focus)
@@ -117,12 +125,6 @@ export function registerIpcHandlers(): void {
   handle('renameSpeaker', (meetingId, speakerId, name) =>
     storage.renameSpeaker(meetingId, speakerId, name)
   )
-  handle('dismissSpeakerSuggestion', (meetingId, speakerId) =>
-    storage.dismissSpeakerSuggestion(meetingId, speakerId)
-  )
-  handle('listSpeakerProfiles', () => speakerProfiles.listSpeakerProfiles())
-  handle('deleteSpeakerProfile', (id) => speakerProfiles.deleteSpeakerProfile(id))
-  handle('deleteAllSpeakerProfiles', () => speakerProfiles.deleteAllSpeakerProfiles())
 
   // ---- Glossary ----
   handle('listGlossaryTerms', () => glossary.listGlossaryTerms())
@@ -163,6 +165,7 @@ export function registerIpcHandlers(): void {
   })
 
   // ---- Recording ----
+  handle('feedMeeting', feedMeeting)
   handle('startRecording', (title, templateId, projectId) => {
     const project = projects.getProject(projectId)
     // Outside a project the chosen template becomes the preselection for
@@ -170,19 +173,40 @@ export function registerIpcHandlers(): void {
     // odd meeting does not change what the next one starts with.
     if (templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
+    const config = settings.getTranscriptionConfig()
+    if (config.preset === 'built-in' && config.live && ['sv', 'en'].includes(config.language)) {
+      return {
+        meetingId: meta.id,
+        streamPcm: startLiveMeeting(meta.id, config.language, storage.appendLiveSegment)
+      }
+    }
     return { meetingId: meta.id }
   })
   handle('appendAudioChunk', (meetingId, chunk, segmentIndex) =>
     storage.appendAudioChunk(meetingId, chunk, segmentIndex)
   )
-  handle('finishRecording', async (meetingId, durationSec) => {
-    await storage.finishRecording(meetingId, durationSec)
-    enqueue(meetingId, 'full')
+  handle('finishRecording', async (meetingId, durationSec, live) => {
+    if (live === 'interrupted') {
+      void finishLiveMeeting(meetingId)
+      return storage.finishRecording(meetingId, durationSec, 'interrupted')
+    }
+    try {
+      await storage.finishRecording(meetingId, durationSec)
+    } catch (error) {
+      void finishLiveMeeting(meetingId)
+      throw error
+    }
+    const transcript = await finishLiveMeeting(meetingId, live?.frames)
+    if (transcript && live) transcript.segmentStartsSec = live.segmentStartsSec
+    enqueue(meetingId, 'full', undefined, transcript)
   })
   handle('saveLevelEnvelope', (meetingId, envelope) =>
     storage.writeLevelEnvelope(meetingId, envelope)
   )
-  handle('cancelRecording', (meetingId) => storage.cancelRecording(meetingId))
+  handle('cancelRecording', async (meetingId) => {
+    void finishLiveMeeting(meetingId)
+    await storage.cancelRecording(meetingId)
+  })
   handle('transcribeLive', async (audio, meetingId) => {
     const config = settings.getTranscriptionConfig()
     // Checked here, not only in the renderer: this is what decides whether
@@ -200,7 +224,6 @@ export function registerIpcHandlers(): void {
   handle('getSettings', () => settings.getSettings())
   handle('saveTranscriptionSettings', (s) => settings.saveTranscriptionSettings(s))
   handle('saveSummarySettings', (s) => settings.saveSummarySettings(s))
-  handle('saveDiarizationSettings', (s) => settings.saveDiarizationSettings(s))
   handle('saveGeneralSettings', async (s) => {
     settings.saveGeneralSettings(s)
     if (s.openAtLogin !== undefined) applyOpenAtLogin(s.openAtLogin)
@@ -219,19 +242,29 @@ export function registerIpcHandlers(): void {
   handle('testTranscriptionConnection', () =>
     testTranscriptionConnection(settings.getTranscriptionConfig())
   )
-  handle('testSummaryConnection', () => testSummaryConnection(settings.getSummaryConfig()))
-  handle('updateCodex', () => updateCodex(settings.getSummaryConfig().model))
+  handle('testSummaryConnection', async () => {
+    const main = settings.getSummaryConfig()
+    const correction = settings.getSummaryConfig('correction')
+    const result = await testSummaryConnection(main)
+    if (
+      !result.ok ||
+      main.backend === 'http' ||
+      (main.model === correction.model && main.effort === correction.effort)
+    )
+      return result
+    const second = await testSummaryConnection(correction)
+    return second.ok ? result : { ...second, message: `Renskrivning: ${second.message}` }
+  })
+  handle('listAgentModels', (agent) => (agent === 'codex' ? listCodexModels() : listClaudeModels()))
+  handle('openCodexLogin', () => openCodexLogin())
   handle('installClaudeRuntime', () => installClaudeRuntime())
   handle('openClaudeLogin', () => openClaudeLogin())
   handle('detectAgents', () => ({
-    codex: 'executable' in resolveCodexExecutable(),
+    codex: hasCodexLogin(),
     // Only a Claude that can answer right away is offered first; otherwise a
     // user who skips the test would meet the missing program at the first meeting.
     claude: hasClaudeLogin() && isClaudeRuntimeInstalled()
   }))
-  handle('testDiarizationConnection', () =>
-    testDiarizationConnection(settings.getDiarizationConfig())
-  )
   handle('listLocalAiComponents', () => listLocalAiComponents())
   handle('installLocalAiComponent', (component) => installLocalAiComponent(component))
   handle('removeLocalAiComponent', (component) => removeLocalAiComponent(component))

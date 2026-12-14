@@ -34,9 +34,9 @@ explicitly configure an external endpoint.
 
 ## From conversation to decisions
 
-| 1. Record                                                    | 2. Process                                                                  | 3. Use the result                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Capture microphone and Windows system audio with one button. | Transcribe, optionally identify speakers, then generate structured minutes. | Review the transcript and export the result as Markdown or Word. |
+| 1. Record                                                    | 2. Process                                  | 3. Use the result |
+| ------------------------------------------------------------ | ------------------------------------------- | ----------------- |
+| Capture microphone and Windows system audio with one button. | Transcribe and generate structured minutes. |
 
 <p align="center">
   <img src="docs/screenshots/home.png" alt="referat home screen with recording action and previous meetings" width="48%">
@@ -64,7 +64,7 @@ explicitly configure an external endpoint.
 flowchart LR
     A[Microphone + system audio] --> B[Local recording]
     B --> C[Transcription]
-    C --> D{Speaker labels:\nmic vs system, or\noptional diarization}
+    C --> D[Microphone and system audio labels]
     D --> E[Minutes generation]
     E --> F[Markdown / Word / clipboard]
 
@@ -99,10 +99,11 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - Projects that group meetings, with their own default template, glossary terms, background
   for the summary model and an overview across all their meetings
 - Automatic "me and everyone else" labels whenever system audio is recorded
-- Optional local speaker diarization for individual voices
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
-- Optional minutes generation through Codex (app-server) or Claude (Agent SDK) with your own login
+- Separate model and reasoning settings for rewriting and summaries through Codex or Claude.
+  On Windows x64, referat bundles Codex and downloads the matching Claude runtime on demand.
+  Sign in with your account. No separate CLI installation is required.
 - Markdown and `.docx` export, plus clipboard copy
 - Provider connection tests in the app
 - Crash recovery and per-step retry
@@ -137,11 +138,6 @@ When system audio is recorded, referat separates you from everyone else on its o
 microphone and the system audio are measured separately while recording, and each
 transcript segment is labelled from whichever side was loud. No setup, no server.
 
-Splitting the other side into individual voices is a separate optional component under
-**Settings → Speakers**. Choose CPU or NVIDIA GPU and install — the pyannote weights ship
-inside the component, so there is no account to create and no token to paste, and the
-component runs offline. Pyannote telemetry is disabled.
-
 Advanced deployments can still use standard `/v1` APIs. For example, use Speaches for
 transcription and Ollama for minutes generation:
 
@@ -167,8 +163,6 @@ selection and troubleshooting, use the complete
   models, endpoints, and minutes templates
 - [Local AI setup](https://github.com/sockulags/referat/wiki/Local-AI-Setup) — private local
   transcription and summarization
-- [Speaker diarization](https://github.com/sockulags/referat/wiki/Speaker-Diarization) —
-  optional local "who said what" labels
 - [Architecture](https://github.com/sockulags/referat/wiki/Architecture) — process model,
   persistence, recovery, and security boundaries
 - [FAQ](https://github.com/sockulags/referat/wiki/FAQ) and

@@ -1,10 +1,15 @@
 import type { JSX } from 'react'
 import { useCallback, useEffect, useState } from 'react'
+import {
+  EFFORTS,
+  type AgentModel,
+  type AgentPreferences,
+  type ReasoningEffort
+} from '../../../shared/types'
 import type {
   AppSettings,
   GlossaryTerm,
   Project,
-  SpeakerProfile,
   SummaryPreset,
   SummaryTemplate,
   TranscriptionPreset
@@ -29,7 +34,6 @@ import { isLiveTranscriptionOn, liveTranscriptionDefault } from '../../../shared
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { ConnectionTest } from '../components/ConnectionTest'
 import { MicrophoneOptions } from '../components/MicrophoneOptions'
-import { ComponentInstallCard } from '../components/LocalAiComponents'
 import { useLocalAiComponents } from '../components/useLocalAiComponents'
 import {
   IconSun,
@@ -128,7 +132,7 @@ export function Settings(): JSX.Element {
             {tab === 'meetings' && (
               <>
                 <TranscriptionSection settings={settings} />
-                <DiarizationSection settings={settings} />
+                <MicrophoneNameSection settings={settings} />
               </>
             )}
             {tab === 'dictation' && <DictationSection settings={settings} />}
@@ -372,6 +376,86 @@ function TranscriptionSection({ settings }: { settings: AppSettings }): JSX.Elem
 
 // ---------- Summary ----------
 
+function AgentChoice({
+  title,
+  model,
+  effort,
+  models,
+  inherit,
+  onChange
+}: {
+  title: string
+  model: string
+  effort?: ReasoningEffort
+  models: AgentModel[]
+  inherit?: { model: string }
+  onChange: (model: string, effort?: ReasoningEffort) => void
+}): JSX.Element {
+  const effective = model || inherit?.model
+  const current = effective
+    ? models.find((m) => m.id === effective)
+    : models.find((m) => m.isDefault)
+  const levels = current?.efforts ?? []
+  const automatic = inherit && !model ? 'Samma som sammanfattningen' : 'Automatisk'
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium text-fg">{title}</legend>
+      <div className="grid grid-cols-2 gap-3">
+        <Select
+          label="Modell"
+          aria-label={'Modell för ' + title.toLowerCase()}
+          value={model}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">
+            {inherit ? 'Samma som sammanfattningen' : 'Agentens standardmodell'}
+          </option>
+          {model && !models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+          {models
+            .filter((m) => inherit || m.id !== 'default' || model === 'default')
+            .map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+        </Select>
+        <Select
+          label="Resonemang"
+          aria-label={'Resonemang för ' + title.toLowerCase()}
+          value={effort ?? ''}
+          disabled={!levels.length && !effort}
+          onChange={(e) =>
+            onChange(
+              model,
+              EFFORTS.find((x) => x === e.target.value)
+            )
+          }
+        >
+          <option value="">
+            {levels.length || !current ? automatic : 'Stöds inte av modellen'}
+          </option>
+          {effort && !levels.includes(effort) && (
+            <option value={effort}>{effort} (ej tillgänglig)</option>
+          )}
+          {levels.map((e) => (
+            <option value={e} key={e}>
+              {
+                {
+                  low: 'Low · Låg',
+                  medium: 'Medium · Medel',
+                  high: 'High · Hög',
+                  xhigh: 'XHigh · Extra hög',
+                  max: 'Max · Maximal'
+                }[e]
+              }
+            </option>
+          ))}
+        </Select>
+      </div>
+    </fieldset>
+  )
+}
+
 function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
   const patchSettings = useApp((s) => s.patchSettings)
   const toast = useApp((s) => s.toast)
@@ -387,8 +471,29 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const [models, setModels] = useState<string[]>([])
+  const [models, setModels] = useState<AgentModel[] | null>(null)
+  const [preferences, setPreferences] = useState<AgentPreferences>({
+    effort: s.effort,
+    correctionModel: s.correctionModel,
+    correctionEffort: s.correctionEffort
+  })
   const kind = summaryKind(preset)
+  useEffect(() => {
+    if (kind !== 'codex' && kind !== 'claude') return
+    let cancelled = false
+    window.api
+      .listAgentModels(kind)
+      .then((items) => {
+        if (!cancelled) setModels(items)
+      })
+      .catch(() => {
+        if (!cancelled) setModels([])
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [kind])
 
   const onPreset = (p: SummaryPreset): void => {
     setPreset(p)
@@ -397,18 +502,25 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
     setBaseUrl(d.baseUrl)
     setModel(d.model)
     setFlavor(d.apiFlavor)
-    setModels([])
+    setModels(null)
+    setPreferences({})
   }
 
   // Switching back to the card that is saved restores what was saved.
   const onKind = (k: SummaryKind): void => {
+    if (k === kind) return
     if (k === summaryKind(s.preset)) {
       setPreset(s.preset)
       setBackend(s.backend)
       setBaseUrl(s.baseUrl)
       setModel(s.model)
       setFlavor(s.apiFlavor)
-      setModels([])
+      setModels(null)
+      setPreferences({
+        effort: s.effort,
+        correctionModel: s.correctionModel,
+        correctionEffort: s.correctionEffort
+      })
     } else onPreset(k === 'api' ? 'openai' : k)
   }
 
@@ -435,6 +547,7 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
         apiFlavor: flavor,
         baseUrl,
         model,
+        ...preferences,
         templates,
         defaultTemplateId: s.defaultTemplateId,
         apiKey: apiKey || undefined
@@ -447,6 +560,9 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
           apiFlavor: flavor,
           baseUrl,
           model,
+          effort: preferences.effort,
+          correctionModel: preferences.correctionModel,
+          correctionEffort: preferences.correctionEffort,
           templates,
           hasApiKey: s.hasApiKey || !!apiKey
         }
@@ -475,20 +591,42 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
           <p role="note" className="text-sm leading-relaxed text-fg-muted">
             {strings.settings.summary.agentNote}
           </p>
-          <Input
-            label={strings.settings.summary.agentModel}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={strings.settings.summary.agentModelPlaceholder}
-            hint={strings.settings.summary.agentModelHint}
-            list="summary-agent-models"
-            autoComplete="off"
+          <AgentChoice
+            title="Sammanfattning och frågor"
+            models={models ?? []}
+            model={model}
+            effort={preferences.effort}
+            onChange={(next, effort) => {
+              setModel(next)
+              setPreferences((p) => ({
+                ...p,
+                effort,
+                correctionEffort:
+                  next !== model && !p.correctionModel ? undefined : p.correctionEffort
+              }))
+            }}
           />
-          <datalist id="summary-agent-models">
-            {models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+          <AgentChoice
+            title="Renskrivning"
+            models={models ?? []}
+            model={preferences.correctionModel ?? ''}
+            effort={preferences.correctionEffort}
+            inherit={{ model }}
+            onChange={(correctionModel, correctionEffort) =>
+              setPreferences((p) => ({ ...p, correctionModel, correctionEffort }))
+            }
+          />
+          <p className="text-sm text-fg-muted">
+            Renskrivning gäller transkript och diktering med AI. Low kan ge kortare väntetid. Högre
+            nivåer ger modellen mer tid att resonera.
+          </p>
+          {!models?.length && (
+            <p role="status" className="text-sm text-fg-muted">
+              {models === null
+                ? 'Hämtar modeller…'
+                : 'Testa anslutningen för att hämta modeller för ditt konto.'}
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -552,7 +690,7 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
       <div className="pt-4 border-t border-border">
         {kind === 'codex' || kind === 'claude' ? (
           <AgentStatus
-            key={kind}
+            key={JSON.stringify([kind, model, preferences])}
             test={async () => {
               await save()
               return window.api.testSummaryConnection()
@@ -658,23 +796,11 @@ function TemplateEditor({
   )
 }
 
-// ---------- Diarization ----------
-
-function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Element {
+function MicrophoneNameSection({ settings }: { settings: AppSettings }): JSX.Element {
   const patchSettings = useApp((s) => s.patchSettings)
   const toast = useApp((s) => s.toast)
-  const d = settings.diarization
-  const [enabled, setEnabled] = useState(d.enabled)
-  const [backend, setBackend] = useState(d.backend)
-  const [baseUrl, setBaseUrl] = useState(d.baseUrl)
-  const [recognitionEnabled, setRecognitionEnabled] = useState(d.recognitionEnabled)
-  const [saving, setSaving] = useState(false)
-  const components = useLocalAiComponents()
-
   const [userName, setUserName] = useState(settings.userName)
 
-  // The name applies with or without diarization, so it saves on its own
-  // rather than waiting for this section's Save button.
   const saveUserName = async (): Promise<void> => {
     const trimmed = userName.trim()
     if (trimmed === settings.userName) return
@@ -683,38 +809,15 @@ function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Elemen
     toast(strings.common.saved)
   }
 
-  const save = async (): Promise<void> => {
-    setSaving(true)
-    try {
-      await window.api.saveDiarizationSettings({
-        enabled,
-        backend,
-        baseUrl,
-        recognitionEnabled
-      })
-      patchSettings({
-        diarization: {
-          enabled,
-          backend,
-          baseUrl,
-          recognitionEnabled
-        }
-      })
-      toast(strings.common.saved)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <Section
-      title={strings.settings.diarization.title}
-      description={strings.settings.diarization.description}
+      title={strings.settings.microphoneName.title}
+      description={strings.settings.microphoneName.description}
     >
       <Input
-        label={strings.settings.diarization.userName}
-        hint={strings.settings.diarization.userNameHint}
-        placeholder={strings.settings.diarization.userNamePlaceholder}
+        label={strings.settings.microphoneName.userName}
+        hint={strings.settings.microphoneName.userNameHint}
+        placeholder={strings.settings.microphoneName.userNamePlaceholder}
         value={userName}
         onChange={(e) => setUserName(e.target.value)}
         onBlur={() => void saveUserName()}
@@ -722,157 +825,7 @@ function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Elemen
           if (e.key === 'Enter') void saveUserName()
         }}
       />
-      <Toggle
-        id="diarization-enable"
-        checked={enabled}
-        onChange={setEnabled}
-        label={strings.settings.diarization.enable}
-        description={strings.settings.diarization.enableHint}
-      />
-      {enabled && (
-        <Select
-          label={strings.settings.diarization.backend}
-          value={backend}
-          onChange={(e) => setBackend(e.target.value as typeof backend)}
-        >
-          <option value="built-in">{strings.settings.diarization.builtIn}</option>
-          <option value="server">{strings.settings.diarization.server}</option>
-        </Select>
-      )}
-      {enabled && (
-        <Toggle
-          id="diarization-recognition"
-          checked={recognitionEnabled}
-          onChange={setRecognitionEnabled}
-          label={strings.settings.diarization.recognition.enable}
-          description={strings.settings.diarization.recognition.enableHint}
-        />
-      )}
-      {enabled && backend === 'built-in' ? (
-        <div className="rounded-xl border border-border bg-surface-2 p-4 flex flex-col gap-4">
-          <div>
-            <h3 className="text-sm font-semibold text-fg">
-              {strings.settings.diarization.setupTitle}
-            </h3>
-            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-              {strings.settings.diarization.setupDescription}
-            </p>
-          </div>
-          <ComponentInstallCard
-            component="diarization-cpu"
-            title={strings.settings.diarization.cpuTitle}
-            description={strings.settings.diarization.cpuDescription}
-            manager={components}
-          />
-          <ComponentInstallCard
-            component="diarization-gpu"
-            title={strings.settings.diarization.gpuTitle}
-            description={strings.settings.diarization.gpuDescription}
-            manager={components}
-          />
-        </div>
-      ) : enabled && backend === 'server' ? (
-        <Input
-          label={strings.settings.diarization.baseUrl}
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder="http://…"
-          hint={strings.settings.diarization.baseUrlHint}
-        />
-      ) : null}
-      <SaveRow onSave={save} saving={saving} />
-      <div className="pt-4 border-t border-border">
-        <ConnectionTest
-          run={async () => {
-            await save()
-            return window.api.testDiarizationConnection()
-          }}
-        />
-      </div>
-      {enabled && recognitionEnabled && <SpeakerProfilesBlock />}
     </Section>
-  )
-}
-
-/** List of locally saved voice profiles, with per-profile and bulk removal. */
-function SpeakerProfilesBlock(): JSX.Element {
-  const r = strings.settings.diarization.recognition
-  const [profiles, setProfiles] = useState<SpeakerProfile[]>([])
-  const [confirmOpen, setConfirmOpen] = useState(false)
-
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      setProfiles(await window.api.listSpeakerProfiles())
-    } catch {
-      setProfiles([])
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    window.api
-      .listSpeakerProfiles()
-      .then((p) => {
-        if (!cancelled) setProfiles(p)
-      })
-      .catch(() => {
-        if (!cancelled) setProfiles([])
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const forget = async (id: string): Promise<void> => {
-    await window.api.deleteSpeakerProfile(id)
-    await refresh()
-  }
-
-  const forgetAll = async (): Promise<void> => {
-    await window.api.deleteAllSpeakerProfiles()
-    setConfirmOpen(false)
-    await refresh()
-  }
-
-  return (
-    <div className="pt-4 border-t border-border">
-      <h3 className="text-sm font-semibold text-fg mb-2">{r.profilesTitle}</h3>
-      {profiles.length === 0 ? (
-        <p className="text-sm text-fg-muted">{r.profilesEmpty}</p>
-      ) : (
-        <>
-          <ul className="flex flex-col divide-y divide-border">
-            {profiles.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0 truncate">
-                  <span className="text-sm font-medium text-fg">{p.name}</span>
-                  <span className="ml-2 text-xs text-fg-muted tabular-nums">
-                    {p.sampleCount} {r.profileMeetings}
-                  </span>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => void forget(p.id)}>
-                  {r.forget}
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <div className="pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>
-              {r.forgetAll}
-            </Button>
-          </div>
-        </>
-      )}
-      <ConfirmModal
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title={r.forgetAllConfirmTitle}
-        confirmLabel={r.forgetAllConfirm}
-        onConfirm={() => void forgetAll()}
-      >
-        {r.forgetAllConfirmBody}
-      </ConfirmModal>
-    </div>
   )
 }
 

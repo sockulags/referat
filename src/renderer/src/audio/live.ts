@@ -52,6 +52,7 @@ type LiveEntry =
 type LiveStatus = 'waiting' | 'working' | 'behind' | 'unavailable'
 
 export interface LiveState {
+  partial?: string
   entries: LiveEntry[]
   status: LiveStatus
 }

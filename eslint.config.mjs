@@ -8,12 +8,13 @@ import eslintPluginReactRefresh from 'eslint-plugin-react-refresh'
 export default defineConfig(
   {
     ignores: [
+      '**/.venv/**',
       '**/node_modules',
       '**/dist',
       '**/out',
       'site/**',
       'scripts/**',
-      'diarization-server/**',
+      '.claude/worktrees/**',
       'dictation-engine/**'
     ]
   },

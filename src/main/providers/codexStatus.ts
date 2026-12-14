@@ -1,17 +1,15 @@
-// "Testa anslutning" for Codex: whether the installed codex speaks the part of
-// the app-server protocol referat uses, which account it is logged in with,
-// which models it offers, and how to update it when it does not fit.
-//
-// A codex of another version is fine as long as its own schema
-// (`codex app-server generate-json-schema`) still has every method and field
-// referat sends and reads. The version is only a notice.
-
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, win32 } from 'node:path'
-import type { AgentAction, ConnectionTestResult } from '../../shared/types'
+import { join } from 'node:path'
+import {
+  EFFORTS,
+  type AgentModel,
+  type ReasoningEffort,
+  type AgentAction,
+  type ConnectionTestResult
+} from '../../shared/types'
 import { AgentError, runOnce, TEXT_ONLY_INSTRUCTIONS } from './agent'
 import {
   CODEX_LOGIN_MESSAGE,
@@ -24,11 +22,7 @@ import {
   type CodexConnected
 } from './codex'
 
-/** The version referat offers to update to; checked against the fields below. */
-export const CODEX_UPDATE_VERSION = '0.166.0'
-export const CODEX_NPM_PACKAGE = '@openai/codex'
 const SCHEMA_TIMEOUT_MS = 30_000
-const UPDATE_TIMEOUT_MS = 300_000
 
 /** The requests referat sends and the params fields it sets on them. */
 export const CODEX_REQUESTS: Readonly<Record<string, readonly string[]>> = {
@@ -42,7 +36,7 @@ export const CODEX_REQUESTS: Readonly<Record<string, readonly string[]>> = {
     'developerInstructions',
     'config'
   ],
-  'turn/start': ['threadId', 'input', 'approvalPolicy', 'sandboxPolicy'],
+  'turn/start': ['threadId', 'input', 'approvalPolicy', 'sandboxPolicy', 'effort'],
   'account/read': ['refreshToken']
 }
 
@@ -157,23 +151,6 @@ async function checkSchema(executable: string): Promise<string[] | null> {
   }
 }
 
-/**
- * Whether this codex was installed with npm, which is the one install referat
- * can update by itself: the shim in the npm prefix, or the package folder.
- */
-export function isNpmInstall(executable: string): boolean {
-  const lower = executable.toLowerCase().replaceAll('/', '\\')
-  return (
-    /\\npm\\codex(\.cmd|\.ps1)?$/.test(lower) ||
-    lower.includes(`\\node_modules\\${CODEX_NPM_PACKAGE.replace('/', '\\')}\\`)
-  )
-}
-
-export function codexUpdateAction(executable: string): AgentAction {
-  const command = `npm install -g ${CODEX_NPM_PACKAGE}@${CODEX_UPDATE_VERSION}`
-  return { kind: 'update-codex', command, canRun: isNpmInstall(executable) }
-}
-
 function accountLabel(account: unknown): string | undefined {
   if (!isRecord(account)) return undefined
   if (account.type === 'chatgpt') {
@@ -183,23 +160,40 @@ function accountLabel(account: unknown): string | undefined {
   return 'Inloggad'
 }
 
-async function modelNames(connected: CodexConnected): Promise<string[]> {
+async function modelNames(connected: CodexConnected): Promise<AgentModel[]> {
+  const models: AgentModel[] = []
+  let cursor: string | undefined
+  do {
+    const page = await connected.connection.request('model/list', cursor ? { cursor } : {})
+    for (const item of Array.isArray(page.data) ? page.data : []) {
+      if (!isRecord(item) || item.hidden || typeof item.model !== 'string' || !item.model) continue
+      const levels = Array.isArray(item.supportedReasoningEfforts)
+        ? item.supportedReasoningEfforts
+        : []
+      models.push({
+        id: item.model,
+        label: typeof item.displayName === 'string' ? item.displayName : item.model,
+        efforts: EFFORTS.filter((e) =>
+          levels.some((level) => isRecord(level) && level.reasoningEffort === e)
+        ),
+        isDefault: item.isDefault === true
+      })
+    }
+    cursor = typeof page.nextCursor === 'string' ? page.nextCursor : undefined
+  } while (cursor)
+  return models
+}
+
+export async function listCodexModels(): Promise<AgentModel[]> {
+  const connected = await connectCodex()
   try {
-    const page = await connected.connection.request('model/list', {})
-    const data = Array.isArray(page.data) ? page.data : []
-    return data
-      .filter((model) => isRecord(model) && model.hidden !== true)
-      .map((model) => (isRecord(model) && typeof model.model === 'string' ? model.model : ''))
-      .filter(Boolean)
-  } catch {
-    // An older codex without model/list: the field stays free text.
-    return []
+    return await modelNames(connected)
+  } finally {
+    connected.dispose()
   }
 }
 
-/** What the user can do about a failure: install Codex, or log in. */
-function actionFor(err: unknown, message: string): AgentAction | undefined {
-  if (err instanceof CodexError && err.kind === 'not-found') return { kind: 'install-codex' }
+function actionFor(message: string): AgentAction | undefined {
   if (message === CODEX_LOGIN_MESSAGE) return { kind: 'codex-login' }
   return undefined
 }
@@ -211,7 +205,7 @@ function failed(err: unknown, extra: Partial<ConnectionTestResult> = {}): Connec
       : err instanceof AgentError
         ? { ok: false, message: err.message, detail: err.detail }
         : { ok: false, message: 'Codex kunde inte testas', detail: String(err) }
-  const action = actionFor(err, result.message)
+  const action = actionFor(result.message)
   return { ...result, ...(action ? { action } : {}), ...extra }
 }
 
@@ -220,7 +214,10 @@ function failed(err: unknown, extra: Partial<ConnectionTestResult> = {}): Connec
  * with the chosen model so a model the account cannot use shows up here
  * rather than at the first meeting.
  */
-export async function testCodex(model: string): Promise<ConnectionTestResult> {
+export async function testCodex(
+  model: string,
+  effort?: ReasoningEffort
+): Promise<ConnectionTestResult> {
   let executable: string
   try {
     executable = codexExecutable()
@@ -236,13 +233,12 @@ export async function testCodex(model: string): Promise<ConnectionTestResult> {
     if (missing === null || missing.length > 0) {
       return {
         ok: false,
-        message: 'Codex behöver uppdateras',
+        message: 'Codex kunde inte kontrolleras. Uppdatera referat.',
         detail:
           missing === null
             ? `Codex ${version ?? ''} kan inte beskriva sitt protokoll (generate-json-schema misslyckades).`
             : `Codex ${version ?? ''} saknar: ${missing.join(', ')}`,
-        version,
-        action: codexUpdateAction(executable)
+        version
       }
     }
     const read = await connected.connection.request('account/read', { refreshToken: false })
@@ -255,13 +251,14 @@ export async function testCodex(model: string): Promise<ConnectionTestResult> {
       }
     }
     const account = accountLabel(read.account)
-    const models = await modelNames(connected)
+    const models = await modelNames(connected).catch(() => [])
     connected.dispose()
     connected = undefined
 
     try {
       await runOnce(openCodexSession, 'Svara endast OK.', {
         model,
+        effort,
         instructions: TEXT_ONLY_INSTRUCTIONS,
         timeoutMs: 60_000
       })
@@ -270,12 +267,9 @@ export async function testCodex(model: string): Promise<ConnectionTestResult> {
       // pick one that works.
       return failed(err, { version, account, models })
     }
-    const differs = version && version !== CODEX_UPDATE_VERSION
     return {
       ok: true,
-      message: differs
-        ? `Fungerar. Codex ${version} är en annan version än ${CODEX_UPDATE_VERSION}, men har allt referat använder.`
-        : 'Fungerar',
+      message: 'Fungerar',
       version,
       account,
       models
@@ -285,40 +279,4 @@ export async function testCodex(model: string): Promise<ConnectionTestResult> {
   } finally {
     connected?.dispose()
   }
-}
-
-/** Update an npm-installed codex to the version referat offers, then test again. */
-export async function updateCodex(model: string): Promise<ConnectionTestResult> {
-  let executable: string
-  try {
-    executable = codexExecutable()
-  } catch (err) {
-    return failed(err)
-  }
-  const action = codexUpdateAction(executable)
-  if (action.kind !== 'update-codex' || !action.canRun) {
-    return {
-      ok: false,
-      message:
-        'Codex är inte installerat med npm — uppdatera det på samma sätt som det installerades',
-      action
-    }
-  }
-  const npm =
-    process.platform === 'win32' ? win32.join(win32.dirname(executable), 'npm.cmd') : 'npm'
-  const npmCommand = existsSync(npm) ? npm : process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const run = await runQuiet(
-    npmCommand,
-    ['install', '-g', `${CODEX_NPM_PACKAGE}@${CODEX_UPDATE_VERSION}`],
-    UPDATE_TIMEOUT_MS
-  )
-  if (run.code !== 0) {
-    return {
-      ok: false,
-      message: 'Codex kunde inte uppdateras',
-      detail: run.output || `npm avslutades med ${run.code ?? 'okänd kod'}`,
-      action
-    }
-  }
-  return testCodex(model)
 }

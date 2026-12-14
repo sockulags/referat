@@ -3,15 +3,14 @@
 // the plaintext key never crosses back to the renderer.
 
 import { app, safeStorage } from 'electron'
+import { EFFORTS, type AgentPreferences, type ReasoningEffort } from '../shared/types'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import type {
   AppSettings,
-  DiarizationSettings,
   DictationSettings,
   SaveTranscriptionSettings,
   SaveSummarySettings,
-  SaveDiarizationSettings,
   SaveGeneralSettings,
   SpeechModel,
   SummaryTemplate
@@ -38,7 +37,7 @@ interface StoredTranscription {
   live?: boolean
 }
 
-interface StoredSummary {
+interface StoredSummary extends AgentPreferences {
   preset: AppSettings['summary']['preset']
   backend: AppSettings['summary']['backend']
   apiFlavor: AppSettings['summary']['apiFlavor']
@@ -49,13 +48,9 @@ interface StoredSummary {
   apiKeyEnc?: string
 }
 
-/** Local unauthenticated companion server — no API key to store. */
-type StoredDiarization = DiarizationSettings
-
 interface StoredSettings {
   transcription: StoredTranscription
   summary: StoredSummary
-  diarization: StoredDiarization
   dictation: DictationSettings
   viskaImport?: { at: string; terms: number }
   /** Bluetooth headsets the user has been told dictation leaves alone. */
@@ -150,12 +145,6 @@ function defaults(): StoredSettings {
       templates: builtInTemplates(),
       defaultTemplateId: DEFAULT_TEMPLATE_ID
     },
-    diarization: {
-      enabled: false,
-      backend: 'built-in',
-      baseUrl: 'http://127.0.0.1:8300',
-      recognitionEnabled: false
-    },
     dictation: {
       enabled: false,
       hotkey: 'f9',
@@ -216,7 +205,6 @@ function load(): StoredSettings {
               (storedSummary?.promptTemplate !== undefined ? PROTOCOL_TEMPLATE_ID : undefined)
           )
         },
-        diarization: { ...base.diarization, ...parsed.diarization },
         dictation: { ...base.dictation, ...parsed.dictation },
         ...(parsed.viskaImport ? { viskaImport: parsed.viskaImport } : {}),
         ...(Array.isArray(parsed.headsetNotices)
@@ -308,15 +296,10 @@ export function getSettings(): AppSettings {
       apiFlavor: s.summary.apiFlavor,
       baseUrl: s.summary.baseUrl,
       model: s.summary.model,
+      ...agentPreferences(s.summary),
       hasApiKey: !!s.summary.apiKeyEnc,
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
-    },
-    diarization: {
-      enabled: s.diarization.enabled,
-      backend: s.diarization.backend,
-      baseUrl: s.diarization.baseUrl,
-      recognitionEnabled: s.diarization.recognitionEnabled
     },
     dictation: { ...s.dictation },
     viskaImport: s.viskaImport ?? null,
@@ -346,6 +329,17 @@ export function saveTranscriptionSettings(payload: SaveTranscriptionSettings): v
   persist(s)
 }
 
+function agentPreferences(s: AgentPreferences & Pick<StoredSummary, 'backend'>): AgentPreferences {
+  if (s.backend !== 'codex' && s.backend !== 'claude') return {}
+  return {
+    effort: s.effort && EFFORTS.includes(s.effort) ? s.effort : undefined,
+    correctionModel:
+      typeof s.correctionModel === 'string' ? s.correctionModel.trim() || undefined : undefined,
+    correctionEffort:
+      s.correctionEffort && EFFORTS.includes(s.correctionEffort) ? s.correctionEffort : undefined
+  }
+}
+
 export function saveSummarySettings(payload: SaveSummarySettings): void {
   const s = load()
   // The renderer may send a list that dropped a built-in or renamed one;
@@ -357,6 +351,7 @@ export function saveSummarySettings(payload: SaveSummarySettings): void {
     apiFlavor: payload.apiFlavor,
     baseUrl: payload.baseUrl,
     model: payload.model,
+    ...agentPreferences(payload),
     templates,
     defaultTemplateId: resolveDefaultId(templates, payload.defaultTemplateId),
     apiKeyEnc: resolveKey(payload.apiKey, s.summary.apiKeyEnc)
@@ -387,17 +382,6 @@ export function setDefaultSummaryTemplate(id: string): void {
   if (!s.summary.templates.some((t) => t.id === id)) return
   if (s.summary.defaultTemplateId === id) return
   s.summary = { ...s.summary, defaultTemplateId: id }
-  persist(s)
-}
-
-export function saveDiarizationSettings(payload: SaveDiarizationSettings): void {
-  const s = load()
-  s.diarization = {
-    enabled: payload.enabled,
-    backend: payload.backend,
-    baseUrl: payload.baseUrl,
-    recognitionEnabled: payload.recognitionEnabled
-  }
   persist(s)
 }
 
@@ -493,6 +477,7 @@ export interface SummaryConfig {
   apiFlavor: AppSettings['summary']['apiFlavor']
   baseUrl: string
   model: string
+  effort?: ReasoningEffort
   apiKey: string
 }
 
@@ -512,30 +497,23 @@ export function getTranscriptionConfig(): TranscriptionConfig {
   }
 }
 
-export type DiarizationConfig = DiarizationSettings
-
 /** What to call the person at the microphone. Empty when never set. */
 export function getUserName(): string {
   return load().userName
 }
 
-export function getDiarizationConfig(): DiarizationConfig {
+export function getSummaryConfig(task: 'summary' | 'correction' = 'summary'): SummaryConfig {
   const s = load()
-  return {
-    enabled: s.diarization.enabled,
-    backend: s.diarization.backend,
-    baseUrl: s.diarization.baseUrl,
-    recognitionEnabled: s.diarization.recognitionEnabled
-  }
-}
-
-export function getSummaryConfig(): SummaryConfig {
-  const s = load()
+  const prefs = agentPreferences(s.summary)
+  const correction = task === 'correction'
   return {
     backend: s.summary.backend,
     apiFlavor: s.summary.apiFlavor,
     baseUrl: s.summary.baseUrl,
-    model: s.summary.model,
+    model: (correction && prefs.correctionModel) || s.summary.model,
+    effort: correction
+      ? (prefs.correctionEffort ?? (prefs.correctionModel ? undefined : prefs.effort))
+      : prefs.effort,
     apiKey: decryptKey(s.summary.apiKeyEnc)
   }
 }

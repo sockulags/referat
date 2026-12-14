@@ -4,22 +4,13 @@ import { strings } from '../../strings'
 import { cn } from './cn'
 import { IconCheck } from '../icons'
 
-type StepKey = 'recorded' | 'transcribing' | 'diarizing' | 'summarizing' | 'done'
+type StepKey = 'recorded' | 'transcribing' | 'summarizing' | 'done'
 
 const BASE_STEPS: { key: StepKey; label: string }[] = [
   { key: 'recorded', label: strings.meeting.steps.recorded },
   { key: 'transcribing', label: strings.meeting.steps.transcribing },
   { key: 'summarizing', label: strings.meeting.steps.summarizing },
   { key: 'done', label: strings.meeting.steps.done }
-]
-
-/** Same steps with the optional diarizing step between transcribing and summarizing. */
-const DIARIZING_STEPS: { key: StepKey; label: string }[] = [
-  BASE_STEPS[0],
-  BASE_STEPS[1],
-  { key: 'diarizing', label: strings.meeting.steps.diarizing },
-  BASE_STEPS[2],
-  BASE_STEPS[3]
 ]
 
 /** The step a given status belongs to, or null when no step is active. */
@@ -30,8 +21,6 @@ function stepKey(status: MeetingStatus): StepKey | null {
       return 'recorded'
     case 'transcribing':
       return 'transcribing'
-    case 'diarizing':
-      return 'diarizing'
     case 'summarizing':
       return 'summarizing'
     case 'done':
@@ -41,15 +30,8 @@ function stepKey(status: MeetingStatus): StepKey | null {
   }
 }
 
-export function ProgressSteps({
-  status,
-  showDiarizing = false
-}: {
-  status: MeetingStatus
-  /** Include the diarizing step; it is always shown while diarizing is active. */
-  showDiarizing?: boolean
-}): JSX.Element {
-  const steps = showDiarizing || status === 'diarizing' ? DIARIZING_STEPS : BASE_STEPS
+export function ProgressSteps({ status }: { status: MeetingStatus }): JSX.Element {
+  const steps = BASE_STEPS
   const key = stepKey(status)
   const active = key === null ? -1 : steps.findIndex((s) => s.key === key)
   const isDone = status === 'done'

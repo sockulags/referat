@@ -91,8 +91,7 @@ Description: |-
   A meeting can be summarized through several templates - minutes, a quick recap, action items,
   a decision log or a follow-up email - and each summary can be narrowed to one part of the
   meeting. The transcript separates you from the other participants automatically when system
-  audio is recorded; optional local speaker identification splits the others into individual
-  voices.
+audio is recorded.
 
   The interface is currently Swedish.
 Moniker: referat

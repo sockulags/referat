@@ -31,6 +31,9 @@ Varje kommando kan ha ett `id`. Svaret har samma `id`.
 | `polished` | `request`, `text` | `accepted`: svar på en `polish_request` med den omskrivna texten |
 | `polish_failed` | `request`, `message` | `accepted`: svar på en `polish_request` som inte gick; råtexten skrivs in |
 | `serve_transcription` | `port` (valfri) | `port`, `url`: en OpenAI-kompatibel `/v1/audio/transcriptions` på 127.0.0.1 som använder motorns modell |
+| `meeting_start` | `meeting`: värdens id för mötet, `language` (valfri): `sv` eller `en`, annars motorns språk | `started`. Se [Livetranskribering av ett möte](#livetranskribering-av-ett-möte). |
+| `meeting_audio` | `pcm`: 16 kHz mono 16-bitars PCM (little endian) i base64 | Inget svar; bara `error` om något är fel |
+| `meeting_stop` | `meeting` (valfri): bara det angivna mötet kan stoppas. `discard` (valfri): `true` vid avbruten inspelning, då kastas svansen och svaret saknar längd | `stopped`, `duration_s`: kommer när svansen är utskriven och låst. `stopped: false` direkt om inget möte pågick. |
 | `quit` | | motorn avslutar efter svaret |
 
 Den första `configure` tar dikteringstangenten och laddar modellen. Senare
@@ -70,6 +73,9 @@ rad ger ett fel med `cmd: null`, och motorn fortsätter.
 | `inserting` | | Poleringen är avgjord och texten skrivs in. |
 | `flow_done` | `message` | Vad som hamnade i dokumentet efter flow-läget. |
 | `notice` | `message` | Kort upplysning, till exempel "Avbruten". |
+| `meeting_segment` | `meeting`, `start`, `end`, `text` | En låst mening. Tiderna är sekunder från mötets början (det första ljudet i `meeting_audio`). Låst text ändras aldrig, och segmenten kommer i ordning. |
+| `meeting_partial` | `meeting`, `text`, `behind_s` | Den ännu inte låsta svansen, bara för förhandsvisning (`""` när den är tom). `behind_s` är inmatat ljud som inte är låst än. |
+| `meeting_failed` | `meeting`, `message` | Modellen kunde inte laddas. Mötet skrivs inte ut; `meeting_stop` avslutar det. |
 
 Händelserna kan komma från olika trådar men skrivs alltid som hela rader.
 
@@ -84,6 +90,71 @@ dikteringen.
 Ljudet skrivs ut i bitar på ungefär 30 sekunder, med snittet i den tystaste stunden nära
 gränsen. Modellen tas med låg prioritet för varje bit, så en diktering som väntar går
 före och väntar som mest på biten som redan pågår.
+
+## Livetranskribering av ett möte
+
+Värden spelar in mötet själv (mikrofon och systemljud, mixat) och matar motorn
+med ljudet. Motorns egen mikrofon används inte, och dikteringen fungerar som
+vanligt under tiden.
+
+```
+→ {"cmd": "meeting_start", "id": 7, "meeting": "m-42", "language": "sv"}
+← {"event": "ok", "cmd": "meeting_start", "id": 7, "started": true}
+→ {"cmd": "meeting_audio", "pcm": "AAD//wEA..."}          (fyra gånger i sekunden)
+← {"event": "meeting_partial", "meeting": "m-42", "text": "Okej, då kör vi", "behind_s": 1.0}
+← {"event": "meeting_segment", "meeting": "m-42", "start": 0.0, "end": 2.38, "text": "Okej, då kör vi igång med veckans driftmöte."}
+→ {"cmd": "meeting_stop", "id": 8, "meeting": "m-42"}
+← {"event": "meeting_segment", "meeting": "m-42", "start": 3601.2, "end": 3603.9, "text": "Tack för i dag."}
+← {"event": "meeting_partial", "meeting": "m-42", "text": "", "behind_s": 0.0}
+← {"event": "ok", "cmd": "meeting_stop", "id": 8, "stopped": true, "duration_s": 3605.1}
+```
+
+Ett möte i taget. Motorn skriver om ljudet efter det som redan låsts ungefär en
+gång i sekunden, som mest 20 sekunder åt gången, med tider per ord. En mening
+låses när ljudet efter den är tyst: 0,2 sekunder efter ett meningsslut, annars
+0,45. Snittet läggs i pausen, så ett ord delas aldrig. Pratar någon längre än
+fönstret utan paus låses det som slutar minst två sekunder före fönstrets slut.
+
+Modellen tas med låg prioritet. En diktering som väntar går före och väntar som
+mest på mötespasset som redan pågår. Mötesljudet buffras under tiden, och texten
+kommer ikapp efteråt; inget ljud hoppas över. Det gäller hur länge det än dröjer:
+blir mötet mer än 30 sekunder efter går dikteringen ändå före, och mötet tar igen
+det i fönster om 20 sekunder. `behind_s` visar hur långt efter det ligger.
+
+Vid `meeting_stop` skrivs resten av ljudet ut och låses, som `meeting_segment`,
+innan svaret kommer. Under tiden tar motorn emot andra kommandon.
+
+Om orden och texten går att matcha innehåller `meeting_segment` även
+`word_times`, ett par [start, slut] i sekunder per ord i den låsta texten.
+Tiderna utgår från inspelningens början. Vid transkribering från fil har
+segmenten samma fält med tider från filens början. Värden kan då skilja på
+talare även om ett svar hamnar i samma stycke som frågan. Saknas ordtider
+används hela styckets tid.
+
+### Transporten
+
+Ljudet går som base64 i JSON-rader på stdin, inte över en egen socket. Mätt för
+en timme ljud i rader om 100 ms: 36 000 rader om 4,3 kB (155 MB), 0,45 s CPU för
+att koda och 0,55 s för att avkoda i Python, och 0,06 s för att koda i Node.
+Kostnaden är försumbar mot transkriberingen, och en socket skulle kräva en port,
+en anslutning och felhantering till ingen nytta.
+
+Appen skickar 250 ms åt gången, med ett kortare sista paket vid stopp.
+Värden jämför antalet skickade ljudprov med motorns `duration_s` innan den
+använder texten. Vid fel används de sparade ljudfilerna.
+
+På en RTX 5060 Ti med KB-Whisper large gav 90 sekunder upprepat svenskt tal
+i realtid och fem samtidiga dikteringar en median på 2,0 sekunder från
+meningsslut till låsning (95:e percentilen 5,8 sekunder). Som mest väntade
+10,5 sekunder ljud. Provet matade en sekund i taget i fyra paket, så
+tidsupplösningen är en sekund. Dikteringarna anropade den delade modellen
+direkt utan tangent eller mikrofon.
+
+I ett separat belastningsprov matades en timmes ljud i fyrdubbel hastighet.
+Kodning, JSON och inmatning i Python tog 0,30 CPU-sekunder på matartråden.
+Kön växte till 102 sekunder. Efter ändringen som bearbetar fulla fönster
+utan väntetid var den största kön 52 sekunder för tio minuters ljud i samma
+hastighet med tio dikteringar. Båda proven tömde kön vid stopp.
 
 ## Polering
 

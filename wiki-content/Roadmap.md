@@ -6,11 +6,7 @@ It exists to show the direction referat is heading.
 ## Shipped
 
 - **Me and everyone else** — when system audio is recorded, the transcript separates the
-  microphone from the system audio automatically, with no server and no setup — see
-  [Speaker Diarization](Speaker-Diarization).
-- **Speaker diarization** — transcript segments are attributed to individual speakers ("who
-  said what"), with editable names that flow into the minutes. Optional, via a local
-  companion server — see [Speaker Diarization](Speaker-Diarization).
+  microphone from the system audio automatically using local level measurements.
 - **Summary templates** — several templates for different readers (minutes, quick recap,
   action items, decision log, follow-up email), chosen when the recording starts. The same
   meeting can get more summaries afterwards, each optionally narrowed to one part of the

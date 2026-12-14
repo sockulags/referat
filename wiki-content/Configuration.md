@@ -1,9 +1,7 @@
 # Configuration
 
-All settings live under **Settings** in the app. There are six groups: **Audio**,
-**Transcription**, **Summarization**, **Ordlista** (glossary), **Speakers** and
-**Appearance**. This page explains every field, and [projects](#projects), which are managed
-from the home screen.
+Configure audio, transcription, summaries and your glossary in **Settings**.
+Manage [projects](#projects) from the home screen.
 
 referat uses two independent providers: **transcription** (speech → text) and
 **summarization** (text → minutes). You configure them separately, so you can mix modes —
@@ -81,7 +79,7 @@ completions and **Anthropic** messages.
 | OpenAI       | OpenAI-compatible | `https://api.openai.com/v1`                     | `gpt-4o-mini`              | yes     |
 | Azure OpenAI | OpenAI-compatible | `https://<resource>.openai.azure.com/openai/v1` | `gpt-4o`                   | yes     |
 | Anthropic    | Anthropic         | `https://api.anthropic.com`                     | `claude-3-5-sonnet-latest` | yes     |
-| Codex        | Codex app-server  | _(uses the installed Codex)_                    | _(Codex default)_          | no      |
+| Codex        | Codex app-server  | _(bundled on Windows x64)_                      | _(Codex default)_          | no      |
 | Claude       | Claude Agent SDK  | _(downloaded once by referat)_                  | _(Claude default)_         | no      |
 | Custom       | OpenAI-compatible | _(empty — enter your own)_                      | _(empty)_                  | depends |
 
@@ -93,17 +91,14 @@ temporary folder that is removed afterwards. The agent still sends the prompt an
 under its own login, subject to that account's policies and usage limits. referat stores no key
 for either; keys saved for HTTP providers stay encrypted and are never sent to an agent.
 
-**Codex** runs through `codex app-server`, using the Codex installed on the computer and its
-login (`codex login`). Each run is an ephemeral thread with a read-only sandbox and every
+**Codex** uses the version included with referat on Windows x64. You can sign in from
+**Logga in i Codex** or use an existing login. Updating referat does not change the Codex CLI
+on your system. Each run is an ephemeral thread with a read-only sandbox and every
 switchable Codex tool turned off for that thread. Codex still reads your `config.toml`, but the
 thread overrides its MCP servers, tools, web search, history, `notify` program and service tier.
 Codex also still reads your global instructions in `~/.codex/AGENTS.md`; app-server has no
 setting that turns them off, so put nothing there you would not want in a summary prompt. **Testa
-anslutning** checks that the installed Codex has every part of the app-server protocol referat
-uses (from `codex app-server generate-json-schema`), shows its version, account and models, and
-runs one short turn with the chosen model. A Codex that lacks part of the protocol gets
-**Uppdatera Codex**: referat runs `npm install -g @openai/codex@<version>` itself for an npm
-install and shows the command for any other.
+anslutning** checks the bundled protocol and runs a short test with the selected settings.
 
 **Claude** runs through the Claude Agent SDK with the Claude Code program built for that SDK
 version. The program (about 335 MB) is not part of the installer: the first test offers to
@@ -111,12 +106,19 @@ download it from npm, checked against the integrity hash in referat's lockfile, 
 `%LOCALAPPDATA%\referat\local-ai`. Claude uses the login of Claude Code on the computer; when
 there is none, **Logga in** opens a console with the program, where `/login` signs in.
 
-**If the Codex test reports that Codex was not found** while `codex` works in your terminal, the
-app was started with an environment that does not carry the Codex directory on `PATH` — a
-shortcut or launcher created before the install, for instance. referat therefore also looks in
-the standard install locations (`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, `~/.codex/bin`, the
-global npm directory, and Homebrew on macOS). The error detail lists every location tried. For
-an install outside those, set `REFERAT_CODEX_PATH` to the full path of the executable.
+Under **Inställningar → AI-tjänst**, choose a model and reasoning level for summaries and
+questions. **Renskrivning** controls transcript correction and AI dictation rewrites within
+the same provider. It inherits the summary settings until you change them. Choosing another
+model uses that model's default effort unless you select a level. Low can reduce latency.
+Higher effort may take longer. The available levels depend on the model.
+
+For a faster recording workflow, choose Low for both correction and summaries.
+After recording stops, Claude and Codex process up to four sections at once and
+return only changed lines. Referat retries an incomplete or misnumbered response
+by requesting all lines in that section. The meeting minutes and action items
+then run in parallel on the corrected transcript. Both must finish before the
+meeting is marked complete. Response times vary with meeting length, model
+and provider load.
 
 ### Azure OpenAI specifics
 
@@ -237,43 +239,12 @@ the project name. Open one to fix the spelling, add or remove variants (one per 
 between a project and every meeting (**Gäller för**), or delete the term. The glossary lives in
 `%APPDATA%\referat\glossary.json`.
 
-## Speakers
+## Microphone and system audio
 
-Optional speaker identification ("who said what") — transcript segments are labelled
-**Talare 1**, **Talare 2**, … and the labels can be renamed; the names flow into the minutes
-when the protocol is regenerated. Off by default. Install the managed CPU or NVIDIA component
-in Settings, or use an external companion server. The managed component carries its model
-weights inside the package: no account, no token, and no network access after install. See
-[Speaker Diarization](Speaker-Diarization) for the full setup. In the app's Swedish UI the
-group is called **Talare**.
-
-**Fields**
-
-- **Your name** (_Ditt namn_) — what to call you in transcripts and minutes. referat knows
-  which parts came from your microphone, so this name is applied for you; leave it empty
-  and the label is simply _Jag_. It applies whether or not speaker identification is on,
-  and with voice recognition on it is also the name your own voice profile is saved under.
-- **Identify speakers** (_Identifiera talare_) — the on/off toggle. When off, meetings are
-  processed exactly as before.
-- **Run speaker identification** — choose the managed component or an external server.
-- **Server address** (_Serveradress_) — the external diarization server's address. Default
-  `http://localhost:8300`.
-- **Test connection** (_Testa anslutning_) — checks the server's `/health` endpoint; a
-  network error means the address is wrong or the server isn't running.
-- **Recognize speakers across meetings** (_Känn igen talare mellan möten_) — optional
-  sub-toggle, off by default; only shown when speaker identification is on. When on,
-  renaming a speaker saves a local voiceprint, and in later meetings a matching voice is
-  suggested with a question mark ("Anna?") for you to confirm or dismiss. Voiceprints are
-  biometric data and everything is stored locally — see
-  [Speaker Diarization](Speaker-Diarization) for details, data locations and the GDPR
-  notes.
-- **Saved voices** (_Sparade röster_) — the list of saved voice profiles, shown when
-  recognition is on. Each entry has a **"Glöm rösten"** button that removes that voice;
-  **"Glöm alla röster"** removes all of them (with a confirmation — it can't be undone).
-  Names already written in transcripts are unaffected.
-
-A diarization failure never blocks the minutes: the meeting gets a warning note and the
-protocol is still produced, just without speaker labels.
+Under **Settings → Möten → Namn i transkriptet**, enter your name to replace
+_Jag_ in new transcripts. When system audio is recorded, referat compares the
+levels of the two sources. System audio is labelled _Övriga_. Participants
+on that channel share one label. Existing transcripts keep their saved names.
 
 ## Projects
 
@@ -338,6 +309,5 @@ choice, connection test and microphone test.
 ## Related pages
 
 - **[Local AI Setup](Local-AI-Setup)** — concrete local values and the Docker command.
-- **[Speaker Diarization](Speaker-Diarization)** — the optional speaker server in detail.
 - **[Architecture](Architecture)** — how keys and settings are stored.
 - **[FAQ](FAQ)** — common questions.

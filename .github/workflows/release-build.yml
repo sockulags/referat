@@ -28,6 +28,13 @@ jobs:
       # FILE path, so generate a config with the signing key stripped instead.
       - run: node -e "const fs=require('fs'),yaml=require('js-yaml');const c=yaml.load(fs.readFileSync('electron-builder.yml','utf8'));delete c.win.signtoolOptions;fs.writeFileSync('electron-builder.ci.yml',yaml.dump(c))"
       - run: npx electron-builder --win --publish never --config electron-builder.ci.yml
+      - name: Verify the bundled Codex executable
+        shell: pwsh
+        run: |
+          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
+          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
+          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
       - uses: actions/upload-artifact@v7
         with:
           name: referat-windows-setup
@@ -42,26 +49,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component:
-          [
-            transcription-cpu,
-            transcription-gpu,
-            diarization-cpu,
-            diarization-gpu,
-            dictation-cpu,
-            dictation-gpu
-          ]
+        component: [transcription-cpu, transcription-gpu, dictation-cpu, dictation-gpu]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           python-version: '3.12'
       - shell: pwsh
-        # The diarization components bundle the pyannote weights, which are
-        # gated on Hugging Face. The token is read once here so that users
-        # never need an account of their own.
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: ./scripts/build-local-ai-components.ps1 -Component ${{ matrix.component }}
       - uses: actions/upload-artifact@v7
         with:
