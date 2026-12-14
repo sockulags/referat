@@ -113,9 +113,6 @@ model uses that model's default effort unless you select a level. Low can reduce
 Higher effort may take longer. The available levels depend on the model.
 
 For a faster recording workflow, choose Low for both correction and summaries.
-If Claude is selected and installed, Referat requests the supported model list
-in the background once on the first recording after launch. This prepares the
-runtime without sending any meeting content. Recording does not wait for it.
 After recording stops, Claude and Codex process up to four sections at once and
 return only changed lines. Referat retries an incomplete or misnumbered response
 by requesting all lines in that section. The meeting minutes and action items

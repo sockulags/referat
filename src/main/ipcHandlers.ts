@@ -36,7 +36,7 @@ import { applyOpenAtLogin } from './background'
 import { testTranscriptionConnection, transcribeLiveWindow } from './providers/transcription'
 import { testSummaryConnection } from './providers/summary'
 import { listCodexModels } from './providers/codexStatus'
-import { listClaudeModels, prepareClaudeForRecording } from './providers/claude'
+import { listClaudeModels } from './providers/claude'
 import { hasCodexLogin, openCodexLogin } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
@@ -174,9 +174,6 @@ export function registerIpcHandlers(): void {
     if (templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
     const config = settings.getTranscriptionConfig()
-    if (settings.getSettings().summary.backend === 'claude') {
-      void prepareClaudeForRecording()
-    }
     if (config.preset === 'built-in' && config.live && ['sv', 'en'].includes(config.language)) {
       return {
         meetingId: meta.id,

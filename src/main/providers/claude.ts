@@ -254,32 +254,6 @@ function choices(models: ModelInfo[]): AgentModel[] {
   }))
 }
 
-let preparedForRecording = false
-
-/** Start the installed runtime once while recording. No prompt, audio or meeting
- * data enters this session. A cold start can add several seconds after Stop. */
-export async function prepareClaudeForRecording(create?: QueryFunction): Promise<void> {
-  if (preparedForRecording || !isClaudeRuntimeInstalled()) return
-  preparedForRecording = true
-  try {
-    const session = await openSession({ model: '', instructions: TEXT_ONLY_INSTRUCTIONS }, create)
-    let timeout: ReturnType<typeof setTimeout> | undefined
-    try {
-      await Promise.race([
-        session.models(),
-        new Promise<void>((resolve) => {
-          timeout = setTimeout(resolve, 15000)
-        })
-      ])
-    } finally {
-      clearTimeout(timeout)
-      session.close()
-    }
-  } catch {
-    // Recording must not depend on a working SDK. Correction reports real errors.
-  }
-}
-
 export async function listClaudeModels(): Promise<AgentModel[]> {
   if (!isClaudeRuntimeInstalled()) return []
   const session = await openSession({ model: '', instructions: TEXT_ONLY_INSTRUCTIONS })
