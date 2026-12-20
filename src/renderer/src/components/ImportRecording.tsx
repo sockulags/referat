@@ -177,7 +177,7 @@ export function ImportRecording({
             </>
           }
         >
-          <div className="flex flex-col gap-3 max-h-[calc(100vh-11rem)] overflow-y-auto p-1 -mx-1">
+          <div className="flex flex-col gap-3 max-h-[calc(100vh-11rem)] overflow-y-auto p-1 -mx-1 dark:scheme-dark">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium" title={file.name}>
