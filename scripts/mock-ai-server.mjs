@@ -57,6 +57,8 @@ function asksForActionItems(prompt) {
 
 /** Automatisk asks the model to name the kind of recording on the first line. */
 function summaryAnswer(prompt) {
+  if (prompt.startsWith('Skriv om endast det markerade'))
+    return 'Vi planerade introduktionsdagen. [[uppgift|referat|ok|3]]'
   if (asksForCorrection(prompt)) return correction(prompt)
   if (asksAQuestion(prompt)) return questionAnswer(prompt)
   if (!prompt.includes('[[typ|form')) return protocol.replace(/ \[\[.*?\]\]/g, '')

@@ -25,6 +25,46 @@ varning är ingen garanti.
 - Kopiering, Word, Markdown och mejlutkast använder lästexten. CSV för actionpunkter
   kan innehålla flera segmenttider. Källmetadata och extra transkriptutdrag följer inte med.
 
+## Redigera och dela protokollet
+
+1. Välj **Redigera** och ett avsnitt. Rubriker i Markdown delar in dokumentet
+   från början. Flytta hela avsnitt eller placera markören i texten och välj
+   **Dela vid markören**. Vid delning stannar en privat kommentar i första
+   delen. **Slå ihop med nästa** behåller båda kommentarerna och rubrikerna.
+2. Öppna **Granska källor** i redigeraren för att kontrollera en uppgift.
+   En oförändrad, entydig rad behåller sina källor när den flyttas.
+   När en rad ändras eller kopplingen är tvetydig släpper Referat den
+   tidigare hänvisningen. Kontrollera också sammanhanget efter en flytt.
+3. **Ångra** backar i utkastet. **Spara** gör ändringarna beständiga.
+   Lås ett färdigt avsnitt för att skydda ordalydelsen i Referat. Det får
+   fortfarande flyttas och kommenteras. För att skriva i det igen väljer du
+   **Lås upp** och sparar upplåsningen. Låset skyddar inte mot externa
+   filändringar. En ny körning av hela sammanfattningen bevarar ditt dokument.
+4. Vill du ha ett förslag, spara först och markera text inom ett avsnitt.
+   Utan markering används hela avsnittet. **Skriv om med AI** visar texten och
+   mottagaren. Först när du väljer **Hämta förslag** skickas instruktionen,
+   markeringen och hela transkriptet till vald tjänst för sammanfattning.
+   Jämför ändringarna. **Använd förslaget** lägger texten i utkastet.
+   Nya källor visas efter sparning och kräver en hel rad i rätt version av
+   transkriptet. En kort fras mitt i en mening ger ingen egen källhänvisning.
+5. Under **Historik** kan du granska upp till 20 tidigare versioner med deras
+   kommentarer. Återställ som utkast och spara för att skapa en ny version.
+   Låst text får inte ersättas. Privata kommentarer kan finnas kvar i
+   historiken när de tagits bort i aktuell version. Att ta bort hela
+   sammanfattningen raderar även dess historik.
+6. Välj **Kopiera**, **Spara som Markdown** eller **Spara som Word**.
+   Granska innehållet och godkänn. Word lägger till mötets titel och datum.
+   Förhandsgranskningen visar innehållet, sidbrytningar och viss formatering
+   kan skilja sig i Word. Privata kommentarer ingår aldrig i dessa kopior.
+
+Rätta uppgifter, ansvariga och datum i listan med actionpunkter. Vid delning
+av Protokoll, Automatisk och Actionpunkter används den sparade listan.
+Ett uttryckligt Markdown-avsnitt med rubriken **Actionpunkter** ersätts även
+i egna mallar. I mallen Actionpunkter ersätts också **Oklart ansvar**.
+Även en tömd lista gäller. Saknas en separat lista i ett äldre möte behålls
+texten. Originaldokumentet påverkas inte av exporten. Kontrollera själv
+eventuella upprepningar i löptext och egna rubriker.
+
 ## Analys och avgränsning
 
 Utgångspunkten är `96c6635` och [roadmap #119](https://github.com/sockulags/referat/issues/119).
@@ -107,8 +147,10 @@ finns en uppdateringsbar med samma mall och fokus. Sparade svar och befintliga
 actionpunkter bevaras. En ändrad actionpunkt hämtar källorna från disk via sitt
 id. Klienten kan inte välja nya källor genom att redigera en punkt.
 
-- **#187** behöver identifiera delar av dokumentet även när de flyttas, delas
-  eller låses. En radposition är för kortlivad för det.
+- **#187** använder beständiga avsnitts-id och separata versioner. Källor
+  knyts till enskilda rader i varje version. Huvudprocessen kontrollerar
+  sparad markering, version och förslag innan nya hänvisningar kan läggas
+  till. Ett AI-förslag kan inte ersätta ett låst avsnitt.
 - **#115 och #116** kan indexera mötes-id och segment-id med grannsegment.
   Behörigt urval, projekt och datum måste avgränsas innan material skickas.
   Ett nytt val om externa embeddings hör hemma där.

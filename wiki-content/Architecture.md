@@ -69,7 +69,11 @@ The folder listing _is_ the index — there is no database. Each meeting is one 
   transcript.json   language + timestamped segments + full text
   summaries.json    template, focus and date for each summary
   protocol-<template>.md   one finished summary (Markdown)
+  minutes-<hash>.json      saved sections, locks, private comments and versions after editing
 ```
+
+Use the export buttons to share a document. Copying an entire meeting folder also copies
+the private history, which is stored in plain text on this computer.
 
 Meeting ids are timestamp-based with a random suffix (`YYYYMMDDhhmmss-<rand>`), so they sort
 chronologically. `meta.json` is written **atomically** (write a temp file, then rename) so a

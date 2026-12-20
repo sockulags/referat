@@ -1,6 +1,13 @@
 // Shared types for the IPC contract between main, preload and renderer.
 // This file is the single source of truth — both sides import from here.
 
+import type {
+  MinutesVersion,
+  MinutesEdit,
+  Proposal,
+  RewriteRequest,
+  ExportPreview
+} from './minutes'
 import type { Evidence } from './evidence'
 import type { LevelEnvelope } from './levels'
 
@@ -131,6 +138,7 @@ export interface SummaryTemplate {
 
 /** One generated summary of a meeting. The markdown lives in its own file. */
 export interface MeetingSummary {
+  manual?: boolean
   evidence?: Evidence
   edited?: boolean
   id: string
@@ -626,6 +634,10 @@ export interface RendererApi {
    * has (e.g. after renaming speakers, which makes all of them stale).
    */
   resummarize(id: string): Promise<void>
+  openMinutes(id: string, summaryId: string): Promise<MinutesVersion[]>
+  saveMinutes(id: string, summaryId: string, edit: MinutesEdit): Promise<MinutesVersion>
+  rewriteMinutes(id: string, summaryId: string, request: RewriteRequest): Promise<Proposal>
+  previewProtocol(id: string, summaryId: string): Promise<ExportPreview>
   /**
    * Queue one more summary of an existing meeting. `focus` narrows it to part
    * of the meeting; pass '' for the whole thing. Resolves once queued — the
@@ -767,13 +779,14 @@ export interface RendererApi {
   installLocalAiComponent(component: LocalAiComponent): Promise<LocalAiComponentStatus>
   removeLocalAiComponent(component: LocalAiComponent): Promise<void>
 
-  // Export. summaryId defaults to the meeting's first summary.
+  // Export only the reviewed version.
   exportProtocol(
     id: string,
     format: 'md' | 'docx',
-    summaryId?: string
+    summaryId: string,
+    approved: ExportPreview
   ): Promise<{ savedTo: string | null }>
-  copyProtocol(id: string, summaryId?: string): Promise<void>
+  copyProtocol(id: string, summaryId: string, approved: ExportPreview): Promise<void>
   /**
    * Open a follow-up email summary as a draft in the mail program. copied is
    * true when the text was too long for that and went to the clipboard.

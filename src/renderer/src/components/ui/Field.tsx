@@ -2,6 +2,7 @@ import type {
   InputHTMLAttributes,
   JSX,
   ReactNode,
+  Ref,
   SelectHTMLAttributes,
   TextareaHTMLAttributes
 } from 'react'
@@ -72,6 +73,7 @@ export function Input({ label, hint, iconLeft, className, id, ...props }: InputP
 }
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  ref?: Ref<HTMLTextAreaElement>
   label?: string
   hint?: ReactNode
 }

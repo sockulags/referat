@@ -58,9 +58,24 @@ describe('exportedMarkdown', () => {
     )
   })
 
-  it('leaves a protocol that already has the heading as it is', () => {
+  it('replaces legacy action sections only when the meeting has an authoritative list', () => {
     const old = { ...summary, markdown: '## Actionpunkter\n\n- Gammal punkt' }
-    expect(exportedMarkdown(withItems, old, now)).toBe(old.markdown)
+    expect(exportedMarkdown(meeting, old, now)).toBe(old.markdown)
+    expect(exportedMarkdown(withItems, old, now)).toBe(
+      '## Actionpunkter\n\n' + actionItemsAsList(items, now) + '\n'
+    )
+    expect(exportedMarkdown({ ...meeting, actionItems: [] }, old, now)).not.toContain(
+      'Gammal punkt'
+    )
+    const actions = {
+      ...old,
+      templateId: 'actionpunkter',
+      markdown: old.markdown + '\n## Oklart ansvar\n- Gammal punkt\n## Övrigt\nBehåll.'
+    }
+    const shared = exportedMarkdown(withItems, actions, now)
+    expect(shared).toContain('## Övrigt\nBehåll.')
+    expect(shared).not.toContain('Gammal punkt')
+    expect(shared.match(/Anna/g)).toHaveLength(1)
   })
 
   it('leaves other templates and meetings without items as they are', () => {

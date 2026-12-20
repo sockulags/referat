@@ -9,6 +9,9 @@ import type {
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
+import { MinutesEditor } from '../components/MinutesEditor'
+import { Markdown } from '../components/Markdown'
+import type { MinutesVersion, ExportPreview } from '../../../shared/minutes'
 import { ReviewText } from '../components/ReviewText'
 import { ProgressSteps } from '../components/ui/ProgressSteps'
 import { Button } from '../components/ui/Button'
@@ -19,6 +22,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { ErrorDetail } from '../components/ErrorDetail'
 import { Spinner } from '../components/ui/Spinner'
 import {
+  IconPencil,
   IconCopy,
   IconCheck,
   IconDownload,
@@ -151,7 +155,12 @@ export function Meeting(): JSX.Element {
           </div>
 
           {tab === 'protocol' && (
-            <ProtocolTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
+            <ProtocolTab
+              onPause={audio.playing ? audio.toggle : undefined}
+              meeting={meeting}
+              onChanged={load}
+              onPlayFrom={playFrom}
+            />
           )}
           {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
@@ -352,12 +361,14 @@ function ErrorPanel({
 }
 
 function ProtocolTab({
+  onPause,
   meeting,
   onChanged,
   onPlayFrom
 }: {
   meeting: MeetingDetail
   onChanged: () => Promise<void>
+  onPause?: () => void
   /** Absent when the meeting has no recording to play. */
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
@@ -381,27 +392,57 @@ function ProtocolTab({
 
   const selected = summaries.find((s) => s.id === selectedId) ?? summaries[0]
 
-  const copy = async (): Promise<void> => {
-    if (!selected) return
-    await window.api.copyProtocol(meeting.id, selected.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1800)
+  const actions = useRef<{ flush: () => Promise<boolean> }>(null)
+  const [editor, setEditor] = useState<{ id: string; versions: MinutesVersion[] }>()
+  type Format = 'md' | 'docx' | 'copy'
+  const [preview, setPreview] = useState<{ id: string; format: Format; content: ExportPreview }>()
+  const [sharing, setSharing] = useState(false)
+  const edit = async (): Promise<void> => {
+    try {
+      const versions = await window.api.openMinutes(meeting.id, selected.id)
+      setEditor({ id: selected.id, versions })
+    } catch {
+      toast(strings.minutes.openError, 'error')
+    }
+  }
+  const prepare = async (format: Format): Promise<void> => {
+    if (actions.current && !(await actions.current.flush())) return
+    try {
+      const content = await window.api.previewProtocol(meeting.id, selected.id)
+      setPreview({ id: selected.id, format, content })
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    }
+  }
+  const share = async (): Promise<void> => {
+    if (!preview || sharing) return
+    setSharing(true)
+    const { id, format, content } = preview
+    try {
+      if (format === 'copy') {
+        await window.api.copyProtocol(meeting.id, id, content)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1800)
+      } else {
+        const res = await window.api.exportProtocol(meeting.id, format, id, content)
+        if (res.savedTo) toast(strings.meeting.exported)
+      }
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    } finally {
+      setSharing(false)
+      setPreview(undefined)
+    }
   }
 
   const openEmail = async (): Promise<void> => {
-    if (!selected) return
+    if (!selected || (actions.current && !(await actions.current.flush()))) return
     try {
       const { copied } = await window.api.openFollowUpEmail(meeting.id, selected.id)
       if (copied) toast(strings.meeting.emailCopied)
     } catch {
       toast(strings.meeting.emailFailed, 'error')
     }
-  }
-
-  const save = async (format: 'md' | 'docx'): Promise<void> => {
-    if (!selected) return
-    const res = await window.api.exportProtocol(meeting.id, format, selected.id)
-    if (res.savedTo) toast(strings.meeting.exported)
   }
 
   const create = async (templateId: string, focus: string): Promise<void> => {
@@ -453,9 +494,18 @@ function ProtocolTab({
         <>
           <div className="flex flex-wrap items-center gap-2 pb-4">
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={edit}
+              disabled={generating}
+              iconLeft={<IconPencil size={16} />}
+            >
+              {strings.minutes.edit}
+            </Button>
+            <Button
               variant={copied ? 'primary' : 'secondary'}
               size="sm"
-              onClick={copy}
+              onClick={() => prepare('copy')}
               iconLeft={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             >
               {copied ? strings.meeting.copied : strings.meeting.copy}
@@ -463,7 +513,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('md')}
+              onClick={() => prepare('md')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveMarkdown}
@@ -471,7 +521,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('docx')}
+              onClick={() => prepare('docx')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveWord}
@@ -527,7 +577,62 @@ function ProtocolTab({
         )
       )}
 
+      {editor && (
+        <MinutesEditor
+          onPlayFrom={onPlayFrom}
+          onPause={onPause}
+          meeting={meeting}
+          summaryId={editor.id}
+          initial={editor.versions}
+          onClose={() => setEditor(undefined)}
+          onChanged={onChanged}
+        />
+      )}
+      {preview && (
+        <Modal
+          open
+          title={
+            strings.minutes.preview +
+            ' · ' +
+            (preview.format === 'copy'
+              ? strings.meeting.copy
+              : preview.format === 'md'
+                ? 'Markdown'
+                : 'Word')
+          }
+          onClose={() => {
+            if (!sharing) setPreview(undefined)
+          }}
+          widthClass="max-w-3xl"
+          footer={
+            <>
+              <Button variant="secondary" disabled={sharing} onClick={() => setPreview(undefined)}>
+                {strings.common.cancel}
+              </Button>
+              <Button loading={sharing} onClick={share}>
+                {preview.format === 'copy'
+                  ? strings.minutes.approveCopy
+                  : strings.minutes.approveSave}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-3 text-sm text-fg-muted">{strings.minutes.shareNote}</p>
+          <div className="max-h-[56vh] overflow-y-auto rounded-xl bg-surface-2 p-5 text-sm text-fg break-words">
+            {preview.format === 'docx' ? (
+              <>
+                <h2 className="font-semibold text-lg">{preview.content.title}</h2>
+                <p className="italic mb-4">{preview.content.date}</p>
+                <Markdown source={preview.content.markdown} />
+              </>
+            ) : (
+              <pre className="whitespace-pre-wrap">{preview.content.markdown}</pre>
+            )}
+          </div>
+        </Modal>
+      )}
       <ActionItems
+        ref={actions}
         key={`${meeting.id}:${meeting.actionItems ? 'items' : 'none'}`}
         meeting={meeting}
         onChanged={onChanged}
@@ -571,6 +676,7 @@ function SummaryChip({
       )}
     >
       {summary.templateName}
+      {summary.manual && <span className="opacity-70"> · {strings.evidence.edited}</span>}
       {summary.focus && <span className="opacity-70"> · {summary.focus}</span>}
     </button>
   )

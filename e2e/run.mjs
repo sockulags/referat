@@ -440,6 +440,8 @@ async function main() {
   // The protocol itself carries the corrected list, not a version of its own.
   await page.getByRole('button', { name: 'Kopiera', exact: true }).click()
   await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Godkänn och kopiera' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
   const copiedProtocol = await app.evaluate(({ clipboard }) => clipboard.readText())
   assert(
     copiedProtocol.includes(
@@ -500,6 +502,79 @@ async function main() {
     await seen('Introduktionsdagen flyttas till den 15:e.'),
     'the same protocol is still selected'
   )
+  // Edit without overwriting the original, then review a targeted rewrite.
+  const editor = page.getByRole('dialog')
+  const editMinutes = page.getByRole('button', { name: 'Redigera', exact: true })
+  const editorButton = (name) => editor.getByRole('button', { name, exact: true })
+  const bodyField = editor.getByLabel('Avsnittets text')
+  await editMinutes.click()
+  const original = await bodyField.inputValue()
+  await bodyField.fill('Tillfällig text')
+  await editorButton('Ångra').click()
+  assert((await bodyField.inputValue()) === original, 'undo restores the section')
+  await editor.getByText('Privat kommentar', { exact: true }).click()
+  await editor.getByLabel('Privat kommentar').fill('Kontrollera med Lisa')
+  await editorButton('Flytta ned').click()
+  await editorButton('Lås text').click()
+  await shot('minutes-editor')
+  await editorButton('Spara').click()
+  await editorButton('Klar').click()
+  await editMinutes.click()
+  await editor.getByText('Granska källor', { exact: true }).click()
+  await editor.locator('summary').filter({ hasText: 'beslut' }).click()
+  assert(
+    (await editor.locator('blockquote').first().innerText()).includes('femtonde'),
+    'a moved decision keeps its original source inside the editor'
+  )
+  await editor.getByLabel('Avsnitt', { exact: true }).selectOption('1')
+  assert(
+    !(await bodyField.isEditable()) &&
+      (await editor.getByLabel('Privat kommentar').inputValue()) === 'Kontrollera med Lisa',
+    'the moved section reopens locked with its private comment'
+  )
+  await editor.getByLabel('Avsnitt', { exact: true }).selectOption('2')
+  const other = await bodyField.inputValue()
+  await bodyField.evaluate((el) =>
+    el.setSelectionRange(el.value.indexOf('- '), el.value.trimEnd().length)
+  )
+  await editorButton('Skriv om med AI').click()
+  await editor.getByLabel('Instruktion').fill('Sammanfatta kort.')
+  await editorButton('Hämta förslag').click()
+  await editorButton('Använd förslaget').waitFor()
+  await shot('minutes-diff')
+  assert(
+    (await editor.locator('ins').innerText()).includes('introduktionsdagen'),
+    'the proposal shows changed text before applying'
+  )
+  await editorButton('Använd förslaget').click()
+  assert(
+    (await bodyField.inputValue()).startsWith(other.slice(0, other.indexOf('- ')) + 'Vi planerade'),
+    'the rewrite only replaces selected text'
+  )
+  await editorButton('Spara').click()
+  await editorButton('Historik').click()
+  await editorButton('Återställ som utkast').click()
+  await editorButton('Spara').click()
+  await editorButton('Klar').click()
+  assert(
+    (await page.locator('article').innerText()).includes('Policyn för distansarbete'),
+    'history restores the earlier wording'
+  )
+  await page.getByRole('button', { name: 'Spara som Word' }).click()
+  await editorButton('Godkänn och spara').waitFor()
+  await shot('minutes-preview')
+  assert(
+    (await editor.innerText()).includes('Anna Berg') &&
+      !(await editor.innerText()).includes('Kontrollera med Lisa'),
+    'Word preview contains the corrected owner without private comments'
+  )
+  await editorButton('Avbryt').click()
+  await page.getByRole('button', { name: 'Spara som Markdown' }).click()
+  assert(
+    !(await editor.locator('pre').innerText()).includes('Kontrollera med Lisa'),
+    'Markdown preview excludes comments'
+  )
+  await editorButton('Avbryt').click()
   // --- A second summary of the same meeting: another template, and a focus
   // that narrows it to one part of the meeting.
   await page.getByText('Ny sammanfattning', { exact: true }).first().click()

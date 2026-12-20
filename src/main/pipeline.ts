@@ -380,11 +380,12 @@ async function runSummaries(meetingId: string, transcript: Transcript): Promise<
     // A previous refresh may already have created a new copy alongside
     // an unversioned or edited document. Only refresh the generated copy.
     if (
-      (!summary.evidence || summary.edited) &&
+      (!summary.evidence || summary.edited || summary.manual) &&
       existing.some(
         (other) =>
           other.evidence &&
           !other.edited &&
+          !other.manual &&
           other.templateId === summary.templateId &&
           other.focus === summary.focus
       )

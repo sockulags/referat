@@ -188,10 +188,18 @@ all of it is often too thin for any one of them; the focus text narrows the same
 one part of the meeting ("bara upphandlingen") and leaves the rest out. Leave it empty to
 summarize the whole meeting.
 
-Renaming a speaker or editing the glossary makes every summary stale, so **Uppdatera
-sammanfattningarna** regenerates all of them — one model call per summary.
+Choose **Redigera** to move, split or merge sections, lock wording, or add a private
+comment. Save before requesting an AI rewrite. **Skriv om med AI** shows the selection
+and destination. **Hämta förslag** sends the instruction, selected text and complete
+transcript to the configured summary service. Compare the changes before applying them
+to the draft. **Historik** lets you restore up to 20 earlier saved versions.
 
-**Ta bort** removes the summary you are looking at, and its file, after a confirmation.
+After a speaker or glossary change, **Uppdatera sammanfattningarna** preserves manually
+edited minutes and updates or creates a separate generated copy. Review the corrected
+action items before approving a Markdown, Word or clipboard export. Private comments
+stay in local version history and are excluded from exports and AI requests.
+
+**Ta bort** removes the selected summary, its file and private history after confirmation.
 Removing the last one is allowed: the transcript stays, so you can generate a new summary
 from any template afterwards.
 
