@@ -6,6 +6,24 @@ export const strings = {
     name: 'referat'
   },
 
+  evidence: {
+    show: 'Granska källor',
+    hide: 'Dölj källor',
+    check: 'Vissa uppgifter behöver granskas',
+    stale: 'Underlaget har ändrats',
+    edited: 'Redigerad',
+    changed: 'Texten har ändrats. Tidigare hänvisningar visas inte.',
+    compare: 'Jämför med dagens transkript. Hänvisningen gäller en tidigare version.',
+    note: 'Öppna ett utdrag för att jämföra. AI har tolkat samtalet och kan ha valt fel källa.',
+    unknown: 'Okänd talare',
+    count: (n: number): string => n + ' utdrag',
+    noAudio: 'Ljudfil saknas',
+    unavailable: 'Uppspelning inte tillgänglig',
+    noSource: 'Källa saknas',
+    original: 'Före rättning',
+    legacy: 'Inga källhänvisningar sparade',
+    approximate: 'Ungefärlig tid'
+  },
   common: {
     save: 'Spara',
     saved: 'Sparat',
@@ -241,7 +259,7 @@ export const strings = {
     tabQuestions: 'Fråga',
     questionsList: 'Frågor och svar',
     questionsEmpty:
-      'Fråga vad du vill om inspelningen. Svaret bygger på transkriptet och säger ungefär när något sades.',
+      'Fråga vad du vill om inspelningen. Jämför svaret med utdrag ur transkriptet när det finns källor.',
     questionsLoadFailed: 'De tidigare frågorna kunde inte läsas',
     questionLabel: 'Din fråga',
     questionPlaceholder: 'T.ex. Vad sa Anna om budgeten?',
@@ -282,7 +300,6 @@ export const strings = {
     actionItemsCopied: 'Actionpunkterna är kopierade',
     actionItemsSaved: 'Actionpunkterna är sparade',
     actionItemsExportFailed: 'Actionpunkterna kunde inte exporteras',
-    actionItemAt: (time: string): string => `vid ${time}`,
     audioTitle: 'Inspelningen',
     audioPlay: 'Spela upp',
     audioPause: 'Pausa',

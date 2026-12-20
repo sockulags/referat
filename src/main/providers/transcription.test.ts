@@ -99,10 +99,10 @@ describe('transcribe', () => {
 
     expect(t.language).toBe('sv')
     expect(t.segments).toEqual([
-      { startSec: 0, endSec: 6, text: 'A1' },
-      { startSec: 6, endSec: 12, text: 'A2' },
-      { startSec: 12, endSec: 17, text: 'B1' },
-      { startSec: 17, endSec: 22, text: 'B2' }
+      { timed: true, startSec: 0, endSec: 6, text: 'A1' },
+      { timed: true, startSec: 6, endSec: 12, text: 'A2' },
+      { timed: true, startSec: 12, endSec: 17, text: 'B1' },
+      { timed: true, startSec: 17, endSec: 22, text: 'B2' }
     ])
     expect(t.text).toBe('A1 A2 B1 B2')
     expect(t.segmentStartsSec).toEqual([0, 12])
@@ -135,7 +135,7 @@ describe('transcribe', () => {
 
     const t = await transcribe([a, b], config, 20)
 
-    expect(t.segments).toEqual([{ startSec: 10, endSec: 14, text: 'Hej' }])
+    expect(t.segments).toEqual([{ timed: true, startSec: 10, endSec: 14, text: 'Hej' }])
     expect(t.text).toBe('Hej')
   })
 
@@ -171,7 +171,7 @@ describe('transcribe', () => {
 
     const t = await transcribe([a], config, 3)
 
-    expect(t.segments).toEqual([{ startSec: 0, endSec: 3, text: 'Hej' }])
+    expect(t.segments).toEqual([{ timed: true, startSec: 0, endSec: 3, text: 'Hej' }])
   })
 
   it('throws an HttpError-derived error on a non-2xx response', async () => {

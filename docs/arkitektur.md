@@ -15,10 +15,12 @@
 - Fönster- och traylivscykel, IPC-registrering.
 - **Storage**: app-datamapp (`app.getPath('userData')/meetings/`). En mapp per möte:
   `<id>/meta.json`, `<id>/audio.webm`, `<id>/transcript.json`, `<id>/levels.json`,
-  `<id>/summaries.json`
+  `<id>/questions.json`, `<id>/action-items.json`, `<id>/summaries.json`
   och en `<id>/protocol-<mall>.md` per sammanfattning. Möten från 0.5 och tidigare har
   en naken `protocol.md` och visas som en sammanfattning vid namn "Protokoll".
   Index byggs genom att lista mappar — ingen databas.
+- [Källor och svenska kvalitetsprov](kallor.md) beskriver segmentidentitet, versionskontroll,
+  uppspelning och hur källhänvisningar lagras separat från lästexten.
 - **Pipeline-runner**: kö som kör transkribering → sammanfattning per möte, med
   status persisterad i meta.json (`recorded | transcribing | summarizing | done | error`).
   Överlever appomstart: oavslutade jobb återupptas vid start.
@@ -76,7 +78,7 @@ All IPC har TypeScript-typer delade via `src/shared/types.ts`.
   (`AudioContext` + `MediaStreamAudioDestinationNode`) till en ström som spelas in med
   `MediaRecorder` (webm/opus). Chunks streamas via IPC till fil (inte i minnet).
   Nivåmätare per källa via `AnalyserNode`.
-- **Vyer**: Hem (mötesliste + starta), Inspelning, Mötesdetalj (Protokoll/Transkript),
+- **Vyer**: Hem (mötesliste + starta), Inspelning, Mötesdetalj (Protokoll/Transkript/Fråga),
   Inställningar, Onboarding-wizard. Enkel egen router (zustand-state), ingen react-router.
 
 ## Ljudformat och providers

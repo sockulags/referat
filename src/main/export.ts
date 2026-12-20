@@ -5,6 +5,7 @@ import { dialog, clipboard, BrowserWindow } from 'electron'
 import { writeFile } from 'fs/promises'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import type { ActionItem, MeetingDetail, MeetingSummary } from '../shared/types'
+import { resolveClaim } from '../shared/evidence'
 import { formatDueDate } from '../shared/dates'
 import { FOLLOW_UP_TEMPLATE_ID } from '../shared/templates'
 import { getMeeting } from './storage'
@@ -179,6 +180,19 @@ function timestamp(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
+function actionTimes(item: ActionItem, meeting: MeetingDetail): string {
+  const evidence = item.evidence
+  if (!evidence) return item.atSec !== undefined ? timestamp(item.atSec) : ''
+  if (item.edited || !evidence.claims[0]) return ''
+  const { stale, excerpts } = resolveClaim(meeting, evidence, evidence.claims[0])
+  return stale
+    ? ''
+    : excerpts
+        .filter((s) => s.timed && Number.isFinite(s.startSec) && s.startSec >= 0)
+        .map((s) => timestamp(s.startSec))
+        .join(', ')
+}
+
 /**
  * The action items as CSV for Jira's importer or a spreadsheet. Semicolons,
  * because Swedish Excel reads a comma as a decimal separator, and a byte
@@ -197,7 +211,7 @@ export function actionItemsAsCsv(items: ActionItem[], meeting: MeetingDetail): s
         item.due,
         meeting.title,
         meetingDate,
-        item.atSec !== undefined ? timestamp(item.atSec) : ''
+        actionTimes(item, meeting)
       ])
   ]
   return '\uFEFF' + rows.map((row) => row.map(csvField).join(';')).join('\r\n') + '\r\n'

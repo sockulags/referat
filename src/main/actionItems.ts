@@ -4,6 +4,7 @@
 // who edits them and hands them off to other tools. referat does not track
 // them, so there is no status.
 
+import { actionTarget, evidenceFor, linkClaim, numberedTranscript, revision } from './evidence'
 import { randomUUID } from 'crypto'
 import type { ActionItem, Transcript } from '../shared/types'
 import { readActionItems, readMeta, readTranscript, writeActionItems } from './storage'
@@ -23,7 +24,8 @@ Svara endast med en JSON-lista, utan annan text. Varje punkt är ett objekt med 
 - "text": vad som ska göras, kort, t.ex. "Skicka kravlistan till Webbyrån".
 - "owner": namnet på den som ska göra det, så som det står i transkriptet. Tom sträng om det inte framgår.
 - "due": senaste datum som ÅÅÅÅ-MM-DD om ett datum nämns. Räkna om relativa datum ("på fredag", "nästa vecka") utifrån att mötet hölls {{mötesdatum}}. Tom sträng om inget datum nämns.
-- "at": tidsstämpeln (mm:ss) för raden där punkten bestämdes.
+- "sources": lista med radnummer från transkriptet som stöder uppgift, ansvarig och datum, inklusive eventuella rättelser. Exempel [2,3].
+- "concern": "motstridigt" vid konflikt, "osäkert" om underlag saknas, annars tom sträng. Gissa inte ansvarig eller datum. Förslag och avslag är inga åtaganden.
 
 Finns inga actionpunkter, svara [].
 
@@ -31,41 +33,6 @@ Finns inga actionpunkter, svara [].
 
 Transkript:
 {{transcript}}`
-
-function timestamp(sec: number): string {
-  const total = Math.max(0, Math.floor(sec))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = String(total % 60).padStart(2, '0')
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
-}
-
-/**
- * The transcript as "[mm:ss] Namn: text" lines, one per speaker turn, so the
- * model can say who took something on and when. Without speakers, one line
- * per segment.
- */
-export function timestampedTranscript(transcript: Transcript): string {
-  const names = transcript.speakers ?? {}
-  const lines: string[] = []
-  let current: { speaker?: string; startSec: number; texts: string[] } | null = null
-  const flush = (): void => {
-    if (!current) return
-    const text = current.texts.join(' ').trim()
-    if (text) {
-      const name = current.speaker ? names[current.speaker] || current.speaker : ''
-      lines.push(`[${timestamp(current.startSec)}] ${name ? `${name}: ` : ''}${text}`)
-    }
-    current = null
-  }
-  for (const seg of transcript.segments) {
-    if (current && (!seg.speaker || seg.speaker !== current.speaker)) flush()
-    if (!current) current = { speaker: seg.speaker, startSec: seg.startSec, texts: [] }
-    current.texts.push(seg.text)
-  }
-  flush()
-  return lines.length > 0 ? lines.join('\n') : transcript.text
-}
 
 /** "fredag 10 oktober 2026 (2026-10-10)", the meeting day the model counts from. */
 export function meetingDateText(createdAt: string): string {
@@ -86,21 +53,6 @@ function isoDate(date: Date): string {
   return `${date.getFullYear()}-${m}-${d}`
 }
 
-/** "mm:ss", "h:mm:ss" or a number of seconds; undefined for anything else. */
-function parseAt(value: unknown, durationSec: number): number | undefined {
-  let sec: number | undefined
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    sec = value
-  } else if (typeof value === 'string' && /^\d{1,2}(:\d{2}){1,2}$/.test(value.trim())) {
-    sec = value
-      .trim()
-      .split(':')
-      .reduce((total, part) => total * 60 + Number(part), 0)
-  }
-  if (sec === undefined || sec < 0) return undefined
-  return durationSec > 0 ? Math.min(Math.round(sec), Math.round(durationSec)) : Math.round(sec)
-}
-
 function parseDue(value: unknown): string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return ''
   const due = value.trim()
@@ -117,7 +69,11 @@ function clean(value: unknown, max: number): string {
  * the list; drops entries without text. Throws when there is no list at all,
  * so a confused answer is reported instead of stored as "no action items".
  */
-export function parseActionItems(answer: string, durationSec: number): ActionItem[] {
+export function parseActionItems(
+  answer: string,
+  meetingId: string,
+  transcript: Transcript
+): ActionItem[] {
   const start = answer.indexOf('[')
   const end = answer.lastIndexOf(']')
   const failure = new UserFacingError(
@@ -133,18 +89,24 @@ export function parseActionItems(answer: string, durationSec: number): ActionIte
   }
   if (!Array.isArray(parsed)) throw failure
   const items: ActionItem[] = []
+  const version = revision(transcript)
   for (const entry of parsed) {
     if (typeof entry !== 'object' || entry === null) continue
     const raw = entry as Record<string, unknown>
     const text = clean(raw.text, MAX_TEXT)
     if (!text) continue
-    const atSec = parseAt(raw.at, durationSec)
-    items.push({
+    const item = {
       id: randomUUID(),
       text,
       owner: clean(raw.owner, MAX_OWNER),
-      due: parseDue(raw.due),
-      ...(atSec !== undefined ? { atSec } : {})
+      due: parseDue(raw.due)
+    }
+    const concern =
+      raw.concern === 'osäkert' || raw.concern === 'motstridigt' ? raw.concern : undefined
+    const claim = linkClaim(transcript, text, raw.sources, 0, 'åtagande', 'referat', concern)
+    items.push({
+      ...item,
+      evidence: evidenceFor(meetingId, version, actionTarget(item), [claim])
     })
     if (items.length === MAX_ITEMS) break
   }
@@ -153,7 +115,7 @@ export function parseActionItems(answer: string, durationSec: number): ActionIte
 
 /**
  * Take the meeting's action items from its transcript and store them,
- * replacing any earlier ones. Rejects when there is no transcript or the
+ * preserving any earlier ones. Rejects when there is no transcript or the
  * model's answer cannot be read.
  */
 export async function extractActionItems(meetingId: string): Promise<ActionItem[]> {
@@ -162,11 +124,14 @@ export async function extractActionItems(meetingId: string): Promise<ActionItem[
   if (!meta || !transcript) {
     throw new UserFacingError('Transkript saknas — kan inte ta fram actionpunkter')
   }
-  const answer = await summarize(timestampedTranscript(transcript), getSummaryConfig(), {
+  const answer = await summarize(numberedTranscript(transcript), getSummaryConfig(), {
     promptTemplate: ACTION_ITEMS_PROMPT.replace('{{mötesdatum}}', meetingDateText(meta.createdAt)),
     glossary: glossaryPromptBlock(termsForProject(meta.projectId))
   })
-  const items = parseActionItems(answer, meta.durationSec)
+  const items = parseActionItems(answer, meetingId, transcript)
+  if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte längre')
+  const existing = readActionItems(meetingId)
+  if (existing) return existing
   writeActionItems(meetingId, items)
   return items
 }
@@ -202,7 +167,16 @@ export function sanitizeActionItems(items: unknown): ActionItem[] {
 /** Store the list as the user edited it. */
 export function saveActionItems(meetingId: string, items: unknown): void {
   if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte')
-  writeActionItems(meetingId, sanitizeActionItems(items))
+  // Only main can attach evidence. An edit keeps the original references
+  // for comparison and checked() flags changed fields on the next read.
+  const stored = new Map(readActionItems(meetingId)?.map((i) => [i.id, i]))
+  writeActionItems(
+    meetingId,
+    sanitizeActionItems(items).map((item) => {
+      const original = stored.get(item.id)
+      return { ...item, atSec: original?.atSec, evidence: original?.evidence }
+    })
+  )
 }
 
 /** Whether the pipeline still has to extract this meeting's action items. */

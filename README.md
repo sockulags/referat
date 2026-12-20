@@ -102,6 +102,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - Optional local speaker diarization for individual voices
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
+- **Granska källor** in new minutes and single-meeting answers. Compare decisions, figures
+  and action items with transcript excerpts and play them when reliable timing and audio
+  are available. An excerpt can still contradict the AI's interpretation.
 - Optional minutes generation through Codex (app-server) or Claude (Agent SDK) with your own login
 - Markdown and `.docx` export, plus clipboard copy
 - Provider connection tests in the app
@@ -191,6 +194,9 @@ npm run typecheck
 npm test
 npm run build:win
 ```
+
+The Swedish [evidence and evaluation guide](docs/kallor.md) covers offline tests and
+the separate, opt-in `npm run eval:sv` provider evaluation.
 
 Built with Electron, React 19, TypeScript, Tailwind CSS, Zustand, and Vitest.
 

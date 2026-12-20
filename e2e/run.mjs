@@ -428,6 +428,15 @@ async function main() {
     copiedList === '- Ta fram en ny annonsmall och skicka den till HR — Anna Berg',
     `the action items copy as a list (got ${JSON.stringify(copiedList)})`
   )
+  assert(
+    (
+      await page
+        .locator('section[aria-labelledby="action-items-title"] summary')
+        .first()
+        .innerText()
+    ).includes('Redigerad'),
+    'an edited action retains its source for comparison'
+  )
   // The protocol itself carries the corrected list, not a version of its own.
   await page.getByRole('button', { name: 'Kopiera', exact: true }).click()
   await page.waitForTimeout(800)
@@ -473,6 +482,24 @@ async function main() {
     'the "Typ:" line is not part of the summary text'
   )
 
+  assert(!copiedProtocol.includes('[['), 'copy omits review metadata')
+  await page.getByRole('button', { name: 'Granska källor' }).click()
+  await page.locator('article summary').filter({ hasText: 'beslut' }).click()
+  assert(
+    (await page.locator('article details[open] blockquote').innerText()) ===
+      'Vi beslutade att flytta introduktionsdagen till den femtonde.',
+    'a decision opens its stored excerpt'
+  )
+  const playEvidence = page.getByRole('button', { name: 'Spela från 00:12' })
+  await playEvidence.scrollIntoViewIfNeeded()
+  await shot('review-decision')
+  await playEvidence.click()
+  assert(await seen('00:12 / 00:15', 5000), 'the decision plays from the stored segment')
+  await page.getByRole('button', { name: 'Dölj källor' }).click()
+  assert(
+    await seen('Introduktionsdagen flyttas till den 15:e.'),
+    'the same protocol is still selected'
+  )
   // --- A second summary of the same meeting: another template, and a focus
   // that narrows it to one part of the meeting.
   await page.getByText('Ny sammanfattning', { exact: true }).first().click()
@@ -533,7 +560,7 @@ async function main() {
   await page.getByRole('button', { name: 'Fråga', exact: true }).first().click()
   assert(
     await seen(
-      'Fråga vad du vill om inspelningen. Svaret bygger på transkriptet och säger ungefär när något sades.',
+      'Fråga vad du vill om inspelningen. Jämför svaret med utdrag ur transkriptet när det finns källor.',
       3000
     ),
     'the Fråga tab invites a first question'
@@ -542,17 +569,24 @@ async function main() {
   await questionField.fill('Vad sa Anna om annonsmallen?')
   await questionField.press('Enter')
   assert(
-    await seen('Anna tar fram en ny annonsmall till fredag (runt 0:06).', 15000),
-    'a question is answered from the transcript, with the time it was said'
+    await seen('Anna tar fram en ny annonsmall till fredag.', 15000),
+    'a question is answered from the transcript, without inline evidence markers'
   )
   const firstQuestionPrompt = await fetch('http://localhost:8000/__last-question').then((r) =>
     r.text()
   )
   assert(
-    firstQuestionPrompt.includes('[0:06] ') &&
+    firstQuestionPrompt.includes('[2] ') &&
       firstQuestionPrompt.endsWith('Fråga: Vad sa Anna om annonsmallen?'),
-    'the question reaches the model with the timestamped transcript'
+    'the question reaches the model with the numbered transcript'
   )
+  await page.getByTestId('question-answer').getByRole('button', { name: 'Granska källor' }).click()
+  await page.getByTestId('question-answer').locator('summary').click()
+  assert(
+    await page.getByRole('button', { name: 'Spela från 00:06' }).isVisible(),
+    'answer shares evidence playback'
+  )
+  await page.getByRole('button', { name: 'Dölj källor' }).click()
   await questionField.fill('Vad sa de om budgeten?')
   await questionField.press('Enter')
   assert(
@@ -704,6 +738,13 @@ async function main() {
       'the glossary change offers to rebuild the protocol'
     )
     await shot('transcript-glossary')
+    await page.getByRole('button', { name: 'Protokoll', exact: true }).click()
+    assert(
+      await page.locator('article').getByText('Underlaget har ändrats').isVisible(),
+      'a glossary correction warns about stale support'
+    )
+    await page.waitForTimeout(300)
+    await shot('stale-protocol')
   }
 
   // --- Back home: list shows the Klar chip
@@ -714,6 +755,26 @@ async function main() {
   await shot('home-list')
   assert(await seen('Klar', 8000), 'meeting list shows the "Klar" status chip')
 
+  // The files here are in this run's isolated userData. An old review
+  // must still make sense once its audio has been deleted.
+  fs.rmSync(path.join(userData, 'meetings', meetingDirs[0], 'audio.webm'))
+  await page
+    .getByRole('button', { name: /^Öppna möte: / })
+    .first()
+    .click()
+  await page.getByRole('button', { name: 'Granska källor' }).click()
+  await page.locator('article summary').filter({ hasText: 'beslut' }).click()
+  const excerpt = page.locator('article details[open]')
+  assert(
+    (await excerpt.innerText()).includes('Ljudfil saknas') &&
+      (await excerpt.locator('blockquote').isVisible()) &&
+      (await excerpt.locator('button').count()) === 0,
+    'missing audio leaves the excerpt without a playback link'
+  )
+  await excerpt.scrollIntoViewIfNeeded()
+  await shot('review-without-audio')
+  await back.first().click()
+  await page.waitForTimeout(600)
   // A call in a meeting app: Home offers to record it, and "Inte nu" lets go.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.send('calls:detected', {
