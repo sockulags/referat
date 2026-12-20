@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { CalendarEvent, CalendarSelection, Project } from './types'
 import {
   EMPTY_SELECTION,
+  calendarCallApp,
+  calendarTiming,
   START_GRACE_MS,
   END_STOP_GRACE_MS,
   REMINDER_LEAD_MS,
@@ -293,5 +295,66 @@ describe('todayMeetings', () => {
     })
     expect(todayMeetings(outside, now)).toEqual({ earlier: [], remaining: [] })
     expect(events[0]).toBe(second)
+  })
+})
+
+describe('calendar timing choices', () => {
+  it('only recognizes supported HTTPS join links', () => {
+    expect(
+      calendarCallApp({ ...mon, teamsUrl: 'https://teams.microsoft.com/l/meetup-join/19%3aid' })
+    ).toBe('teams')
+    expect(calendarCallApp({ ...mon, location: 'https://teams.microsoft.com/meet/123' })).toBe(
+      'teams'
+    )
+    expect(calendarCallApp({ ...mon, location: 'https://us02web.zoom.us/j/2345?pwd=hidden' })).toBe(
+      'zoom'
+    )
+    expect(calendarCallApp({ ...mon, location: 'https://zoom.us/wc/join/123' })).toBe('zoom')
+    for (const location of [
+      'Zoom',
+      'Teams-möte',
+      'https://teams.microsoft.com.evil.example/meet/123',
+      'https://zoom.us.example/j/123',
+      'https://otherzoom.us/j/123',
+      'https://zoom.us/j/not-a-number',
+      'http://teams.microsoft.com/meet/123'
+    ]) {
+      expect(calendarCallApp({ ...mon, location })).toBeNull()
+    }
+  })
+
+  it('keeps old choices on the clock and preserves exceptions when changing a series', () => {
+    const old = { ...EMPTY_SELECTION, series: ['S'] }
+    expect(calendarTiming(mon, old)).toBe('clock')
+    const calls = withSeriesRecorded(old, 'S', true, 'call')
+    expect(calendarTiming(mon, calls)).toBe('call')
+    const exception = withMeetingRecorded(calls, mon, true, 'clock')
+    expect(calendarTiming(mon, exception)).toBe('clock')
+    expect(calendarTiming(mon, exception, true)).toBe('call')
+    expect(calendarTiming(tue, exception)).toBe('call')
+    const skipped = withMeetingRecorded(exception, tue, false)
+    const changed = withSeriesRecorded(skipped, 'S', true, 'clock')
+    expect(isRecorded(tue, changed)).toBe(false)
+    expect(changed.occurrenceTiming).toEqual({ [mon.key]: 'clock' })
+    expect(pruneSelection(changed, Date.parse(mon.start) + 4 * 86400000).occurrenceTiming).toEqual(
+      {}
+    )
+    const off = withSeriesRecorded(skipped, 'S', false)
+    expect(off.callSeries).toEqual([])
+    expect(off.occurrenceTiming).toEqual({})
+  })
+
+  it('does not silently switch to a scheduled recording if a join link disappears', () => {
+    const calls = withMeetingRecorded(
+      EMPTY_SELECTION,
+      { ...single, location: 'https://zoom.us/j/4321' },
+      true,
+      'call'
+    )
+    const now = Date.parse(single.start)
+    expect(dueEvent([single], calls, now, new Set())).toBeUndefined()
+    expect(remindersDue([single], calls, now - 30000, new Set())).toEqual([])
+    expect(nextRecording([single], calls, now + START_GRACE_MS)).toBe(single)
+    expect(nextRecording([single], calls, Date.parse(single.end))).toBeUndefined()
   })
 })

@@ -28,14 +28,39 @@ connection. You can always start a recording manually.
 - Open **Kalender** to schedule a whole series, skip its next meeting or undo
   skips. The sidebar shows the next scheduled recording. A moved start time
   counts as a new occurrence. Check individual choices again after a move.
-- Keep referat running at the scheduled time. The recording follows the calendar
-  time, even if you have not joined a call. A meeting can still be selected in
-  the first ten minutes if it has not ended. Use the recording controls to stop
-  an active recording. Remember to inform the participants.
+- Keep referat running. **Vid kalendertid** starts at the scheduled time, even
+  if you have not joined a call. This is how existing selections and in-person
+  meetings work. You can still select a meeting in the first ten minutes if it
+  has not ended. At the end, respond within five minutes to keep recording.
 - Both views refresh while visible, normally every ten minutes. Selected meetings
   also refresh in the background. Use **Läs in igen** for a recent cancellation.
   If a read fails, a notice marks the last known schedule, which still applies
   until a successful refresh. Turn off a meeting if you no longer want it recorded.
+
+### Follow a desktop call
+
+Choose **Bekräfta samtal** for a meeting or **Serie · bekräfta samtal** for
+a series. Turn on **Fråga när ett möte börjar** in Settings. referat looks for
+a Teams join link in the existing Outlook meeting link or location field, or
+a Zoom join link in the location field. It does not read the invitation body.
+
+1. Join in the desktop app from ten minutes before the scheduled start until
+   the scheduled end. Windows reports microphone activity by app. It cannot
+   tell which meeting you joined.
+2. On **Hem** or **Kalender**, check the meeting title and time, tell the
+   participants and choose **Ja, spela in**. Recording starts at confirmation.
+   If the call never happens, nothing starts. With overlapping candidates,
+   browser calls, a missing link or a failed calendar refresh, use manual
+   recording on **Hem** if needed. The clock will not start the recording.
+3. Watch the recording indicator. The recording continues past the scheduled
+   end. Two checks without the microphone session (about 5–10 seconds) or
+   a replacement session end the recording. A new call needs confirmation.
+   If Windows cannot be read, recording continues with a warning. Choose
+   **Ta över manuellt** in the warning to take control of the end time.
+
+Muting can release the microphone, and the same app may keep it open between
+calls. Check the indicator when switching meetings. You can always use
+**Stoppa och spara**. No microphone activity history is stored.
 
 ## Transcription
 

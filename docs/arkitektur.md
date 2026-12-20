@@ -200,6 +200,31 @@ från `calendar.json` och eventuellt läsfel. Ett lyckat svar ersätter hela lis
   starttid i UTC. Flyttad starttid ger ett nytt tillfälle. Ett enskilt val eller
   undantag följer därför inte med, medan ett serieval fortfarande gäller.
 
+### När inspelningen följer ett samtal
+
+`calendarTiming` använder tillfällets val i `occurrenceTiming`, därefter
+`callSeries` och annars kalendertid. Äldre `calendar.json` fungerar oförändrat.
+Klockans påminnelse, start och stopp efter fem minuters svarstid gäller bara
+kalendertid. Ett valt samtal startas aldrig av klockan, även om länken försvinner.
+
+`callDetection.ts` läser Windows lokala mikrofonstatus var femte sekund när
+samtalsdetektering är på. Huvudprocessen använder app och `LastUsedTimeStart`
+för att skilja mikrofonsessioner åt. Signalen innehåller inget mötes-id.
+`calendarCalls.ts` kräver två färska avläsningar, en ensam Teams- eller
+Zoom-session och en entydig möteslänk i befintliga Outlook-fält. Startfönstret
+går från tio minuter före mötet till dess slut. Även andra inbjudningar som
+användaren inte valt kan göra träffen tvetydig. Vid läsfel i Outlook visas
+inga nya förslag från den sparade listan. Ingen samtalshistorik skrivs till disk.
+
+Användaren bekräftar ett bestämt tillfälle. Huvudprocessen kontrollerar valet
+och mikrofonsessionen igen efter mallvalet. Ett unikt start-id kopplar sedan
+kalendern till den skapade inspelningens id. En gammal avisering kan därför
+inte stoppa ett annat möte. Två lyckade avläsningar utan sessionen ger stopp.
+En ersättande session ger stopp direkt vid avläsning och kräver en egen
+bekräftelse. Upprepade läsfel och passerad sluttid ger en varning. Användaren
+kan överta stoppet manuellt. Vid ett samtalsbyte utan ändring i Windows
+mikrofonstatus kan referat inte upptäcka bytet.
+
 ## Inspelningstid och privata markeringar
 
 `MeetingRecorder` använder en monoton klocka för timer, markeringar och

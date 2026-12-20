@@ -135,6 +135,7 @@ const api: RendererApi = {
   setCalendarMeetingRecorded: invoke('setCalendarMeetingRecorded'),
   setCalendarSeriesRecorded: invoke('setCalendarSeriesRecorded'),
   getNextCalendarRecording: invoke('getNextCalendarRecording'),
+  confirmCalendarCall: invoke('confirmCalendarCall'),
   keepCalendarRecording: invoke('keepCalendarRecording'),
 
   // Updates

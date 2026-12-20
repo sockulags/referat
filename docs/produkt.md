@@ -63,10 +63,23 @@ De tre närmaste mötena visas direkt. Fler möten och tidigare tillfällen går
 fälla ut. **Spela in automatiskt** gäller bara den raden, även i en återkommande
 serie. Välj hela serien i **Kalender**. Sidomenyn visar nästa planerade inspelning.
 
-Inspelning följer den schemalagda tiden och kräver att referat är igång.
-Manuell inspelning fungerar även när kalendern är tom eller Outlook saknas.
-Vid läsfel märks tidigare inlästa möten tydligt. Välj **Läs in igen** för
-att hämta ändringar, exempelvis ett inställt möte, direkt.
+Låt referat vara igång. Med **Vid kalendertid** startar inspelningen vid
+utsatt tid även om ingen har anslutit. Befintliga val och fysiska möten följer
+kalendertiden. Vid läsfel märks tidigare inlästa möten tydligt. Välj **Läs in
+igen** för att hämta ändringar, exempelvis ett inställt möte, direkt.
+
+Med **Bekräfta samtal** kan du följa ett tidigt eller försenat möte i Teams
+eller Zoom på datorn. Valet kräver en möteslänk och **Fråga när ett möte
+börjar** i Inställningar. När referat hittar ett möjligt möte visas namn och
+tid på Hem och i Kalender. Kontrollera mötet, informera deltagarna och välj
+**Ja, spela in**. Utan bekräftelse blir det ingen kalenderinspelning.
+Vid flera möjliga möten, webbsamtal eller utebliven fråga kan du starta
+inspelningen manuellt på Hem.
+
+Inspelningen fortsätter om mötet drar över. När appen släpper mikrofonen
+stoppas inspelningen efter en kort stund. Håll ett öga på inspelningsindikatorn
+om du stänger av mikrofonen eller byter möte i samma app. Windows visar bara
+mikrofonaktiviteten. Du kan alltid stoppa själv.
 
 ### Importera en befintlig inspelning
 
