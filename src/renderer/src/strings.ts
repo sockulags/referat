@@ -6,6 +6,37 @@ export const strings = {
     name: 'referat'
   },
 
+  notes: {
+    title: 'Mina anteckningar',
+    private: 'Privata anteckningar',
+    mark: 'Bokmärke',
+    write: 'Anteckna',
+    input: 'Privat anteckning',
+    placeholder: 'Skriv en kort anteckning',
+    saved: (count: number, time: string): string =>
+      'Sparat vid ' + time + ' · ' + count + ' totalt',
+    fallback: 'Anteckningen kunde inte sparas. Kontrollera ledigt utrymme.',
+    privacy: 'Bara på den här datorn. Välj själv vad du vill infoga när du redigerar protokollet.',
+    loadFailed: 'Kunde inte läsa de privata anteckningarna.',
+    context: 'Lägg till utdrag',
+    change: 'Byt utdrag',
+    remove: 'Ta bort utdrag',
+    selected: 'Valt utdrag',
+    nearby: 'Välj vad du vill spara från samtalet nära markeringen.',
+    choose: 'Välj utdrag',
+    empty: 'Inget tidsatt tal nära markeringen.',
+    stale: 'Transkriptet har ändrats. Välj utdraget på nytt.',
+    unavailable: 'Ljudet är inte tillgängligt här.',
+    delete: 'Ta bort markering',
+    confirmDelete:
+      'Ta bort markeringen och eventuellt utdrag? Text som du redan har infogat i protokollet finns kvar där.',
+    insert: 'Infoga anteckning',
+    insertText: 'Infoga text',
+    insertExcerpt: 'Infoga utdrag',
+    insertHint:
+      'Välj en text att lägga sist i avsnittet. Det du infogar blir en del av protokollet och kan följa med vid delning och i AI-anrop.',
+    editError: 'Kunde inte uppdatera anteckningen. Öppna mötet igen.'
+  },
   minutes: {
     edit: 'Redigera',
     title: 'Redigera protokoll',
@@ -281,7 +312,8 @@ export const strings = {
     stop: 'Stoppa och spara',
     cancel: 'Avbryt inspelning',
     cancelTitle: 'Avbryt inspelningen?',
-    cancelBody: 'Ljudet slängs och inget protokoll skapas. Det går inte att ångra.',
+    cancelBody:
+      'Ljudet och privata anteckningar slängs. Inget protokoll skapas. Det går inte att ångra.',
     cancelConfirm: 'Ja, avbryt',
     cancelKeep: 'Nej, fortsätt spela in',
     systemAudioMissing: 'Systemljud kunde inte fångas — mötet spelas in via mikrofonen.',

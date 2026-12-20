@@ -8,6 +8,7 @@ import type {
   RewriteRequest,
   ExportPreview
 } from './minutes'
+import type { RecordingNote } from './recordingNotes'
 import type { Evidence } from './evidence'
 import type { LevelEnvelope } from './levels'
 
@@ -21,6 +22,8 @@ export interface MeetingMeta {
   title: string
   createdAt: string // ISO 8601
   durationSec: number
+  /** Measured file boundaries on the pause-adjusted capture clock. */
+  recordingStartsSec?: number[]
   status: MeetingStatus
   /**
    * Template chosen when the recording started, used for the summary the
@@ -734,7 +737,16 @@ export interface RendererApi {
    */
   saveLevelEnvelope(meetingId: string, envelope: LevelEnvelope): Promise<void>
   /** Finalize: closes file, sets duration, kicks off the pipeline. */
-  finishRecording(meetingId: string, durationSec: number): Promise<void>
+  finishRecording(meetingId: string, durationSec: number, segmentStartsSec: number[]): Promise<void>
+  addRecordingNote(meetingId: string, atSec: number, text: string): Promise<RecordingNote>
+  listRecordingNotes(meetingId: string): Promise<RecordingNote[]>
+  setNoteExcerpt(
+    meetingId: string,
+    noteId: string,
+    segmentId: string | null,
+    revision: string | undefined
+  ): Promise<RecordingNote>
+  deleteRecordingNote(meetingId: string, noteId: string): Promise<void>
   cancelRecording(meetingId: string): Promise<void>
   /**
    * Transcribe one live window (a complete webm file) and return its text.

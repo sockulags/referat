@@ -1,3 +1,4 @@
+import { validStarts } from './recordingTime'
 import type { MeetingDetail, TranscriptSegment } from './types'
 
 export const claimKinds = [
@@ -60,9 +61,6 @@ export function playable(meeting: MeetingDetail, segment: TranscriptSegment): bo
     endSec > startSec &&
     startSec < meeting.durationSec &&
     meeting.audioSegments > 0 &&
-    !!starts &&
-    starts.length === meeting.audioSegments &&
-    starts[0] === 0 &&
-    starts.every((n, i) => Number.isFinite(n) && (!i || n > starts[i - 1]))
+    validStarts(starts, meeting.audioSegments)
   )
 }

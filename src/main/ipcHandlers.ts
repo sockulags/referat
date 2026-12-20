@@ -25,6 +25,12 @@ import {
   retryPipeline,
   resummarize
 } from './pipeline'
+import {
+  addRecordingNote,
+  listRecordingNotes,
+  setNoteExcerpt,
+  deleteRecordingNote
+} from './recordingNotes'
 import { openMinutes, saveMinutes, rewriteMinutes } from './minutes'
 import {
   previewProtocol,
@@ -186,8 +192,14 @@ export function registerIpcHandlers(): void {
   handle('appendAudioChunk', (meetingId, chunk, segmentIndex) =>
     storage.appendAudioChunk(meetingId, chunk, segmentIndex)
   )
-  handle('finishRecording', async (meetingId, durationSec) => {
-    await storage.finishRecording(meetingId, durationSec)
+  handle('addRecordingNote', (id, atSec, text) => addRecordingNote(id, atSec, text))
+  handle('listRecordingNotes', (id) => listRecordingNotes(id))
+  handle('setNoteExcerpt', (id, noteId, segmentId, revision) =>
+    setNoteExcerpt(id, noteId, segmentId, revision)
+  )
+  handle('deleteRecordingNote', (id, noteId) => deleteRecordingNote(id, noteId))
+  handle('finishRecording', async (meetingId, durationSec, starts) => {
+    await storage.finishRecording(meetingId, durationSec, starts)
     enqueue(meetingId, 'full')
   })
   handle('saveLevelEnvelope', (meetingId, envelope) =>

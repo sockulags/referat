@@ -74,6 +74,10 @@ const api: RendererApi = {
   copyProjectSummary: invoke('copyProjectSummary'),
 
   // Recording
+  addRecordingNote: invoke('addRecordingNote'),
+  listRecordingNotes: invoke('listRecordingNotes'),
+  setNoteExcerpt: invoke('setNoteExcerpt'),
+  deleteRecordingNote: invoke('deleteRecordingNote'),
   startRecording: invoke('startRecording'),
   appendAudioChunk: invoke('appendAudioChunk'),
   saveLevelEnvelope: invoke('saveLevelEnvelope'),

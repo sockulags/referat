@@ -75,6 +75,17 @@ describe('transcribe', () => {
     await expect(transcribe([], config, 10)).rejects.toThrow(/Ingen ljudfil/)
   })
 
+  it('uses the recorder timeline even when a file ends in silence after a pause', async () => {
+    const files = [makeFile('paused-a.webm'), makeFile('paused-b.webm')]
+    queueFetch([
+      jsonResponse({ segments: [{ start: 1, end: 3, text: 'Före' }] }),
+      jsonResponse({ segments: [{ start: 0.5, end: 2, text: 'Efter' }] })
+    ])
+    const t = await transcribe(files, config, 33, { recordingStartsSec: [0, 28.5] })
+    expect(t.segmentStartsSec).toEqual([0, 28.5])
+    expect(t.segments[1].startSec).toBe(29)
+  })
+
   it('merges segments across files and offsets timestamps by prior duration', async () => {
     const a = makeFile('a.webm')
     const b = makeFile('b.webm')

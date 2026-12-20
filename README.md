@@ -96,6 +96,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - Microphone and Windows WASAPI loopback recording
 - Swedish and multilingual transcription through configurable providers
 - Live text while recording, as a preview of the transcript
+- Private bookmarks (Ctrl+B) and short notes (Ctrl+N) in the recording window. Jump
+  back to the audio, attach a nearby transcript excerpt locally and choose which text
+  to include in a minutes draft.
 - Projects that group meetings, with their own default template, glossary terms, background
   for the summary model and an overview across all their meetings
 - Automatic "me and everyone else" labels whenever system audio is recorded

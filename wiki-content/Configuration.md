@@ -56,6 +56,18 @@ recording once you stop, with the same quality as before.
 - **Glossary** — your [glossary](#glossary) corrections apply to the live text too.
 - **Nothing is stored** — the live text disappears when you stop.
 
+### Private bookmarks and notes
+
+With the recording window active, use **Ctrl+B** to add a bookmark or **Ctrl+N**
+to start a private note. The time is captured when the field opens. Press **Enter**
+to save or **Esc** to discard. Stopping the recording saves a pending note too.
+
+Under **Mina anteckningar**, click a time to play the audio or **Lägg till utdrag**
+to attach a nearby transcript excerpt locally. Your original text stays intact.
+Private notes stay out of automatic processing, search and exports. To include a
+specific note or excerpt, use **Redigera → Infoga anteckning**. The chosen text
+becomes part of the minutes when saved and may then be shared or sent to AI.
+
 ## Summarization
 
 The service that turns the transcript into the actual minutes. Settings shows four cards:

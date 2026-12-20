@@ -15,6 +15,8 @@ import {
 import type { MeetingDetail, SummarySettings } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
+import type { RecordingNote } from '../../../shared/recordingNotes'
+import { InsertNote } from './RecordingNotes'
 import { ClaimDetails } from './ReviewText'
 import { Button } from './ui/Button'
 import { Input, Select, Textarea } from './ui/Field'
@@ -119,6 +121,7 @@ function SectionSources({
 }
 
 export function MinutesEditor({
+  notes,
   onPlayFrom,
   onPause,
   meeting,
@@ -127,6 +130,7 @@ export function MinutesEditor({
   onClose,
   onChanged
 }: {
+  notes: RecordingNote[]
   onPause?: () => void
   onPlayFrom?: (sec: number) => void
   meeting: MeetingDetail
@@ -194,6 +198,7 @@ export function MinutesEditor({
         base: draft.base,
         sections,
         proposal: draft.proposal,
+        quoteIds: draft.quoteIds,
         restore: draft.restore
       })
       setVersions([saved, ...versions.slice(0, 20)])
@@ -413,6 +418,21 @@ export function MinutesEditor({
                 </Button>
                 <p className="text-xs text-fg-muted">{dirty ? copy.saveFirst : copy.markHint}</p>
               </div>
+            )}
+            {!locked && (
+              <InsertNote
+                key={'insert-' + section.id}
+                notes={notes}
+                meeting={meeting}
+                onInsert={(line, segmentId) => {
+                  const text = section.text + (section.text.endsWith('\n') ? '\n' : '\n\n') + line
+                  change(
+                    sections.map((s, i) => (i === index ? { ...s, text } : s)),
+                    index,
+                    segmentId ? { quoteIds: [...(draft.quoteIds ?? []), segmentId] } : {}
+                  )
+                }}
+              />
             )}
             <details key={'comment-' + section.id} open={!!section.comment}>
               <summary className="cursor-pointer text-fg-muted">{copy.comment}</summary>

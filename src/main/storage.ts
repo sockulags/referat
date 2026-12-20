@@ -3,6 +3,7 @@
 // questions.json and one protocol-<mall>.md per generated summary.
 // The folder listing is the index — no database.
 
+import { validStarts } from '../shared/recordingTime'
 import { actionTarget, checked, identify, revision } from './evidence'
 import { asMarkdown, type MinutesVersion } from '../shared/minutes'
 import type { Evidence } from '../shared/evidence'
@@ -90,6 +91,10 @@ export function audioSegmentPaths(id: string): string[] {
     paths.push(p)
   }
   return paths
+}
+
+export function recordingNotesPath(id: string): string {
+  return join(meetingDir(id), 'private-notes.json')
 }
 
 function transcriptPath(id: string): string {
@@ -728,12 +733,21 @@ function closeStreams(id: string): Promise<void> {
 }
 
 /** Close all audio streams and stamp duration + status 'recorded'. */
-export async function finishRecording(id: string, durationSec: number): Promise<void> {
+export async function finishRecording(
+  id: string,
+  durationSec: number,
+  starts?: number[]
+): Promise<void> {
   // Mark closed first so any concurrently-arriving late chunk is dropped.
   closedRecordings.add(id)
   await closeStreams(id)
   endRecording(id)
-  updateMeta(id, { durationSec: Math.max(0, Math.round(durationSec)), status: 'recorded' })
+  const recordingStartsSec = validStarts(starts, audioSegmentPaths(id).length) ? starts : undefined
+  updateMeta(id, {
+    durationSec: Math.max(0, Math.round(durationSec)),
+    status: 'recorded',
+    recordingStartsSec
+  })
 }
 
 /** Close all audio streams and remove the whole folder. */
