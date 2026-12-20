@@ -213,13 +213,20 @@ export function registerIpcHandlers(): void {
   })
 
   // ---- Recording ----
-  handle('startRecording', (title, templateId, projectId) => {
+  handle('startRecording', (title, templateId, projectId, requestId) => {
+    if (
+      requestId &&
+      (storage.isRecordingActive() ||
+        !calendar.validCalendarStart(requestId, settings.getSettings().detectCalls))
+    )
+      return null
     const project = projects.getProject(projectId)
     // Outside a project the chosen template becomes the preselection for
     // the next recording. A project keeps its own default instead, so one
     // odd meeting does not change what the next one starts with.
     if (templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
+    if (requestId) calendar.bindCalendarRecording(requestId, meta.id)
     return { meetingId: meta.id }
   })
   handle('appendAudioChunk', (meetingId, chunk, segmentIndex) =>
@@ -302,14 +309,19 @@ export function registerIpcHandlers(): void {
   // ---- Calendar ----
   handle('refreshCalendar', (mode) => calendar.refreshCalendar(mode))
   handle('getCalendarSnapshot', () => calendar.getCalendarSnapshot())
-  handle('setCalendarMeetingRecorded', (event, recorded) =>
-    calendar.setCalendarMeetingRecorded(event, recorded)
+  handle('setCalendarMeetingRecorded', (event, recorded, timing) =>
+    calendar.setCalendarMeetingRecorded(event, recorded, timing)
   )
-  handle('setCalendarSeriesRecorded', (seriesId, recorded) =>
-    calendar.setCalendarSeriesRecorded(seriesId, recorded)
+  handle('setCalendarSeriesRecorded', (seriesId, recorded, timing) =>
+    calendar.setCalendarSeriesRecorded(seriesId, recorded, timing)
   )
   handle('getNextCalendarRecording', () => calendar.getNextCalendarRecording())
-  handle('keepCalendarRecording', () => calendar.keepCalendarRecording())
+  handle('confirmCalendarCall', (id, key) =>
+    settings.getSettings().detectCalls && !storage.isRecordingActive()
+      ? calendar.confirmCalendarCall(id, key)
+      : null
+  )
+  handle('keepCalendarRecording', (id) => calendar.keepCalendarRecording(id))
 
   // ---- Misc ----
   handle('openExternal', (url) => openExternalSafe(url))

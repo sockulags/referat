@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { CalendarEvent, CalendarSnapshot } from '../../shared/types'
+import type { CalendarEvent, CalendarSnapshot, CalendarTiming } from '../../shared/types'
 import { useApp } from './store'
 import { strings } from './strings'
 
-interface CalendarState {
+export interface CalendarState {
   snapshot: CalendarSnapshot | null
   now: Date
   refreshing: boolean
   refresh: () => void
-  setMeeting: (event: CalendarEvent, on: boolean) => void
+  setMeeting: (event: CalendarEvent, on: boolean, timing?: CalendarTiming) => void
   save: (change: () => Promise<unknown>) => void
 }
 
@@ -33,7 +33,8 @@ export function useCalendar(view: 'home' | 'calendar'): CalendarState {
     }
     const tick = (): void => {
       if (document.hidden) return
-      setNow(new Date())
+      // Expire call offers even when the Outlook refresh is throttled.
+      void sync()
       // Main throttles Outlook reads independently of this local clock.
       void window.api.refreshCalendar('background')
     }
@@ -63,7 +64,8 @@ export function useCalendar(view: 'home' | 'calendar'): CalendarState {
     now,
     refreshing,
     refresh,
-    setMeeting: (event, on) => save(() => window.api.setCalendarMeetingRecorded(event, on)),
+    setMeeting: (event, on, timing) =>
+      save(() => window.api.setCalendarMeetingRecorded(event, on, timing)),
     save
   }
 }

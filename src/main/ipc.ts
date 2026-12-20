@@ -100,6 +100,7 @@ export const IPC = {
   setCalendarMeetingRecorded: 'calendar:set-meeting',
   setCalendarSeriesRecorded: 'calendar:set-series',
   getNextCalendarRecording: 'calendar:next',
+  confirmCalendarCall: 'calendar:confirm-call',
   keepCalendarRecording: 'calendar:keep-recording',
 
   // Updates

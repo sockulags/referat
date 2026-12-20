@@ -1,9 +1,16 @@
 import { useState, type JSX } from 'react'
 import type { CalendarEvent } from '../../../shared/types'
-import { isRecorded, START_GRACE_MS, todayMeetings } from '../../../shared/calendar'
+import {
+  calendarTiming,
+  calendarCallApp,
+  isRecorded,
+  START_GRACE_MS,
+  todayMeetings
+} from '../../../shared/calendar'
 import { clock } from '../calendarTime'
 import { strings } from '../strings'
-import { useCalendar } from '../useCalendar'
+import type { CalendarState } from '../useCalendar'
+import { TimingChoice, TimingHelp } from './CalendarCall'
 import { IconRepeat, IconRetry } from './icons'
 import { Button, IconButton } from './ui/Button'
 import { Card } from './ui/Card'
@@ -12,8 +19,8 @@ import { Toggle } from './ui/Toggle'
 const VISIBLE_MEETINGS = 3
 
 /** Every row here controls one occurrence. Series rules stay in Calendar. */
-export function TodayMeetings(): JSX.Element {
-  const { snapshot, now, refreshing, refresh, setMeeting } = useCalendar('home')
+export function TodayMeetings({ calendar }: { calendar: CalendarState }): JSX.Element {
+  const { snapshot, now, refreshing, refresh, setMeeting } = calendar
   const [expanded, setExpanded] = useState(false)
   const { earlier, remaining } = todayMeetings(snapshot?.events ?? [], now)
   const t = strings.calendar
@@ -28,7 +35,12 @@ export function TodayMeetings(): JSX.Element {
     const ongoing = !finished && start <= now.getTime()
     const selectable = !finished && now.getTime() < start + START_GRACE_MS
     const selected = !!snapshot && isRecorded(event, snapshot.selection)
-    const meta = [ongoing ? t.ongoing : '', event.teamsUrl ? t.teams : event.location]
+    const timing = snapshot ? calendarTiming(event, snapshot.selection) : 'clock'
+    const app = calendarCallApp(event)
+    const meta = [
+      ongoing ? t.ongoing : '',
+      app === 'zoom' ? t.zoom : app === 'teams' ? t.teams : event.location
+    ]
       .filter(Boolean)
       .join(' · ')
     return (
@@ -49,13 +61,23 @@ export function TodayMeetings(): JSX.Element {
           </div>
           {meta && <p className="mt-0.5 truncate text-xs text-fg-muted">{meta}</p>}
         </div>
-        {selectable && (
-          <Toggle
-            label={selected ? t.selected : t.automatic}
-            ariaLabel={t.toggle(title, time)}
-            checked={selected}
-            onChange={(on) => setMeeting(event, on)}
+        {!finished && (app || timing === 'call') ? (
+          <TimingChoice
+            event={event}
+            now={now}
+            recorded={selected}
+            timing={timing}
+            onChange={(on, mode) => setMeeting(event, on, mode)}
           />
+        ) : (
+          selectable && (
+            <Toggle
+              label={selected ? t.selected : t.automatic}
+              ariaLabel={t.toggle(title, time)}
+              checked={selected}
+              onChange={(on) => setMeeting(event, on)}
+            />
+          )
         )}
       </li>
     )
@@ -113,6 +135,10 @@ export function TodayMeetings(): JSX.Element {
               <p className="text-sm text-fg-muted">{earlier.length ? t.todayDone : t.todayEmpty}</p>
             )
           )}
+          {remaining.some(
+            (event) =>
+              calendarCallApp(event) || calendarTiming(event, snapshot.selection) === 'call'
+          ) && <TimingHelp />}
           {remaining.some((event) => isRecorded(event, snapshot.selection)) && (
             <p className="mt-2 text-xs leading-relaxed text-fg-subtle">{t.todayHint}</p>
           )}

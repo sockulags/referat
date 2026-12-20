@@ -1,15 +1,19 @@
 // The calendar's ticks and the timer that acts on them. Which meetings the
 // user ticked lives in userData/calendar.json. While anything is ticked,
 // referat rereads Outlook now and then and, when a ticked meeting starts,
-// asks the window to record it: named after the meeting, and for a recurring
-// series in that series' project. It reminds a minute before a ticked
-// meeting starts, and when the meeting of a recording it started is over it
-// asks whether to stop, stopping by itself when nobody answers.
+// asks the window to record it. Call timing instead waits for confirmation
+// of one specific microphone session. Both use the meeting title and, for
+// recurring series, that series' project.
 
+import { randomUUID } from 'node:crypto'
+import { CalendarCalls, FollowedCall, callCandidate, type CallSignal } from './calendarCalls'
 import { app, BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import type {
+  CalendarCallOffer,
+  NextCalendarRecording,
+  CalendarTiming,
   CalendarEvent,
   CalendarFetch,
   CalendarSnapshot,
@@ -20,6 +24,8 @@ import type {
 import {
   EMPTY_SELECTION,
   END_STOP_GRACE_MS,
+  calendarTiming,
+  isRecorded,
   dueEvent,
   endOfMeetingStep,
   remindersDue,
@@ -58,6 +64,14 @@ export function getCalendarSelection(): CalendarSelection {
     return {
       occurrences: strings(raw.occurrences),
       series: strings(raw.series),
+      callSeries: strings(raw.callSeries),
+      occurrenceTiming: Object.fromEntries(
+        Object.entries(
+          raw.occurrenceTiming && typeof raw.occurrenceTiming === 'object'
+            ? raw.occurrenceTiming
+            : {}
+        ).filter((e): e is [string, CalendarTiming] => e[1] === 'clock' || e[1] === 'call')
+      ),
       skipped: strings(raw.skipped),
       seriesProjects: Object.fromEntries(
         Object.entries(projects).filter((e): e is [string, string] => typeof e[1] === 'string')
@@ -83,13 +97,18 @@ function saveSelection(selection: CalendarSelection): CalendarSelection {
 
 export function setCalendarMeetingRecorded(
   event: CalendarEvent,
-  recorded: boolean
+  recorded: boolean,
+  timing?: CalendarTiming
 ): CalendarSelection {
-  return saveSelection(withMeetingRecorded(getCalendarSelection(), event, recorded))
+  return saveSelection(withMeetingRecorded(getCalendarSelection(), event, recorded, timing))
 }
 
-export function setCalendarSeriesRecorded(seriesId: string, recorded: boolean): CalendarSelection {
-  return saveSelection(withSeriesRecorded(getCalendarSelection(), seriesId, recorded))
+export function setCalendarSeriesRecorded(
+  seriesId: string,
+  recorded: boolean,
+  timing?: CalendarTiming
+): CalendarSelection {
+  return saveSelection(withSeriesRecorded(getCalendarSelection(), seriesId, recorded, timing))
 }
 
 /** The last meetings read from Outlook; the timer works from these between reads. */
@@ -101,9 +120,11 @@ let pending: { manual: boolean; done: Promise<void> } | undefined
 
 export function getCalendarSnapshot(): CalendarSnapshot | null {
   if (!latest) return null
+  const selection = getCalendarSelection()
   return {
     events: known,
-    selection: getCalendarSelection(),
+    offer: callOffer(selection),
+    selection,
     problem: latest.status === 'ok' ? null : latest
   }
 }
@@ -141,28 +162,156 @@ export function refreshCalendar(mode: 'manual' | 'background'): Promise<void> {
   return done
 }
 
-export function getNextCalendarRecording(): CalendarEvent | null {
-  return nextRecording(known, getCalendarSelection(), Date.now()) ?? null
+export function getNextCalendarRecording(): NextCalendarRecording | null {
+  const selection = getCalendarSelection()
+  const offer = callOffer(selection)
+  const waiting = offer && known.find((e) => e.key === offer.eventKey)
+  if (waiting) return { ...waiting, timing: 'call', offerId: offer.id }
+  const event = nextRecording(
+    known.filter((e) => !handled.has(e.key) && e.key !== session?.event.key),
+    selection,
+    Date.now()
+  )
+  return event ? { ...event, timing: calendarTiming(event, selection) } : null
 }
 
-/**
- * The recording the calendar started: its meeting, and the recorded meeting's
- * id once the window has started it. Recordings started by hand never get one.
- */
 interface CalendarSession {
   event: CalendarEvent
-  title: string
+  request: CalendarRecordingEvent
   dueAt: number
-  meetingId: string | null
+  meetingId?: string
   askedAt: number | null
   kept: boolean
+  call?: FollowedCall
+  callEnded?: boolean
 }
 
 let session: CalendarSession | null = null
+const handled = new Set<string>()
+const calls = new CalendarCalls()
+let offered: { identity: string; id: string } | undefined
 
-/** The user chose to keep recording after the meeting ended; nothing more is asked. */
-export function keepCalendarRecording(): void {
-  if (session) session.kept = true
+function callOffer(selection: CalendarSelection): CalendarCallOffer | null {
+  const now = Date.now()
+  const signal = calls.active(now)
+  if (!signal || signal.app === 'browser' || latest?.status !== 'ok') return null
+  const event = callCandidate(known, selection, signal, now)
+  if (!event || handled.has(event.key) || session) return null
+  const identity = JSON.stringify([
+    signal,
+    event.key,
+    event.subject,
+    event.teamsUrl,
+    event.location
+  ])
+  if (offered?.identity !== identity) offered = { identity, id: randomUUID() }
+  return {
+    id: offered.id,
+    eventKey: event.key,
+    start: event.start,
+    title: event.subject || UNTITLED,
+    app: signal.app
+  }
+}
+
+/** Process microphone observations in main only. A call can suggest a meeting,
+ * never trigger recording without an explicit confirmation of that occurrence. */
+export function observeCalendarCalls(
+  signals: CallSignal[] | null,
+  active: string[],
+  onEnd: (e: CalendarRecordingEnd) => void
+): CalendarCallOffer | null {
+  const now = Date.now()
+  let changed = false
+  if (session?.meetingId && !active.includes(session.meetingId)) {
+    session = null
+    changed = true
+  }
+  if (session?.call && !session.kept && session.meetingId) {
+    const result = session.call.update(signals)
+    if (result === 'stop') {
+      session.kept = true
+      session.callEnded = true
+      onEnd({ state: 'stop', meetingId: session.meetingId, callEnded: true })
+    } else if (result === 'uncertain') {
+      session.askedAt = now
+      onEnd({ state: 'uncertain', meetingId: session.meetingId, title: session.request.title })
+    }
+  }
+  // A replacement may be offered after the previous recording has closed.
+  // Never reuse a signal that overlapped the original call.
+  const recording = active.some((id) => !session?.callEnded || id !== session.meetingId)
+  if (!calls.observe(signals, recording, now) && !changed) return null
+  announceChange()
+  return calls.active(now) ? callOffer(getCalendarSelection()) : null
+}
+
+function prepareRecording(event: CalendarEvent, call?: FollowedCall): CalendarRecordingEvent {
+  const title = event.subject || UNTITLED
+  const request: CalendarRecordingEvent = {
+    requestId: randomUUID(),
+    timing: call ? 'call' : 'clock',
+    title,
+    projectId: projectFor(event, title)
+  }
+  // A failed attempt at confirming a call may be retried after the request
+  // expires. The timer, on the other hand, must never retry automatically.
+  if (!call) handled.add(event.key)
+  session = { event, request, dueAt: Date.now(), askedAt: null, kept: false, call }
+  return request
+}
+
+export function confirmCalendarCall(offerId: string, key: string): CalendarRecordingEvent | null {
+  const offer = callOffer(getCalendarSelection())
+  const signal = calls.active(Date.now())
+  const event = known.find((e) => e.key === key)
+  if (pending || !offer || offer.id !== offerId || offer.eventKey !== key || !event || !signal)
+    return null
+  const request = prepareRecording(event, new FollowedCall(signal))
+  announceChange()
+  return request
+}
+
+/** The window resolves the template asynchronously. Check the selection and
+ * the microphone session again before allowing it to open the recorder. */
+export function validCalendarStart(requestId: string, detectCalls: boolean): boolean {
+  if (!session || session.request.requestId !== requestId || session.meetingId) return false
+  const now = Date.now()
+  const event = known.find((e) => e.key === session?.event.key)
+  const selection = getCalendarSelection()
+  if (
+    !event ||
+    now - session.dueAt > START_WAIT_MS ||
+    !isRecorded(event, selection) ||
+    calendarTiming(event, selection) !== session.request.timing ||
+    Date.parse(event.end) <= now
+  )
+    return false
+  if (!session.call) return true
+  const signal = calls.active(now)
+  return (
+    detectCalls &&
+    !pending &&
+    event.subject === session.event.subject &&
+    event.teamsUrl === session.event.teamsUrl &&
+    event.location === session.event.location &&
+    latest?.status === 'ok' &&
+    !!signal &&
+    signal.app === session.call.signal.app &&
+    signal.startedAt === session.call.signal.startedAt &&
+    callCandidate(known, selection, signal, now)?.key === event.key
+  )
+}
+
+/** Never infer ownership from the next recording that happens to appear. */
+export function bindCalendarRecording(requestId: string, meetingId: string): void {
+  if (!session || session.request.requestId !== requestId || session.meetingId) return
+  session.meetingId = meetingId
+  handled.add(session.event.key)
+}
+
+export function keepCalendarRecording(meetingId: string): void {
+  if (session && session.meetingId === meetingId) session.kept = true
 }
 
 function hasTicks(selection: CalendarSelection): boolean {
@@ -190,14 +339,14 @@ function projectFor(event: CalendarEvent, title: string): string {
  * something is ticked, and never started for it.
  */
 export function watchCalendar(opts: {
+  testing?: boolean
   recording: () => boolean
   activeRecordingIds: () => string[]
   onDue: (e: CalendarRecordingEvent) => void
   onRemind: (event: CalendarEvent) => void
   onEnd: (e: CalendarRecordingEnd) => void
 }): () => void {
-  if (process.platform !== 'win32') return () => {}
-  const handled = new Set<string>()
+  if (process.platform !== 'win32' && !opts.testing) return () => {}
   const reminded = new Set<string>()
   let stopped = false
   let checking = false
@@ -207,13 +356,25 @@ export function watchCalendar(opts: {
     if (!session) return
     const active = opts.activeRecordingIds()
     if (!session.meetingId) {
-      // onDue only fires with nothing recording, so the first recording is the calendar's.
-      if (active.length > 0) session.meetingId = active[0]
-      else if (now - session.dueAt > START_WAIT_MS) session = null
+      if (now - session.dueAt > START_WAIT_MS) {
+        session = null
+        announceChange()
+      }
       return
     }
-    if (!active.includes(session.meetingId)) {
+    const meetingId = session.meetingId
+    if (!active.includes(meetingId)) {
       session = null
+      announceChange()
+      return
+    }
+    const title = session.request.title
+    if (session.call) {
+      // The clock never stops a confirmed call, even on overtime.
+      if (!session.kept && session.askedAt === null && now >= Date.parse(session.event.end)) {
+        session.askedAt = now
+        opts.onEnd({ state: 'overtime', title, meetingId })
+      }
       return
     }
     const step = endOfMeetingStep(Date.parse(session.event.end), now, session)
@@ -221,13 +382,14 @@ export function watchCalendar(opts: {
       session.askedAt = now
       opts.onEnd({
         state: 'ask',
-        title: session.title,
+        title,
+        meetingId,
         stopAt: new Date(now + END_STOP_GRACE_MS).toISOString()
       })
     } else if (step === 'stop') {
       // Asked once, stopped once: a stop the window could not carry out is not repeated.
       session.kept = true
-      opts.onEnd({ state: 'stop' })
+      opts.onEnd({ state: 'stop', meetingId })
     }
   }
 
@@ -249,14 +411,11 @@ export function watchCalendar(opts: {
       reminded.add(event.key)
       opts.onRemind(event)
     }
-    if (opts.recording()) return
+    if (session || opts.recording()) return
     const event = dueEvent(known, selection, now, handled)
     if (!event) return
-    handled.add(event.key)
-    const title = event.subject || UNTITLED
     try {
-      opts.onDue({ title, projectId: projectFor(event, title) })
-      session = { event, title, dueAt: now, meetingId: null, askedAt: null, kept: false }
+      opts.onDue(prepareRecording(event))
     } catch (err) {
       console.error('Could not start the calendar recording', err)
     }
