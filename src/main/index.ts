@@ -311,12 +311,8 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // Toast action: flip isQuitting first so the hide-to-tray close handler does
-  // not swallow the restart, then quit and install the staged update.
-  ipcMain.handle(IPC.installUpdateNow, () => {
-    isQuitting = true
-    installUpdateNow()
-  })
+  // before-quit sets isQuitting only if the verified update starts a restart.
+  ipcMain.handle(IPC.installUpdateNow, installUpdateNow)
 
   watchCalls({
     enabled: () => getSettings().detectCalls,

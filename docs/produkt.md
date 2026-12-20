@@ -197,10 +197,11 @@ till att informera deltagarna. Wikin dokumenterar ansvaret för IT/DPO.
 
 Ärendehantering och uppföljning av actionpunkter (se ovan). Parkerat tills vidare:
 team-delning av protokoll, förkonfiguration via företagspolicy, engelskt gränssnitt,
-CA-signerad installer och macOS/Linux. Arkitekturen ska inte blockera dessa senare.
+macOS och Linux. Arkitekturen ska inte blockera dessa senare.
 
 ## Distribution
 
-- Windows-installer (NSIS via electron-builder), signeringsfritt MVP.
+- NSIS för Windows via electron-builder. [Signering och kontroll av utgivare](signering.md)
+  kräver en verifierad utgivare innan den första signerade versionen kan distribueras.
 - Landningssida (statisk, i `site/`) med nedladdningsknapp, produktpitch och
   3-stegs "kom igång". Deploybar till GitHub Pages.

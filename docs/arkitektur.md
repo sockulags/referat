@@ -230,8 +230,9 @@ får aldrig störa inspelningen.
 ## Bygg & distribution
 
 - `npm run dev` — electron-vite dev med HMR.
-- `npm run build` + `electron-builder` → NSIS-installer (`release/`).
-- CI senare; MVP byggs lokalt.
+- `npm run build:win` bygger en osignerad NSIS-förhandsversion i `dist/`.
+- [Signering för Windows](signering.md) beskriver GitHub Actions, verifieringen av
+  installerare och installerad app, samt hur uppdateraren kontrollerar utgivaren.
 
 ## Kodstandard
 
