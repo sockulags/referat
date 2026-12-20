@@ -36,6 +36,7 @@ import {
 } from '../components/icons'
 import { cn } from '../components/ui/cn'
 import { ImportRecording } from '../components/ImportRecording'
+import { TodayMeetings } from '../components/TodayMeetings'
 import { ConsentButton } from '../components/ConsentButton'
 
 export function Home(): JSX.Element {
@@ -62,7 +63,6 @@ export function Home(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [renameTarget, setRenameTarget] = useState<MeetingMeta | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<MeetingMeta | null>(null)
-  const headingRef = useAutofocusHeading<HTMLHeadingElement>()
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -168,7 +168,7 @@ export function Home(): JSX.Element {
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-10">
+    <div className="mx-auto max-w-3xl px-5 py-8">
       <ProjectBar
         projects={projects}
         filter={filter}
@@ -196,13 +196,11 @@ export function Home(): JSX.Element {
         onStart={() => start()}
       />
 
-      <section className="mt-9">
+      <TodayMeetings />
+
+      <section className="mt-7">
         <div className="flex items-center justify-between mb-3">
-          <h2
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-sm font-semibold text-fg-muted uppercase tracking-wide"
-          >
+          <h2 className="text-sm font-semibold text-fg-muted uppercase tracking-wide">
             {strings.home.previousMeetings}
           </h2>
           {settings && !loading && (
@@ -402,8 +400,9 @@ function Hero({
   projectName?: string
   onStart: () => void
 }): JSX.Element {
+  const headingRef = useAutofocusHeading<HTMLHeadingElement>()
   return (
-    <Card className="relative overflow-hidden px-8 py-10 text-center">
+    <Card className="relative overflow-hidden px-8 py-8 text-center">
       {/* Subtle mic-wave motif */}
       <div className="pointer-events-none absolute inset-x-0 -bottom-6 flex justify-center opacity-[0.06] text-accent">
         <svg width="520" height="120" viewBox="0 0 520 120" fill="none" aria-hidden="true">
@@ -424,9 +423,9 @@ function Hero({
         </svg>
       </div>
 
-      <p className="text-sm font-medium text-accent mb-4">
+      <h1 ref={headingRef} tabIndex={-1} className="text-sm font-medium text-accent mb-4">
         {projectName ? strings.projects.recordingInto(projectName) : strings.home.heroKicker}
-      </p>
+      </h1>
 
       <Button
         variant="primary"

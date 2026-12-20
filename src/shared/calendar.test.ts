@@ -10,6 +10,7 @@ import {
   dueEvent,
   eventKey,
   calendarRows,
+  todayMeetings,
   isRecorded,
   nextRecording,
   pruneSelection,
@@ -259,10 +260,38 @@ describe('calendarRows', () => {
     expect(row.skipped).toHaveLength(3)
   })
 
+  it('shows the next unticked occurrence when the first is selected from Home', () => {
+    const sel = withMeetingRecorded(EMPTY_SELECTION, mon, true)
+    const { recorded, other } = calendarRows([mon, tue], sel, now)
+    expect(recorded[0]).toMatchObject({ kind: 'single', event: mon })
+    expect(other[0]).toMatchObject({ kind: 'series', event: tue })
+  })
+
   it('lists an occurrence ticked on its own next to its unrecorded series', () => {
     const sel = withMeetingRecorded(EMPTY_SELECTION, tue, true)
     const { recorded, other } = calendarRows(events, sel, now)
     expect(recorded.map((r) => [r.kind, r.event.key])).toEqual([['single', tue.key]])
     expect(other[0]).toMatchObject({ kind: 'series', event: mon })
+  })
+})
+
+describe('todayMeetings', () => {
+  it('lists every occurrence in local time order, including ongoing events and earlier meetings separately', () => {
+    const now = new Date(2026, 2, 29, 13)
+    const at = (hours: number, minutes = 0): string =>
+      new Date(2026, 2, 29, hours, minutes).toISOString()
+    const first = meeting('S', at(12), { recurring: true, end: at(13) })
+    const second = meeting('S', at(15), { recurring: true })
+    const current = meeting('A', at(12, 45))
+    const late = meeting('B', at(23, 45))
+    const overnight = meeting('C', at(-1, 45))
+    const outside = [meeting('D', at(24)), meeting('E', at(-1), { end: at(0) })]
+    const events = [second, ...outside, current, first, late, overnight]
+    expect(todayMeetings(events, now)).toEqual({
+      earlier: [overnight, first],
+      remaining: [current, second, late]
+    })
+    expect(todayMeetings(outside, now)).toEqual({ earlier: [], remaining: [] })
+    expect(events[0]).toBe(second)
   })
 })

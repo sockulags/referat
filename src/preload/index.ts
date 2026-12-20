@@ -130,8 +130,8 @@ const api: RendererApi = {
   onCalendarRecordingEnd: listen<CalendarRecordingEnd>(IPC.calendarRecordingEnd),
 
   // Calendar
-  listCalendarEvents: invoke('listCalendarEvents'),
-  getCalendarSelection: invoke('getCalendarSelection'),
+  refreshCalendar: invoke('refreshCalendar'),
+  getCalendarSnapshot: invoke('getCalendarSnapshot'),
   setCalendarMeetingRecorded: invoke('setCalendarMeetingRecorded'),
   setCalendarSeriesRecorded: invoke('setCalendarSeriesRecorded'),
   getNextCalendarRecording: invoke('getNextCalendarRecording'),

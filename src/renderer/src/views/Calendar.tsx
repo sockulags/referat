@@ -1,9 +1,10 @@
 import type { JSX, ReactNode } from 'react'
-import { useCallback, useEffect, useState } from 'react'
-import type { CalendarFetch, CalendarSelection, Project } from '../../../shared/types'
+import { useEffect, useState } from 'react'
+import type { Project } from '../../../shared/types'
 import type { CalendarRow } from '../../../shared/calendar'
-import { EMPTY_SELECTION, calendarRows } from '../../../shared/calendar'
+import { calendarRows } from '../../../shared/calendar'
 import { clock, when } from '../calendarTime'
+import { useCalendar } from '../useCalendar'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { Card } from '../components/ui/Card'
@@ -33,58 +34,35 @@ interface RowActions {
  */
 export function Calendar(): JSX.Element {
   const headingRef = useAutofocusHeading<HTMLHeadingElement>()
-  const toast = useApp((s) => s.toast)
   const inBackground = useApp((s) => s.settings?.runInBackground ?? false)
-  const [fetched, setFetched] = useState<CalendarFetch | null>(null)
-  const [selection, setSelection] = useState<CalendarSelection>(EMPTY_SELECTION)
+  const { snapshot, now, refreshing, refresh, setMeeting, save } = useCalendar('calendar')
   const [projects, setProjects] = useState<Project[]>([])
   const t = strings.calendar
 
-  const load = useCallback(async (): Promise<void> => {
-    setFetched(null)
-    const [result, saved, projectList] = await Promise.all([
-      window.api.listCalendarEvents(),
-      window.api.getCalendarSelection(),
-      window.api.listProjects()
-    ])
-    setFetched(result)
-    setSelection(saved)
-    setProjects(projectList)
-  }, [])
-
   useEffect(() => {
-    void (async (): Promise<void> => {
-      await load()
-    })()
-  }, [load])
-
-  const save = async (change: () => Promise<CalendarSelection>): Promise<void> => {
-    try {
-      setSelection(await change())
-    } catch {
-      toast(t.saveFailed, 'error')
+    let active = true
+    void window.api.listProjects().then((items) => {
+      if (active) setProjects(items)
+    })
+    return () => {
+      active = false
     }
-  }
+  }, [snapshot?.selection.seriesProjects])
 
   const actions: RowActions = {
-    record: (row, on) =>
-      void save(() =>
-        row.kind === 'series'
-          ? window.api.setCalendarSeriesRecorded(row.event.seriesId, on)
-          : window.api.setCalendarMeetingRecorded(row.event, on)
-      ),
-    skip: (row) => void save(() => window.api.setCalendarMeetingRecorded(row.event, false)),
+    record: (row, on) => {
+      if (row.kind === 'series')
+        save(() => window.api.setCalendarSeriesRecorded(row.event.seriesId, on))
+      else setMeeting(row.event, on)
+    },
+    skip: (row) => setMeeting(row.event, false),
     undoSkip: (row) =>
-      void save(async () => {
-        let latest = selection
+      save(async () => {
         for (const key of row.skipped) {
-          latest = await window.api.setCalendarMeetingRecorded({ ...row.event, key }, true)
+          await window.api.setCalendarMeetingRecorded({ ...row.event, key }, true)
         }
-        return latest
       })
   }
-
-  const now = new Date()
 
   return (
     <div className="mx-auto max-w-2xl px-5 py-8">
@@ -102,32 +80,37 @@ export function Calendar(): JSX.Element {
         <IconButton
           label={t.refresh}
           size="sm"
-          disabled={fetched === null}
-          onClick={() => void load()}
+          disabled={!snapshot || refreshing}
+          onClick={refresh}
         >
           <IconRetry size={17} />
         </IconButton>
       </div>
 
-      {fetched === null ? (
+      {snapshot?.problem && snapshot.events.length > 0 && (
+        <p role="status" className="mb-4 text-sm text-fg-muted">
+          {t.stale}
+        </p>
+      )}
+      {snapshot === null ? (
         <div className="flex flex-col gap-3">
           <div className="skeleton h-4 w-20 rounded" />
           <div className="skeleton h-28 w-full rounded-xl" />
           <div className="skeleton h-4 w-24 rounded" />
           <div className="skeleton h-36 w-full rounded-xl" />
         </div>
-      ) : fetched.status === 'unavailable' ? (
+      ) : snapshot.events.length === 0 && snapshot.problem?.status === 'unavailable' ? (
         <Notice icon={<IconCalendar size={22} />} title={t.unavailableTitle}>
           {t.unavailableBody}
         </Notice>
-      ) : fetched.status === 'error' ? (
+      ) : snapshot.events.length === 0 && snapshot.problem?.status === 'error' ? (
         <Notice icon={<IconAlert size={22} />} title={t.errorTitle}>
-          <ErrorDetail detail={fetched.message} className="mt-2" />
+          <ErrorDetail detail={snapshot.problem.message} className="mt-2" />
         </Notice>
       ) : (
         <Lists
-          rows={calendarRows(fetched.events, selection, now.getTime())}
-          seriesProjects={selection.seriesProjects}
+          rows={calendarRows(snapshot.events, snapshot.selection, now.getTime())}
+          seriesProjects={snapshot.selection.seriesProjects}
           projects={projects}
           now={now}
           actions={actions}

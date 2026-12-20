@@ -95,8 +95,8 @@ export const IPC = {
   openFollowUpEmail: 'export:follow-up-email',
 
   // Calendar
-  listCalendarEvents: 'calendar:list',
-  getCalendarSelection: 'calendar:selection',
+  refreshCalendar: 'calendar:refresh',
+  getCalendarSnapshot: 'calendar:snapshot',
   setCalendarMeetingRecorded: 'calendar:set-meeting',
   setCalendarSeriesRecorded: 'calendar:set-series',
   getNextCalendarRecording: 'calendar:next',

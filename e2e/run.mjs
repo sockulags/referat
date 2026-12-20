@@ -58,6 +58,9 @@ function writeSpeechLikeWav(file, seconds = 60, rate = 16000) {
 }
 const fakeAudio = path.join(userData, 'fake-mic.wav')
 writeSpeechLikeWav(fakeAudio)
+// Never contact a real Outlook profile during the walkthrough.
+const calendarFixture = path.join(userData, 'outlook.json')
+fs.writeFileSync(calendarFixture, '[]')
 
 const electronExe = path.join(
   REPO,
@@ -130,6 +133,7 @@ async function main() {
     env: {
       ...process.env,
       REFERAT_USER_DATA: userData,
+      REFERAT_CALENDAR_FIXTURE: calendarFixture,
       // A stand-in Codex, so the Codex card can be tested end to end.
       REFERAT_CODEX_PATH: path.join(HERE, 'fixtures', 'codex.cmd')
     }
@@ -1359,6 +1363,80 @@ async function main() {
         ext + ' becomes Opus audio without video or original tags'
       )
     }
+  }
+
+  // Calendar fixtures stay far in the future for the real scheduler. Only
+  // the renderer clock moves, so an E2E run can never start these meetings.
+  {
+    const time = (day, hour) => new Date(2099, 3, day, hour).toISOString()
+    await page.clock.setFixedTime(new Date(2099, 3, 5, 9))
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const today = page.getByRole('region', { name: 'Dagens möten' })
+    const series = { id: 's', recurring: true, subject: 'Veckoråd' }
+    const first = { ...series, start: time(5, 10), end: time(5, 11) }
+    const next = { ...series, start: time(6, 10), end: time(6, 11) }
+    const single = { id: 'b', subject: 'Budgetmöte', start: time(5, 14), end: time(5, 15) }
+    const earlier = { id: 'a', subject: 'Morgonmöte', start: time(5, 8), end: time(5, 9) }
+    const writeEvents = (rows) => fs.writeFileSync(calendarFixture, JSON.stringify(rows))
+    const toggle = today.getByRole('switch', { name: /Veckoråd/ })
+    writeEvents([next, single, earlier, first])
+    await button('Hem').click()
+    await button('Läs in igen').click()
+    await toggle.waitFor()
+    assert(
+      (await today.getByRole('switch').count()) === 2 &&
+        (await today.getByRole('switch').first().getAttribute('aria-label')).includes('Veckoråd'),
+      'Home orders today’s occurrences and leaves out tomorrow'
+    )
+    await today.getByText('Tidigare idag (1)').click()
+    assert(await seen('Morgonmöte'), 'earlier events are readable without a recording switch')
+    await toggle.press('Space')
+    await today.getByRole('switch', { checked: true }).waitFor()
+    assert(await seen('Nästa inspelning'), 'the keyboard toggle updates the next recording')
+    await shot('home-calendar')
+    await button('Kalender').click()
+    await button('Sluta').waitFor()
+    await button('Spela in serien').click()
+    await button('Hoppa över nästa').waitFor()
+    await button('Hem').click()
+    await today.getByRole('switch', { checked: true }).waitFor()
+    await toggle.click()
+    await today.getByRole('switch', { checked: true }).waitFor({ state: 'detached' })
+    await button('Kalender').click()
+    await button('Ångra').waitFor()
+    assert(
+      (await page.getByText('1 tillfälle hoppas över', { exact: false }).isVisible()) &&
+        (await page.evaluate(() => window.api.getNextCalendarRecording())).start === next.start,
+      'a Home exception skips only this occurrence and preserves the series'
+    )
+    await button('Ångra').click()
+    await button('Ångra').waitFor({ state: 'detached' })
+    await button('Hem').click()
+    await today.getByRole('switch', { checked: true, name: /Veckoråd/ }).waitFor()
+    // A read started elsewhere must update the visible list without navigation.
+    writeEvents([{ ...first, meetingStatus: 7 }, next, single])
+    await page.evaluate(() => window.api.refreshCalendar('manual'))
+    await toggle.waitFor({ state: 'detached' })
+    assert(
+      (await today.getByRole('switch').count()) === 1 &&
+        (await page.evaluate(() => window.api.getNextCalendarRecording())).start === next.start,
+      'canceling a restored occurrence updates Home and the scheduler together'
+    )
+    fs.writeFileSync(calendarFixture, '{')
+    await button('Läs in igen').click()
+    await today.getByRole('status').waitFor()
+    assert(
+      (await today.getByText('Budgetmöte').isVisible()) &&
+        (await button('Starta inspelning').isEnabled()),
+      'a failed read marks cached events and leaves manual recording available'
+    )
+    writeEvents([])
+    await button('Läs in igen').click()
+    assert(
+      (await seen('Inga möten i kalendern idag.')) &&
+        (await page.evaluate(() => window.api.getNextCalendarRecording())) === null,
+      'an empty refresh clears both Home and the scheduled recording'
+    )
   }
 
   console.log('CONSOLE_ERRORS:', JSON.stringify(consoleErrors, null, 2))

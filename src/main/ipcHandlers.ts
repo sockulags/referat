@@ -300,8 +300,8 @@ export function registerIpcHandlers(): void {
   handle('openFollowUpEmail', (meetingId, summaryId) => openFollowUpEmail(meetingId, summaryId))
 
   // ---- Calendar ----
-  handle('listCalendarEvents', () => calendar.listCalendarEvents())
-  handle('getCalendarSelection', () => calendar.getCalendarSelection())
+  handle('refreshCalendar', (mode) => calendar.refreshCalendar(mode))
+  handle('getCalendarSnapshot', () => calendar.getCalendarSnapshot())
   handle('setCalendarMeetingRecorded', (event, recorded) =>
     calendar.setCalendarMeetingRecorded(event, recorded)
   )

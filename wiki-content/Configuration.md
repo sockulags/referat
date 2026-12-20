@@ -14,6 +14,29 @@ for example transcribe locally and summarize in the cloud.
 > The plaintext key is never sent back to the app's interface, and referat refuses to store
 > a key if OS encryption is unavailable rather than writing it in plaintext.
 
+## Calendar recordings
+
+**Hem → Dagens möten** shows meetings from the default classic Outlook calendar
+on Windows. referat reads it locally and never changes invitations. Opening Home
+checks for an already running Outlook. Opening **Kalender** or clicking **Läs in
+igen** can start it. The new Outlook and Outlook on the web do not support this
+connection. You can always start a recording manually.
+
+- Use **Spela in automatiskt** for one occurrence, including an exception to a
+  series. The first three current or upcoming meetings are shown first. Expand
+  the list for more, or open **Tidigare idag** for meetings that have ended.
+- Open **Kalender** to schedule a whole series, skip its next meeting or undo
+  skips. The sidebar shows the next scheduled recording. A moved start time
+  counts as a new occurrence. Check individual choices again after a move.
+- Keep referat running at the scheduled time. The recording follows the calendar
+  time, even if you have not joined a call. A meeting can still be selected in
+  the first ten minutes if it has not ended. Use the recording controls to stop
+  an active recording. Remember to inform the participants.
+- Both views refresh while visible, normally every ten minutes. Selected meetings
+  also refresh in the background. Use **Läs in igen** for a recent cancellation.
+  If a read fails, a notice marks the last known schedule, which still applies
+  until a successful refresh. Turn off a meeting if you no longer want it recorded.
+
 ## Transcription
 
 The service that writes out what was said. Any OpenAI-compatible

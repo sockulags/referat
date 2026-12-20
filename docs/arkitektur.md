@@ -179,6 +179,27 @@ konfigureras med en bas-URL och en "Testa anslutning"-knapp.
   Embeddings persisteras per möte i transcript.json endast när flaggan är på;
   dimensionsmismatch (t.ex. efter modellbyte på servern) ignoreras defensivt.
 
+## Dagens möten och schemalagda inspelningar
+
+`src/main/calendar.ts` håller den senaste lyckade Outlook-läsningen i minnet.
+`getCalendarSnapshot` hämtar samma möten som timern använder, aktuell markering
+från `calendar.json` och eventuellt läsfel. Ett lyckat svar ersätter hela listan,
+även om den är tom. Vid läsfel ligger den senast kända planen kvar med en varning.
+`calendar:changed` får vyerna att läsa det lokala läget utan ett nytt Outlook-anrop.
+
+- Hem och Kalender uppdaterar klockan varje minut när vyn syns samt vid återkomst.
+  Huvudprocessen delar en tiominutersgräns för passiva läsningar med
+  inspelningstimern. Vid lokalt datumbyte hämtas en ny vecka. I bakgrunden
+  kontrollerar timern kalendern bara om inspelningar är valda.
+- Enbart öppning av Kalender och **Läs in igen** tillåter start av klassiska
+  Outlook. Manuella läsningar har företräde. Ett försenat svar får inte lägga
+  tillbaka inställda möten. Timern väntar in en pågående läsning och kontrollerar
+  sparade val igen före påminnelse och start.
+- Hem visar enskilda tillfällen som överlappar dagens lokala dygn. Kalender
+  grupperar serier. Båda använder `isRecorded` och samma nyckel av serie-id och
+  starttid i UTC. Flyttad starttid ger ett nytt tillfälle. Ett enskilt val eller
+  undantag följer därför inte med, medan ett serieval fortfarande gäller.
+
 ## Inspelningstid och privata markeringar
 
 `MeetingRecorder` använder en monoton klocka för timer, markeringar och
