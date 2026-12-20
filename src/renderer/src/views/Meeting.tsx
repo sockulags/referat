@@ -9,6 +9,8 @@ import type {
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
+import { RecordingNotes } from '../components/RecordingNotes'
+import type { RecordingNote } from '../../../shared/recordingNotes'
 import { MinutesEditor } from '../components/MinutesEditor'
 import { Markdown } from '../components/Markdown'
 import type { MinutesVersion, ExportPreview } from '../../../shared/minutes'
@@ -43,7 +45,7 @@ import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
 import { diffWords } from '../../../shared/wordDiff'
 
-type Tab = 'protocol' | 'transcript' | 'questions'
+type Tab = 'protocol' | 'transcript' | 'questions' | 'notes'
 
 /** The DOM id of a transcript segment, so a search hit can scroll to it. */
 function segmentDomId(startSec: number): string {
@@ -55,6 +57,22 @@ export function Meeting(): JSX.Element {
   const toast = useApp((s) => s.toast)
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [privateNotes, setPrivateNotes] = useState<{ id: string; items: RecordingNote[] }>()
+  useEffect(() => {
+    if (!meetingId) return
+    let cancelled = false
+    window.api
+      .listRecordingNotes(meetingId)
+      .then((items) => {
+        if (!cancelled) setPrivateNotes({ id: meetingId, items })
+      })
+      .catch(() => {
+        if (!cancelled) toast(strings.notes.loadFailed, 'error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [meetingId, toast])
   const focus = useApp((s) => s.meetingFocus)
   const clearMeetingFocus = useApp((s) => s.clearMeetingFocus)
   // Opened from a search hit: start on its tab.
@@ -130,6 +148,19 @@ export function Meeting(): JSX.Element {
   const hasSummaries = meeting.summaries.length > 0
   const inProgress = !done && !isError && !hasSummaries
   const showResult = done || hasSummaries
+  const notes = privateNotes?.id === meeting.id ? privateNotes.items : []
+  const notePanel = (
+    <RecordingNotes
+      key={meeting.id}
+      meeting={meeting}
+      notes={notes}
+      onPlayFrom={playFrom}
+      onChanged={(items) => {
+        setPrivateNotes({ id: meeting.id, items })
+        if (!items.length) setTab('protocol')
+      }}
+    />
+  )
 
   return (
     <div className="mx-auto max-w-3xl px-5 py-8">
@@ -138,11 +169,20 @@ export function Meeting(): JSX.Element {
       {inProgress && <PipelinePanel meeting={meeting} />}
       {isError && <ErrorPanel meeting={meeting} onRetried={load} />}
 
+      {!showResult && notes.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-fg-muted">
+            {strings.notes.title} ({notes.length})
+          </summary>
+          {notePanel}
+          {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
+        </details>
+      )}
       {showResult && (
         <>
           {meeting.warning && <WarningPanel warning={meeting.warning} />}
 
-          <div className="mt-6 flex items-center gap-1 border-b border-border">
+          <div className="mt-6 flex flex-wrap items-center gap-1 border-b border-border">
             <TabButton active={tab === 'protocol'} onClick={() => setTab('protocol')}>
               {strings.meeting.tabProtocol}
             </TabButton>
@@ -152,16 +192,23 @@ export function Meeting(): JSX.Element {
             <TabButton active={tab === 'questions'} onClick={() => setTab('questions')}>
               {strings.meeting.tabQuestions}
             </TabButton>
+            {notes.length > 0 && (
+              <TabButton active={tab === 'notes'} onClick={() => setTab('notes')}>
+                {strings.notes.title} ({notes.length})
+              </TabButton>
+            )}
           </div>
 
           {tab === 'protocol' && (
             <ProtocolTab
+              notes={notes}
               onPause={audio.playing ? audio.toggle : undefined}
               meeting={meeting}
               onChanged={load}
               onPlayFrom={playFrom}
             />
           )}
+          {tab === 'notes' && notePanel}
           {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
           )}
@@ -361,6 +408,7 @@ function ErrorPanel({
 }
 
 function ProtocolTab({
+  notes,
   onPause,
   meeting,
   onChanged,
@@ -368,6 +416,7 @@ function ProtocolTab({
 }: {
   meeting: MeetingDetail
   onChanged: () => Promise<void>
+  notes: RecordingNote[]
   onPause?: () => void
   /** Absent when the meeting has no recording to play. */
   onPlayFrom?: (sec: number) => void
@@ -579,6 +628,7 @@ function ProtocolTab({
 
       {editor && (
         <MinutesEditor
+          notes={notes}
           onPlayFrom={onPlayFrom}
           onPause={onPause}
           meeting={meeting}

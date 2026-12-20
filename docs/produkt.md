@@ -41,7 +41,9 @@ Wizarden går att hoppa över och nås igen från inställningar.
 1. Öppna appen → stor "Starta inspelning"-knapp. Valfritt: mötestitel och mall för
    sammanfattningen (den senast använda är förvald).
 2. Under inspelning: timer, ljudnivåmätare (mick + systemljud separat), paus/stopp.
-   Appen kan minimeras till systray; diskret indikator på att inspelning pågår.
+   Användaren kan [sätta bokmärken och skriva privata anteckningar](kallor.md)
+   med mus eller tangentbord. Tiden följer ljudet även vid pauser.
+   Appen kan minimeras till systray med diskret indikator på att inspelning pågår.
 3. Stopp → pipeline kör automatiskt: Transkriberar… → Sammanfattar… → Klart.
    Tydliga statussteg med progress. Går att stänga appen; jobbet återupptas.
 4. Mötesvy: **Protokoll**-flik (sammanfattning, beslut, öppna frågor) med mötets

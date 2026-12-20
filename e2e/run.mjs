@@ -370,6 +370,21 @@ async function main() {
   assert(/\d{1,2}:\d{2}/.test(timerText || ''), `recording view shows a timer (got "${timerText}")`)
   // The mock transcriber runs on localhost, so live text is on by default.
   assert(await seen('Live-text', 2000), 'recording view shows the live text panel')
+  const privateText = 'Dubbelkolla med Ebba privat'
+  const capture = page.getByRole('region', { name: 'Privata anteckningar' })
+  await page.keyboard.press('Control+b')
+  await capture.getByText(/1 totalt/).waitFor()
+  await page.getByRole('button', { name: 'Pausa', exact: true }).click()
+  await page.keyboard.press('Control+n')
+  const noteInput = capture.getByLabel('Privat anteckning', { exact: true })
+  await noteInput.fill(privateText)
+  await shot('paused-note')
+  await page.waitForTimeout(1250)
+  await noteInput.press('Enter')
+  await capture.getByText(/2 totalt/).waitFor()
+  await capture.getByRole('button', { name: /Bokmärke/ }).click()
+  await capture.getByText(/3 totalt/).waitFor()
+  await page.getByRole('button', { name: 'Återuppta' }).click()
   await page.waitForTimeout(12000)
   // The fake mic's tone gives the first window after ~10s, then the mock
   // answers in ~3s; allow some slack on slow runners.
@@ -382,6 +397,9 @@ async function main() {
     .catch(() => false)
   await shot('recording-12s')
   assert(liveText, 'live text from the transcriber appears while still recording')
+  await capture.getByRole('button', { name: /Anteckna/ }).click()
+  const draftText = 'Eget utkast vid stopp'
+  await noteInput.fill(draftText)
   await page.getByText('Stoppa och spara').click()
   await page.waitForTimeout(1500)
 
@@ -457,6 +475,30 @@ async function main() {
     .readdirSync(path.join(userData, 'meetings'), { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name)
+  const firstDir = path.join(userData, 'meetings', meetingDirs[0])
+  const storedNotes = JSON.parse(fs.readFileSync(path.join(firstDir, 'private-notes.json'), 'utf8'))
+  const durationSec = JSON.parse(
+    fs.readFileSync(path.join(firstDir, 'meta.json'), 'utf8')
+  ).durationSec
+  const durationText = '00:' + String(durationSec).padStart(2, '0')
+  assert(
+    storedNotes.length === 4 &&
+      storedNotes[1].atSec === storedNotes[2].atSec &&
+      storedNotes[1].text === privateText,
+    'keyboard and mouse marks stay on the same instant throughout a pause'
+  )
+  assert(
+    storedNotes[3].atSec - storedNotes[2].atSec >= 11 && storedNotes[3].text === draftText,
+    'the clock resumes and stopping saves the open note'
+  )
+  const initialPrompt = await fetch('http://localhost:8000/__last-prompt').then((r) => r.text())
+  assert(
+    initialPrompt.includes('rekryteringar') &&
+      ![privateText, draftText].some(
+        (t) => copiedProtocol.includes(t) || initialPrompt.includes(t)
+      ),
+    'private notes stay out of automatic minutes prompts and the clipboard'
+  )
   const levelsPath = path.join(userData, 'meetings', meetingDirs[0], 'levels.json')
   const hasLevels = fs.existsSync(levelsPath)
   assert(hasLevels, 'the recorder saves a level envelope for the meeting')
@@ -469,6 +511,33 @@ async function main() {
     )
   }
 
+  // The separate notes view is still there after leaving and reopening.
+  const noteTab = page.getByRole('button', { name: /Mina anteckningar/ })
+  await noteTab.click()
+  const privatePanel = page.getByRole('region', { name: 'Privata anteckningar' })
+  assert(
+    (await seen(privateText, 3000)) && (await seen(draftText, 3000)),
+    'both typed notes reopen privately'
+  )
+  const playNote = privatePanel.getByRole('button', { name: /Spela från/ }).first()
+  await playNote.click()
+  await page.getByRole('button', { name: 'Pausa', exact: true }).waitFor()
+  const position = await page.getByRole('slider', { name: 'Position i inspelningen' }).inputValue()
+  // The range control reports rounded whole seconds and playback has started.
+  assert(
+    Math.abs(Number(position) - storedNotes[0].atSec) < 1,
+    'a bookmark jumps to its saved instant'
+  )
+  await privatePanel.getByRole('button', { name: 'Lägg till utdrag' }).nth(1).click()
+  await privatePanel.getByRole('button', { name: 'Välj utdrag' }).first().click()
+  await privatePanel.getByRole('button', { name: 'Byt utdrag' }).waitFor()
+  assert(
+    (await privatePanel.locator('blockquote').first().innerText()).includes('rekryteringar') &&
+      (await seen(privateText, 3000)),
+    'adding a nearby transcript excerpt preserves the original note'
+  )
+  await shot('notes-with-excerpt')
+  await page.getByRole('button', { name: 'Protokoll', exact: true }).click()
   // Protocol content from the mock server is rendered.
   const protocolHeading = await seen('Sammanfattning', 10000)
   assert(protocolHeading, 'protocol tab renders the mock protocol ("Sammanfattning" heading)')
@@ -496,7 +565,7 @@ async function main() {
   await playEvidence.scrollIntoViewIfNeeded()
   await shot('review-decision')
   await playEvidence.click()
-  assert(await seen('00:12 / 00:15', 5000), 'the decision plays from the stored segment')
+  assert(await seen('00:12 / ' + durationText, 5000), 'the decision plays from the stored segment')
   await page.getByRole('button', { name: 'Dölj källor' }).click()
   assert(
     await seen('Introduktionsdagen flyttas till den 15:e.'),
@@ -509,6 +578,23 @@ async function main() {
   const bodyField = editor.getByLabel('Avsnittets text')
   await editMinutes.click()
   const original = await bodyField.inputValue()
+  await editor.getByText('Infoga anteckning', { exact: true }).click()
+  await shot('insert-note')
+  await editorButton('Infoga utdrag').click()
+  assert(
+    (await bodyField.inputValue()).includes('> Vi öppnade mötet') &&
+      !(await bodyField.inputValue()).includes(privateText),
+    'inserting just an excerpt keeps private text out of the draft'
+  )
+  await editorButton('Ångra').click()
+  await editorButton('Infoga text').first().click()
+  assert(
+    (await bodyField.inputValue()).includes(privateText) &&
+      !(await bodyField.inputValue()).includes(draftText),
+    'only the explicitly selected note enters the draft'
+  )
+  await editorButton('Ångra').click()
+  await editor.getByText('Infoga anteckning', { exact: true }).click()
   await bodyField.fill('Tillfällig text')
   await editorButton('Ångra').click()
   assert((await bodyField.inputValue()) === original, 'undo restores the section')
@@ -523,7 +609,7 @@ async function main() {
   await editor.getByText('Granska källor', { exact: true }).click()
   await editor.locator('summary').filter({ hasText: 'beslut' }).click()
   assert(
-    (await editor.locator('blockquote').first().innerText()).includes('femtonde'),
+    (await editor.locator('details[open] blockquote:visible').innerText()).includes('femtonde'),
     'a moved decision keeps its original source inside the editor'
   )
   await editor.getByLabel('Avsnitt', { exact: true }).selectOption('1')
@@ -541,6 +627,12 @@ async function main() {
   await editor.getByLabel('Instruktion').fill('Sammanfatta kort.')
   await editorButton('Hämta förslag').click()
   await editorButton('Använd förslaget').waitFor()
+  const rewritePrompt = await fetch('http://localhost:8000/__last-prompt').then((r) => r.text())
+  assert(
+    rewritePrompt.includes('Sammanfatta kort.') &&
+      ![privateText, draftText].some((t) => rewritePrompt.includes(t)),
+    'the rewrite request omits private notes'
+  )
   await shot('minutes-diff')
   assert(
     (await editor.locator('ins').innerText()).includes('introduktionsdagen'),
@@ -730,7 +822,10 @@ async function main() {
     )
     assert(audioLoads, 'the recording loads through the referat-media protocol')
     await page.getByRole('button', { name: 'Spela från 00:06' }).first().click()
-    assert(await seen('00:06 / 00:15', 5000), 'a transcript timestamp moves the player there')
+    assert(
+      await seen('00:06 / ' + durationText, 5000),
+      'a transcript timestamp moves the player there'
+    )
     await shot('audio-player')
     await page
       .getByRole('button', { name: 'Pausa' })
@@ -748,7 +843,10 @@ async function main() {
     assert(found, 'search finds the transcript line with every word of the query')
     await shot('search')
     if (found) await searchHit.click()
-    assert(await seen('00:12 / 00:15', 8000), 'a search hit opens the meeting at that moment')
+    assert(
+      await seen('00:12 / ' + durationText, 8000),
+      'a search hit opens the meeting at that moment'
+    )
 
     // Speaker labels from diarization (mock server: S1/S2 -> Talare 1/Talare 2).
     assert(await seen('Talare 1', 8000), 'transcript tab shows speaker label "Talare 1"')
@@ -848,6 +946,25 @@ async function main() {
   )
   await excerpt.scrollIntoViewIfNeeded()
   await shot('review-without-audio')
+  await noteTab.click()
+  assert(
+    (await privatePanel.getByRole('button', { name: /Spela från/ }).count()) === 0 &&
+      (await seen(privateText, 3000)),
+    'a deleted recording leaves readable notes and no playback'
+  )
+  assert(
+    await seen('Transkriptet har ändrats. Välj utdraget på nytt.', 3000),
+    'speaker or glossary changes invalidate a previously selected private excerpt'
+  )
+  await shot('notes-without-audio')
+  await privatePanel.getByRole('button', { name: 'Ta bort markering' }).last().click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ta bort', exact: true }).click()
+  await privatePanel.getByText(draftText).waitFor({ state: 'hidden' })
+  assert(
+    (await seen(privateText, 3000)) &&
+      (await privatePanel.getByRole('button', { name: 'Ta bort markering' }).count()) === 3,
+    'deleting one note keeps the others'
+  )
   await back.first().click()
   await page.waitForTimeout(600)
   // A call in a meeting app: Home offers to record it, and "Inte nu" lets go.

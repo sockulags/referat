@@ -14,8 +14,10 @@ import {
 } from '../shared/minutes'
 import type { MeetingSummary } from '../shared/types'
 import type { Evidence } from '../shared/evidence'
+import { listRecordingNotes } from './recordingNotes'
 import {
   checked,
+  linkClaim,
   evidenceFor,
   numberedTranscript,
   readClaims,
@@ -193,6 +195,33 @@ export function saveMinutes(id: string, summaryId: string, edit: MinutesEdit): M
       if (lines[line] === offered[claim.line]) byLine.set(line, { ...claim, line })
     }
     claims = Array.from(byLine.values()).sort((a, b) => a.line - b.line)
+  }
+  // Private note text is a manual edit. Only a separate, deliberately
+  // inserted quote may acquire a source. Verify the current selection on
+  // disk and require a unique new line with exactly that transcript text.
+  if (Array.isArray(edit.quoteIds) && edit.quoteIds.length) {
+    const transcript = readTranscript(id)
+    const stamp = transcript && revision(transcript)
+    if (transcript && stamp && (!sourceVersion || sourceVersion === stamp)) {
+      const selected = new Set(
+        listRecordingNotes(id)
+          .filter((n) => n.excerpt?.revision === stamp)
+          .map((n) => n.excerpt?.segmentId)
+      )
+      const requested = new Set(edit.quoteIds)
+      const lines = markdown.split('\n')
+      const previous = new Set(asMarkdown(origin.sections).split('\n'))
+      const byLine = new Map(claims.map((c) => [c.line, c]))
+      transcript.segments.forEach((s, i) => {
+        if (!s.id || !requested.has(s.id) || !selected.has(s.id)) return
+        const quote = '> ' + s.text
+        const line = lines.indexOf(quote)
+        if (line < 0 || line !== lines.lastIndexOf(quote) || previous.has(quote)) return
+        byLine.set(line, linkClaim(transcript, quote, [i + 1], line, 'uppgift', 'citat'))
+        sourceVersion = stamp
+      })
+      claims = Array.from(byLine.values()).sort((a, b) => a.line - b.line)
+    }
   }
   const next: MinutesVersion = {
     id: randomUUID(),

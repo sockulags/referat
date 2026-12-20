@@ -64,6 +64,7 @@ The folder listing _is_ the index — there is no database. Each meeting is one 
 ```
 %APPDATA%\referat\meetings\<id>\
   meta.json         status, title, createdAt, durationSec, error
+  private-notes.json   private bookmarks, notes and selected transcript references
   audio.webm        first ~10-min segment
   audio-1.webm      subsequent segments (audio-2.webm, ...)
   transcript.json   language + timestamped segments + full text
@@ -73,7 +74,7 @@ The folder listing _is_ the index — there is no database. Each meeting is one 
 ```
 
 Use the export buttons to share a document. Copying an entire meeting folder also copies
-the private history, which is stored in plain text on this computer.
+the private notes and history, which are stored in plain text on this computer.
 
 Meeting ids are timestamp-based with a random suffix (`YYYYMMDDhhmmss-<rand>`), so they sort
 chronologically. `meta.json` is written **atomically** (write a temp file, then rename) so a
@@ -84,7 +85,8 @@ crash mid-write can't truncate it and make the meeting vanish from the index.
 - **Segmented recording.** The recorder rotates to a fresh `MediaRecorder` every 10 minutes.
   Each segment is independently decodable and stays under provider upload caps (OpenAI
   rejects files over 25 MB). At transcription time the segments are processed in order and
-  concatenated, offsetting each segment's timestamps by the cumulative duration.
+  concatenated. New recordings use file starts measured on a clock that excludes pauses.
+  The timer, live text, bookmarks and playback use the same timeline.
 - **Sequential pipeline.** A single-flight queue runs `transcribe → diarize (optional) →
 summarize` for one meeting at a time. Status transitions
   (`recording → recorded → transcribing → diarizing → summarizing → done`, or `error`) are

@@ -1,5 +1,6 @@
 // OpenAI-compatible transcription client (multipart -> /audio/transcriptions).
 
+import { validStarts } from '../../shared/recordingTime'
 import { readFile } from 'fs/promises'
 import { basename } from 'path'
 import type {
@@ -227,6 +228,7 @@ async function transcribeBytes(
 }
 
 export interface TranscribeOptions {
+  recordingStartsSec?: number[]
   /** Awaited before each segment is sent; lets the caller hold the transcriber. */
   beforeSegment?: () => Promise<void>
 }
@@ -257,10 +259,17 @@ export async function transcribe(
   let language = ''
   let offset = 0
 
-  for (const path of audioFilePaths) {
+  // The recorder includes trailing silence and excludes pauses. A provider
+  // may only tell us when the last word of the preceding file ended.
+  const starts = validStarts(opts.recordingStartsSec, audioFilePaths.length)
+    ? opts.recordingStartsSec
+    : undefined
+  for (const [i, path] of audioFilePaths.entries()) {
+    if (starts) offset = starts[i]
     await opts.beforeSegment?.()
     segmentStartsSec.push(offset)
-    const part = await transcribeFile(path, config, fallbackPerSegment)
+    const length = starts ? (starts[i + 1] ?? durationSec) - offset : fallbackPerSegment
+    const part = await transcribeFile(path, config, Math.max(0, length))
     if (!language) language = part.language
     for (const seg of part.segments) {
       segments.push({

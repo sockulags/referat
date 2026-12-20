@@ -25,6 +25,32 @@ varning är ingen garanti.
 - Kopiering, Word, Markdown och mejlutkast använder lästexten. CSV för actionpunkter
   kan innehålla flera segmenttider. Källmetadata och extra transkriptutdrag följer inte med.
 
+## Bokmärken och privata anteckningar
+
+- I inspelningsfönstret sätter **Bokmärke** eller **Ctrl+B** ett bokmärke direkt.
+  **Anteckna** eller **Ctrl+N** öppnar ett textfält och markerar tidpunkten då
+  du började skriva. Kortkommandona gäller när fönstret är aktivt.
+- Skriv upp till 500 tecken. Använd **Spara** eller **Enter** för att spara
+  och **Esc** för att stänga fältet utan att spara. **Stoppa och spara**
+  tar också med en påbörjad anteckning. När inspelningen är pausad får
+  alla markeringar samma tid. Avbryter du inspelningen raderas de med mötet.
+- Efteråt finns **Mina anteckningar** i möten med markeringar. Välj tiden
+  för att lyssna. Om ljud saknas finns texten kvar. Även om bearbetningen
+  misslyckas kan du öppna anteckningarna.
+- **Lägg till utdrag** visar upp till fem tidsatta repliker högst 20 sekunder
+  från markeringen. Repliker längre än en minut utelämnas. Välj ett utdrag
+  för att komplettera bokmärket eller texten. Du kan byta eller ta bort
+  utdraget. Din ursprungliga anteckning bevaras. Om transkriptet ändras
+  behöver du välja utdraget på nytt. Allt detta sker lokalt utan AI-anrop.
+
+Markeringarna sparas i klartext i mötesmappen. De ingår inte i sökning,
+automatiska sammanfattningar, projektöversikter, AI-anrop eller export.
+**Redigera → Infoga anteckning** låter dig välja anteckningens text eller
+utdraget separat. Valet läggs sist i det upplåsta avsnittet som ett utkast.
+Du kan ångra dig innan du sparar. Infogad text blir del av protokollet och
+kan därmed ingå i export och AI-anrop. Att radera en privat markering tar
+inte bort kopior du redan har sparat i protokollet eller dess historik.
+
 ## Redigera och dela protokollet
 
 1. Välj **Redigera** och ett avsnitt. Rubriker i Markdown delar in dokumentet

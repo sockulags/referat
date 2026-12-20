@@ -490,6 +490,7 @@ async function runJob(job: Job): Promise<void> {
         config,
         meta?.durationSec ?? 0,
         {
+          recordingStartsSec: meta?.recordingStartsSec,
           beforeSegment: yieldsToLiveTranscription(config) ? whenNoRecording : undefined
         }
       )

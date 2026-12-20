@@ -133,10 +133,11 @@ konfigureras med en bas-URL och en "Testa anslutning"-knapp.
 - **Namnbyten**: klick på en talaretikett i transkriptfliken byter visningsnamn;
   det persisteras i transcript.json och används i protokollmallen vid
   omsammanfattning (transkripttexten blir talarattribuerad: "Anna: …").
-- **Tidslinjedrift**: transkriptets multi-fil-offsets bygger på sista
-  segment-slutet per fil medan diariseringen använder verklig ljudlängd; den
-  lilla driften vid filgränser hanteras av överlappsmatchningen i stället för
-  exakta gränser.
+- Transkribering av nya inspelningar använder uppmätta filgränser när de
+  stämmer med antalet ljudfiler. Äldre inspelningar använder som tidigare
+  serverns längd, sista replikens sluttid eller en uppskattad längd per fil.
+  Diarisering utgår från avkodat ljud. Små skillnader vid filgränser kan
+  fortfarande uppstå och hanteras med överlappsmatchning.
 - **Röstigenkänning mellan möten** (featureflagga, av som default —
   röstavtryck är biometriska uppgifter): när flaggan är på skickar klienten
   `embeddings=true` i `/diarize`-anropet och servern svarar även med en
@@ -150,6 +151,25 @@ konfigureras med en bas-URL och en "Testa anslutning"-knapp.
   raderas enskilt eller alla på en gång från inställningarna ("glöm rösten").
   Embeddings persisteras per möte i transcript.json endast när flaggan är på;
   dimensionsmismatch (t.ex. efter modellbyte på servern) ignoreras defensivt.
+
+## Inspelningstid och privata markeringar
+
+`MeetingRecorder` använder en monoton klocka för timer, markeringar och
+live-text. Den står still under pauser och vid byten av ljudfil. Inspelarens
+filstarter i sekunder sparas i `meta.json` som `recordingStartsSec` vid
+avslut och används av både transkribering och spelare. En markering kräver
+ingen modellgenererad tid. Om antal filer avviker från kända gränser
+inaktiveras uppspelning från markeringar.
+
+Huvudprocessen sparar varje markering atomiskt i `private-notes.json` i
+mötesmappen. Den läses via egna IPC-anrop och ingår inte i `MeetingDetail`.
+Tom text betyder bokmärke. Ett valt utdrag lagras som segment-id och
+transkriptversion. Originaltexten skrivs aldrig över. Huvudprocessen
+kontrollerar avstånd, segment och version. I protokollredigeraren blir
+en infogad anteckning en manuell ändring. Ett infogat utdrag kan få en
+citatkälla efter kontroll mot vald replik och exakt, entydig text i
+protokollet. Det privata id:t följer inte med. Ett skadat
+anteckningsdokument blockerar skrivning till just den filen.
 
 ## Live-text under inspelning
 

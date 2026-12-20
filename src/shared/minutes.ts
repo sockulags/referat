@@ -19,6 +19,8 @@ export interface MinutesEdit {
   sections: Section[]
   restore?: string
   proposal?: string
+  /** Explicitly inserted verbatim transcript excerpts, verified again on save. */
+  quoteIds?: string[]
 }
 
 export interface RewriteRequest {

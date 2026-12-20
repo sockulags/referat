@@ -34,6 +34,12 @@ export const IconSettings = (p: IconProps): JSX.Element => (
   </Base>
 )
 
+export const IconBookmark = (p: IconProps): JSX.Element => (
+  <Base {...p}>
+    <path d="M6 4.5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4z" />
+  </Base>
+)
+
 export const IconMic = (p: IconProps): JSX.Element => (
   <Base {...p}>
     <rect x="9" y="2.5" width="6" height="11" rx="3" />

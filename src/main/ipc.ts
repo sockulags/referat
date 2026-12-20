@@ -51,6 +51,10 @@ export const IPC = {
   copyProjectSummary: 'projects:copy-summary',
 
   // Recording
+  addRecordingNote: 'recording:add-note',
+  listRecordingNotes: 'recording:list-notes',
+  setNoteExcerpt: 'recording:note-excerpt',
+  deleteRecordingNote: 'recording:delete-note',
   startRecording: 'recording:start',
   appendAudioChunk: 'recording:append-chunk',
   finishRecording: 'recording:finish',
