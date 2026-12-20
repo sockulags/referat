@@ -1,6 +1,6 @@
 import { ClaimDetails } from './ReviewText'
-import type { JSX } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import type { JSX, Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { ActionItem, MeetingDetail } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
@@ -25,10 +25,12 @@ const inputClass =
  * the meeting while the user types does not reset what they typed.
  */
 export function ActionItems({
+  ref,
   meeting,
   onChanged,
   onPlayFrom
 }: {
+  ref?: Ref<{ flush: () => Promise<boolean> }>
   meeting: MeetingDetail
   onChanged: () => Promise<void>
   onPlayFrom?: (sec: number) => void
@@ -41,22 +43,27 @@ export function ActionItems({
   const meetingId = meeting.id
 
   /** Save what is waiting, now. Resolves false when saving failed. */
+  const lastSave = useRef(Promise.resolve(true))
   const flush = useRef(async (): Promise<boolean> => true)
   useEffect(() => {
     flush.current = async (): Promise<boolean> => {
       const job = pending.current
-      if (!job) return true
+      if (!job) return lastSave.current
       clearTimeout(job.timer)
       pending.current = null
-      try {
-        await window.api.updateActionItems(meetingId, job.items)
-        return true
-      } catch {
-        toast(strings.meeting.actionItemsSaveFailed, 'error')
-        return false
-      }
+      lastSave.current = lastSave.current.then(async () => {
+        try {
+          await window.api.updateActionItems(meetingId, job.items)
+          return true
+        } catch {
+          toast(strings.meeting.actionItemsSaveFailed, 'error')
+          return false
+        }
+      })
+      return lastSave.current
     }
   }, [meetingId, toast])
+  useImperativeHandle(ref, () => ({ flush: () => flush.current() }), [])
   // Leaving the meeting must not drop the last few keystrokes.
   useEffect(() => () => void flush.current(), [])
 

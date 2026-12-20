@@ -46,8 +46,10 @@ Wizarden går att hoppa över och nås igen från inställningar.
    Tydliga statussteg med progress. Går att stänga appen; jobbet återupptas.
 4. Mötesvy: **Protokoll**-flik (sammanfattning, beslut, öppna frågor) med mötets
    actionpunkter under, och **Transkript**-flik (fulltext, sökbar). Protokollfliken
-   listar mötets alla sammanfattningar sida vid sida och kan skapa fler. Export:
-   Markdown, Word (.docx), kopiera. En spelare spelar upp inspelningen, och en
+   listar mötets alla sammanfattningar sida vid sida och kan skapa fler. Användaren
+   kan granska källor, [redigera avsnitt och återställa versioner](kallor.md).
+   Delning till Markdown, Word (.docx) och urklipp kräver förhandsgranskning och
+   godkännande. En spelare spelar upp inspelningen, och en
    tidsstämpel i transkriptet spelar från just det stället.
 5. Startsidan listar tidigare möten med statuschip: Inspelad / Transkriberad / Klar /
    Fel (med "försök igen").

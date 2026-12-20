@@ -4,6 +4,7 @@
 // The folder listing is the index — no database.
 
 import { actionTarget, checked, identify, revision } from './evidence'
+import { asMarkdown, type MinutesVersion } from '../shared/minutes'
 import type { Evidence } from '../shared/evidence'
 import { app } from 'electron'
 import { join } from 'path'
@@ -14,11 +15,12 @@ import {
   writeFileSync,
   rmSync,
   readdirSync,
+  renameSync,
   statSync,
   createWriteStream
 } from 'fs'
 import type { WriteStream } from 'fs'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import type {
   ActionItem,
   MeetingMeta,
@@ -349,7 +351,12 @@ function summaryFileName(id: string, templateName: string, focus: string): strin
 
 function isSummaryEntry(value: unknown): value is SummaryEntry {
   const e = value as SummaryEntry
-  return !!e && typeof e.id === 'string' && typeof e.fileName === 'string'
+  return (
+    !!e &&
+    typeof e.id === 'string' &&
+    typeof e.fileName === 'string' &&
+    /^[^/\\:]+\.md$/i.test(e.fileName)
+  )
 }
 
 /** A hand-edited or truncated index must not take the meeting down with it. */
@@ -397,6 +404,12 @@ export function textStamp(id: string): string {
     .join(':')
 }
 
+/** History and private comments are read only when the editor opens. */
+export function minutesPath(id: string, summaryId: string): string {
+  const name = createHash('sha256').update(summaryId).digest('hex')
+  return join(meetingDir(id), 'minutes-' + name + '.json')
+}
+
 export function listSummaries(id: string): MeetingSummary[] {
   const entries = readSummaryIndex(id)
   const summaries: MeetingSummary[] = []
@@ -406,6 +419,7 @@ export function listSummaries(id: string): MeetingSummary[] {
     if (legacy !== undefined) {
       summaries.push({
         id: 'legacy',
+        manual: existsSync(minutesPath(id, 'legacy')),
         fileName: LEGACY_PROTOCOL_FILE,
         templateId: 'protokoll',
         templateName: 'Protokoll',
@@ -420,7 +434,12 @@ export function listSummaries(id: string): MeetingSummary[] {
     const markdown = readSummaryFile(id, entry.fileName)
     // Skip entries whose file is gone rather than showing an empty summary.
     if (markdown === undefined) continue
-    summaries.push(checked({ ...withKind(entry, entry.kind), markdown }, markdown))
+    summaries.push(
+      checked(
+        { ...withKind(entry, entry.kind), manual: existsSync(minutesPath(id, entry.id)), markdown },
+        markdown
+      )
+    )
   }
   return summaries
 }
@@ -480,11 +499,36 @@ export function updateSummaryMarkdown(
   const existing = listSummaries(id).find((s) => s.id === summaryId)
   if (!existing) return
   // A file edited while generation was in flight must survive the refresh.
-  if (evidence && (existing.edited || !existing.evidence)) {
+  if (existing.manual || (evidence && (existing.edited || !existing.evidence))) {
     addSummary(id, { ...existing, markdown, kind, evidence })
     return
   }
-  writeFileSync(join(meetingDir(id), existing.fileName), markdown, 'utf-8')
+  replaceSummary(id, existing, markdown, kind, evidence)
+}
+
+/** The private versions go to disk before replacing the readable file.
+ * If interrupted, the editor can recover either text from history. */
+export function writeMinutes(
+  id: string,
+  summary: MeetingSummary,
+  versions: MinutesVersion[]
+): void {
+  writeJsonAtomic(minutesPath(id, summary.id), versions)
+  const current = versions[0]
+  replaceSummary(id, summary, asMarkdown(current.sections), summary.kind, current.evidence)
+}
+
+function replaceSummary(
+  id: string,
+  existing: MeetingSummary,
+  markdown: string,
+  kind?: string,
+  evidence?: Evidence
+): void {
+  const summaryId = existing.id
+  const path = join(meetingDir(id), existing.fileName)
+  writeFileSync(path + '.tmp', markdown, 'utf-8')
+  renameSync(path + '.tmp', path)
   const entries = readSummaryIndex(id)
   if (entries.some((e) => e.id === summaryId)) {
     writeSummaryIndex(
@@ -513,6 +557,7 @@ export function updateSummaryMarkdown(
 export function deleteSummary(id: string, summaryId: string): void {
   const existing = listSummaries(id).find((s) => s.id === summaryId)
   if (!existing) return
+  rmSync(minutesPath(id, summaryId), { force: true })
   rmSync(join(meetingDir(id), existing.fileName), { force: true })
   writeSummaryIndex(
     id,

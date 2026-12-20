@@ -19,6 +19,21 @@
   och en `<id>/protocol-<mall>.md` per sammanfattning. Möten från 0.5 och tidigare har
   en naken `protocol.md` och visas som en sammanfattning vid namn "Protokoll".
   Index byggs genom att lista mappar — ingen databas.
+- Vid första sparade redigeringen skapar `minutes.ts` en lokal
+  `minutes-<hash av sammanfattnings-id>.json` bredvid dokumentet. Den innehåller
+  aktuell version och upp till 20 föregående, med avsnitts-id, lås, kommentarer
+  och källor. Filen läses vid redigering och tas bort tillsammans med dokumentet.
+  Markdown är fortsatt den publika lästexten. Vanliga mötesanrop, sökning,
+  projektöversikt och export läser inte versionsfilens innehåll. Filerna i
+  mötesmappen är i klartext. Den som kopierar hela mappen får med historiken.
+- Huvudprocessen jämför basversion och lås innan den sparar. Den skriver först
+  versionsfilen, sedan Markdown och sist indexet, med atomiskt filbyte per fil.
+  Om Markdown avviker öppnas den som en egen version. Historiken finns då kvar
+  för återställning. En oläsbar historik blockerar vidare redigering för att
+  skydda sparade versioner. Läsning och export av Markdown fungerar fortfarande.
+- Huvudprocessen bygger samma delningstext för förhandsgranskning och export.
+  Den jämför titel, datum och text när användaren godkänner och skriver den
+  godkända kopian även om någon redigerar mötet medan fildialogen är öppen.
 - [Källor och svenska kvalitetsprov](kallor.md) beskriver segmentidentitet, versionskontroll,
   uppspelning och hur källhänvisningar lagras separat från lästexten.
 - **Pipeline-runner**: kö som kör transkribering → sammanfattning per möte, med

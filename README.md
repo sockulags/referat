@@ -106,7 +106,10 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
   and action items with transcript excerpts and play them when reliable timing and audio
   are available. An excerpt can still contradict the AI's interpretation.
 - Optional minutes generation through Codex (app-server) or Claude (Agent SDK) with your own login
-- Markdown and `.docx` export, plus clipboard copy
+- Edit minutes by section, lock approved wording, keep private comments and restore
+  earlier versions locally. Compare an optional AI rewrite of selected text before saving.
+- Preview and approve Markdown, Word and clipboard exports with corrected action items.
+  [Editing and review guide in Swedish](docs/kallor.md)
 - Provider connection tests in the app
 - Crash recovery and per-step retry
 - Automatic update support

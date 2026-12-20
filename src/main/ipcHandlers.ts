@@ -25,7 +25,14 @@ import {
   retryPipeline,
   resummarize
 } from './pipeline'
-import { exportProtocol, copyProtocol, exportActionItems, openFollowUpEmail } from './export'
+import { openMinutes, saveMinutes, rewriteMinutes } from './minutes'
+import {
+  previewProtocol,
+  exportProtocol,
+  copyProtocol,
+  exportActionItems,
+  openFollowUpEmail
+} from './export'
 import { extractActionItems, saveActionItems } from './actionItems'
 import { askQuestion, closeQuestionSession, saveAnswerAsSummary } from './questions'
 import { classifyError } from './providers/shared'
@@ -91,6 +98,10 @@ export function registerIpcHandlers(): void {
   handle('renameMeeting', (id, title) => storage.renameMeeting(id, title))
   handle('retryPipeline', (id) => retryPipeline(id))
   handle('resummarize', (id) => resummarize(id))
+  handle('openMinutes', (id, sid) => openMinutes(id, sid))
+  handle('saveMinutes', (id, sid, edit) => saveMinutes(id, sid, edit))
+  handle('rewriteMinutes', (id, sid, request) => rewriteMinutes(id, sid, request))
+  handle('previewProtocol', (id, sid) => previewProtocol(id, sid))
   handle('generateSummary', (meetingId, templateId, focus) =>
     generateSummary(meetingId, templateId, focus)
   )
@@ -237,8 +248,10 @@ export function registerIpcHandlers(): void {
   handle('removeLocalAiComponent', (component) => removeLocalAiComponent(component))
 
   // ---- Export ----
-  handle('exportProtocol', (id, format, summaryId) => exportProtocol(id, format, summaryId))
-  handle('copyProtocol', (id, summaryId) => copyProtocol(id, summaryId))
+  handle('exportProtocol', (id, format, summaryId, approved) =>
+    exportProtocol(id, format, summaryId, approved)
+  )
+  handle('copyProtocol', (id, summaryId, approved) => copyProtocol(id, summaryId, approved))
   handle('openFollowUpEmail', (meetingId, summaryId) => openFollowUpEmail(meetingId, summaryId))
 
   // ---- Calendar ----
