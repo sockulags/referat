@@ -521,6 +521,20 @@ export interface CallEvent {
 
 // ---------- Calendar ----------
 
+export type CalendarTiming = 'clock' | 'call'
+export type NextCalendarRecording = CalendarEvent & {
+  timing: CalendarTiming
+  offerId?: string
+}
+
+export interface CalendarCallOffer {
+  id: string
+  eventKey: string
+  app: 'teams' | 'zoom'
+  title: string
+  start: string
+}
+
 /** One meeting from the user's Outlook calendar, a single occurrence of a series included. */
 export interface CalendarEvent {
   /** Unique per occurrence: the series id plus the start time. */
@@ -538,13 +552,16 @@ export interface CalendarEvent {
 }
 
 /**
- * Which calendar meetings referat records by itself. A ticked series covers
+ * Which calendar meetings referat records or offers to record. A ticked series covers
  * every occurrence except the ones the user unticked (skipped).
  */
 export interface CalendarSelection {
   occurrences: string[]
   series: string[]
   skipped: string[]
+  /** Older files implicitly use the clock. Single occurrences can override the series. */
+  callSeries?: string[]
+  occurrenceTiming?: Record<string, CalendarTiming>
   /** The project each recurring series records into, created at its first recording. */
   seriesProjects: Record<string, string>
 }
@@ -557,21 +574,25 @@ export type CalendarFetch =
 
 /** Last successful read plus any problem with the latest refresh. In memory only. */
 export interface CalendarSnapshot {
+  offer: CalendarCallOffer | null
   events: CalendarEvent[]
   selection: CalendarSelection
   problem: Exclude<CalendarFetch, { status: 'ok' }> | null
 }
 
-/**
- * About a recording the calendar started whose meeting is over: ask whether
- * to stop (stopping by itself at stopAt), the user chose to keep recording,
- * or stop now.
- */
-export type CalendarRecordingEnd =
-  { state: 'ask'; title: string; stopAt: string } | { state: 'kept' } | { state: 'stop' }
+/** Always address the recording that prompted the notification, even if a
+ * different recording has since started. Only clock mode has a countdown. */
+export type CalendarRecordingEnd = { meetingId: string } & (
+  | { state: 'ask'; title: string; stopAt: string }
+  | { state: 'overtime'; title: string }
+  | { state: 'uncertain'; title: string }
+  | { state: 'kept' }
+  | { state: 'stop'; callEnded?: boolean }
+)
 
-/** Main asks the window to start recording a ticked calendar meeting now. */
 export interface CalendarRecordingEvent {
+  requestId: string
+  timing: CalendarTiming
   title: string
   /** '' records outside any project. */
   projectId: string
@@ -741,7 +762,12 @@ export interface RendererApi {
    * `templateId` decides which summary the pipeline produces; '' = default.
    * `projectId` files the meeting under a project; omitted = no project.
    */
-  startRecording(title: string, templateId?: string, projectId?: string): Promise<RecordingHandle>
+  startRecording(
+    title: string,
+    templateId?: string,
+    projectId?: string,
+    calendarRequestId?: string
+  ): Promise<RecordingHandle | null>
   /** segmentIndex identifies the rotated segment file; defaults to 0. */
   appendAudioChunk(meetingId: string, chunk: ArrayBuffer, segmentIndex?: number): Promise<void>
   /**
@@ -845,13 +871,22 @@ export interface RendererApi {
   /** Returns the same meetings and selection the scheduler uses, without reading Outlook. */
   getCalendarSnapshot(): Promise<CalendarSnapshot | null>
   /** Tick or untick one meeting for recording. */
-  setCalendarMeetingRecorded(event: CalendarEvent, recorded: boolean): Promise<CalendarSelection>
+  setCalendarMeetingRecorded(
+    event: CalendarEvent,
+    recorded: boolean,
+    timing?: CalendarTiming
+  ): Promise<CalendarSelection>
   /** Tick or untick every meeting in a recurring series. */
-  setCalendarSeriesRecorded(seriesId: string, recorded: boolean): Promise<CalendarSelection>
+  setCalendarSeriesRecorded(
+    seriesId: string,
+    recorded: boolean,
+    timing?: CalendarTiming
+  ): Promise<CalendarSelection>
   /** The meeting referat will record next, from the meetings last read; never starts Outlook. */
-  getNextCalendarRecording(): Promise<CalendarEvent | null>
+  getNextCalendarRecording(): Promise<NextCalendarRecording | null>
+  confirmCalendarCall(offerId: string, eventKey: string): Promise<CalendarRecordingEvent | null>
   /** Keep recording after the meeting ended; nothing more is asked for it. */
-  keepCalendarRecording(): Promise<void>
+  keepCalendarRecording(meetingId: string): Promise<void>
 
   // Updates
   /** Quit and install the downloaded update immediately (toast action). */

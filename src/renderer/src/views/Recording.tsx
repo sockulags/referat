@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import type { CalendarRecordingEnd } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { formatDuration } from '../format'
@@ -81,8 +82,14 @@ export function Recording(): JSX.Element {
         const handle = await window.api.startRecording(
           pendingTitle,
           pendingStart.templateId || settings?.summary.defaultTemplateId,
-          pendingStart.projectId || undefined
+          pendingStart.projectId || undefined,
+          pendingStart.calendarRequestId
         )
+        if (!handle) {
+          useApp.getState().toast(strings.calendar.noLongerAvailable, 'error')
+          navigate('home')
+          return
+        }
         meetingIdRef.current = handle.meetingId
         // Left on the system default, a meeting uses the microphone dictation
         // would pick, so a Bluetooth headset is avoided the same way.
@@ -137,21 +144,33 @@ export function Recording(): JSX.Element {
   }, [])
 
   // A calendar meeting that is over: ask whether to stop, or stop as main says.
-  const [meetingEnded, setMeetingEnded] = useState<{ stopAt: string } | null>(null)
+  const [meetingEnded, setMeetingEnded] = useState<Exclude<
+    CalendarRecordingEnd,
+    { state: 'stop' | 'kept' }
+  > | null>(null)
+  const stopAfterStart = useRef(false)
   const stopRef = useRef<() => Promise<void>>(async () => {})
   useEffect(
     () =>
       window.api.onCalendarRecordingEnd((e) => {
-        if (e.state === 'ask') setMeetingEnded({ stopAt: e.stopAt })
-        else setMeetingEnded(null)
-        if (e.state === 'stop') void stopRef.current()
+        if (!e.meetingId || e.meetingId !== meetingIdRef.current) return
+        if (e.state === 'stop' || e.state === 'kept') setMeetingEnded(null)
+        else setMeetingEnded(e)
+        if (e.state === 'stop') {
+          // Media permissions may still be pending. An early stop must not
+          // leave a recorder starting after the recording view has closed.
+          if (phaseRef.current === 'starting') stopAfterStart.current = true
+          else void stopRef.current()
+        }
       }),
     []
   )
 
+  const [following, setFollowing] = useState(pendingStart.timing === 'call')
   const keepRecording = (): void => {
+    setFollowing(false)
     setMeetingEnded(null)
-    void window.api.keepCalendarRecording()
+    if (meetingIdRef.current) void window.api.keepCalendarRecording(meetingIdRef.current)
   }
 
   const togglePause = (): void => {
@@ -194,6 +213,10 @@ export function Recording(): JSX.Element {
 
   useEffect(() => {
     stopRef.current = stop
+    if (stopAfterStart.current && phase === 'recording') {
+      stopAfterStart.current = false
+      void stop()
+    }
   })
 
   const cancel = async (): Promise<void> => {
@@ -239,25 +262,39 @@ export function Recording(): JSX.Element {
 
       <h1 className="text-xl font-semibold text-fg mb-2 max-w-sm truncate w-full">{title}</h1>
 
+      {following && !meetingEnded && phase !== 'finishing' && (
+        <p className="mb-3 text-xs text-fg-muted">{strings.recording.followingCall}</p>
+      )}
+
       {meetingEnded && phase !== 'finishing' && (
         <div
           role="alert"
           className="w-full mb-6 flex flex-wrap items-center gap-3 rounded-[10px] border border-border-strong bg-surface py-3 px-4 text-left text-sm animate-fade-in"
         >
           <div className="min-w-0 flex-[1_1_220px]">
-            <p className="font-medium text-fg">{strings.recording.calendarEndTitle}</p>
+            <p className="font-medium text-fg">
+              {meetingEnded.state === 'ask'
+                ? strings.recording.calendarEndTitle
+                : strings.recording.callContinues}
+            </p>
             <p className="text-fg-muted">
-              {strings.recording.calendarEndBody(
-                new Date(meetingEnded.stopAt).toLocaleTimeString('sv-SE', {
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })
-              )}
+              {meetingEnded.state === 'overtime'
+                ? strings.recording.overtime
+                : meetingEnded.state === 'uncertain'
+                  ? strings.recording.callUncertain
+                  : strings.recording.calendarEndBody(
+                      new Date(meetingEnded.stopAt).toLocaleTimeString('sv-SE', {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })
+                    )}
             </p>
           </div>
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={keepRecording}>
-              {strings.recording.calendarKeep}
+              {meetingEnded.state === 'ask'
+                ? strings.recording.calendarKeep
+                : strings.recording.keepManual}
             </Button>
             <Button variant="primary" size="sm" onClick={() => void stop()}>
               {strings.recording.calendarStop}

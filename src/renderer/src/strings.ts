@@ -157,7 +157,30 @@ export const strings = {
   calendar: {
     title: 'Kalender',
     description:
-      'Dina möten i Outlook den kommande veckan. Välj vilka referat ska spela in, så startar inspelningen när mötet börjar och får mötets namn.',
+      'Dina möten i Outlook den kommande veckan. Välj vad referat ska spela in. Med kalendertid startar inspelningen automatiskt vid utsatt tid.',
+    choice: (title: string, time: string, series: boolean): string =>
+      `Inspelning för ${series ? 'serien ' : ''}${title} kl. ${time}`,
+    off: 'Spela inte in',
+    clock: 'Vid kalendertid',
+    call: 'Bekräfta samtal',
+    seriesOff: 'Spela inte in serien',
+    seriesClock: 'Serie · kalendertid',
+    seriesCall: 'Serie · bekräfta samtal',
+    manualOnly: 'Starta manuellt',
+    zoom: 'Zoom-möte',
+    timingHelp:
+      '”Bekräfta samtal” väntar på Teams eller Zoom i datorn. Du bekräftar mötet innan inspelningen börjar. Vid osäker träff eller utebliven fråga kan du starta manuellt på Hem.',
+    detectionOff:
+      'För att bekräfta samtal behöver du slå på ”Fråga när ett möte börjar” i Inställningar. Annars behöver dessa möten startas manuellt.',
+    waiting: 'Väntar på samtal',
+    confirmHeading: 'Bekräfta kalendermöte',
+    confirm: (app: 'teams' | 'zoom', title: string, time: string): string =>
+      `Är samtalet i ${app === 'teams' ? 'Teams' : 'Zoom'} ”${title}” kl. ${time}?`,
+    confirmBody:
+      'Kontrollera att det är rätt möte och berätta för deltagarna att du spelar in. Inspelningen följer samtalet och stoppas när appen slutar använda mikrofonen.',
+    confirmRecord: 'Ja, spela in',
+    noLongerAvailable:
+      'Mötet eller samtalet har ändrats. Kontrollera kalendern eller starta manuellt.',
     refresh: 'Läs in igen',
     todayHeading: 'Dagens möten',
     todayEmpty: 'Inga möten i kalendern idag.',
@@ -175,10 +198,10 @@ export const strings = {
     todayHint: 'Ha referat igång när mötet börjar. Valet gäller bara det här tillfället.',
     today: 'idag',
     tomorrow: 'imorgon',
-    recordedHeading: 'Spelas in',
-    recordedEmpty: 'Inget spelas in än. Välj möten nedan.',
+    recordedHeading: 'Valda möten',
+    recordedEmpty: 'Inga möten valda än. Välj möten nedan.',
     otherHeading: 'Övriga möten',
-    otherEmpty: 'Alla möten den kommande veckan spelas in.',
+    otherEmpty: 'Alla möten den kommande veckan är valda.',
     record: 'Spela in',
     recordSeries: 'Spela in serien',
     stop: 'Sluta',
@@ -366,7 +389,14 @@ export const strings = {
     /** When a calendar recording stops by itself, "10:05". */
     calendarEndBody: (time: string): string => `Inspelningen stoppas av sig själv kl. ${time}.`,
     calendarStop: 'Stoppa',
-    calendarKeep: 'Fortsätt'
+    calendarKeep: 'Fortsätt',
+    followingCall: 'Inspelningen följer samtalets mikrofonaktivitet.',
+    callContinues: 'Inspelningen fortsätter',
+    overtime:
+      'Kalendertiden är slut. Inspelningen följer fortfarande samtalet. Du kan ta över och stoppa manuellt.',
+    callUncertain:
+      'Det gick inte att läsa mikrofonstatus. När kontakten återkommer kan inspelningen stoppas automatiskt.',
+    keepManual: 'Ta över manuellt'
   },
 
   meeting: {

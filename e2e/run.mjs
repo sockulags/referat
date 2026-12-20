@@ -61,6 +61,9 @@ writeSpeechLikeWav(fakeAudio)
 // Never contact a real Outlook profile during the walkthrough.
 const calendarFixture = path.join(userData, 'outlook.json')
 fs.writeFileSync(calendarFixture, '[]')
+const callFixture = path.join(userData, 'calls.txt')
+const micRoot = 'HKEY_CURRENT_USER\\Software\\ConsentStore\\microphone'
+fs.writeFileSync(callFixture, micRoot)
 
 const electronExe = path.join(
   REPO,
@@ -134,6 +137,7 @@ async function main() {
       ...process.env,
       REFERAT_USER_DATA: userData,
       REFERAT_CALENDAR_FIXTURE: calendarFixture,
+      REFERAT_CALL_FIXTURE: callFixture,
       // A stand-in Codex, so the Codex card can be tested end to end.
       REFERAT_CODEX_PATH: path.join(HERE, 'fixtures', 'codex.cmd')
     }
@@ -238,8 +242,7 @@ async function main() {
   // In the background: with the setting on, closing the window hides it to
   // the tray instead of quitting, and it can be shown again.
   await page.getByLabel('Ligg kvar i systemfältet när fönstret stängs', { exact: true }).click()
-  // The real watcher would react to whatever uses this machine's microphone;
-  // the call banner is exercised with a simulated call further down instead.
+  // With detection disabled, calendar choices must not promise a call prompt.
   await page.getByLabel('Fråga när ett möte börjar', { exact: true }).click()
   await page.waitForTimeout(500)
   const closed = await app.evaluate(
@@ -1363,6 +1366,69 @@ async function main() {
         ext + ' becomes Opus audio without video or original tags'
       )
     }
+  }
+
+  // Drive the real scheduler with local Outlook and Windows microphone samples.
+  {
+    const start = Date.now()
+    const event = {
+      id: 'early',
+      subject: 'Tidigt videosamtal',
+      start: new Date(start + 120000).toISOString(),
+      end: new Date(start + 3600000).toISOString(),
+      teamsUrl: 'https://teams.microsoft.com/l/meetup-join/test'
+    }
+    fs.writeFileSync(calendarFixture, JSON.stringify([event]))
+    await page.evaluate(() => window.api.refreshCalendar('manual'))
+    await page.getByRole('button', { name: 'Kalender', exact: true }).click()
+    const choice = page.getByRole('combobox', { name: /Inspelning för Tidigt videosamtal/ })
+    assert(
+      await choice.locator('option[value="call"]').isDisabled(),
+      'call timing respects disabled detection'
+    )
+    await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
+    await settingsTab('Allmänt')
+    await page.getByLabel('Fråga när ett möte börjar', { exact: true }).click()
+    await page.getByRole('button', { name: 'Kalender', exact: true }).click()
+    await choice.selectOption('call')
+    assert(await seen('Väntar på samtal'), 'Calendar waits for an early call instead of the clock')
+    const stamp = ((BigInt(start) + 11644473600000n) * 10000n).toString(16)
+    fs.writeFileSync(
+      callFixture,
+      `${micRoot}\\MSTeams_test\n    LastUsedTimeStart    REG_QWORD    0x${stamp}\n    LastUsedTimeStop    REG_QWORD    0x0`
+    )
+    const confirm = page.getByRole('button', { name: 'Ja, spela in' })
+    await confirm.waitFor({ timeout: 18000 })
+    const recordings = () =>
+      page.evaluate(
+        async (title) => (await window.api.listMeetings()).filter((m) => m.title === title),
+        event.subject
+      )
+    assert(
+      (await recordings()).length === 0,
+      'a matching microphone never records without confirmation'
+    )
+    await shot('calendar-confirm')
+    await confirm.click()
+    assert(
+      await seen('Inspelningen följer samtalets mikrofonaktivitet.'),
+      'confirmation follows the selected call'
+    )
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.send('calendar:recording-end', {
+        state: 'stop',
+        meetingId: 'old'
+      })
+    )
+    await page.waitForTimeout(500)
+    assert(await seen('Stoppa och spara', 1000), 'a stale end leaves manual stop available')
+    await shot('calendar-recording')
+    fs.writeFileSync(callFixture, micRoot)
+    await page.getByText('Transkript', { exact: true }).waitFor({ timeout: 45000 })
+    assert(
+      (await recordings()).length === 1,
+      'ending the early call saves exactly one named recording'
+    )
   }
 
   // Calendar fixtures stay far in the future for the real scheduler. Only

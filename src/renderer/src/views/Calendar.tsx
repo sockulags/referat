@@ -1,9 +1,10 @@
 import type { JSX, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import type { Project } from '../../../shared/types'
+import type { Project, CalendarTiming } from '../../../shared/types'
 import type { CalendarRow } from '../../../shared/calendar'
-import { calendarRows } from '../../../shared/calendar'
+import { calendarRows, calendarCallApp, calendarTiming } from '../../../shared/calendar'
 import { clock, when } from '../calendarTime'
+import { TimingChoice, TimingHelp, CallConfirmation } from '../components/CalendarCall'
 import { useCalendar } from '../useCalendar'
 import { useApp } from '../store'
 import { strings } from '../strings'
@@ -22,7 +23,8 @@ import {
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 
 interface RowActions {
-  record: (row: CalendarRow, on: boolean) => void
+  timing: (row: CalendarRow) => CalendarTiming
+  record: (row: CalendarRow, on: boolean, timing?: CalendarTiming) => void
   skip: (row: CalendarRow) => void
   undoSkip: (row: CalendarRow) => void
 }
@@ -50,10 +52,12 @@ export function Calendar(): JSX.Element {
   }, [snapshot?.selection.seriesProjects])
 
   const actions: RowActions = {
-    record: (row, on) => {
+    timing: (row) =>
+      snapshot ? calendarTiming(row.event, snapshot.selection, row.kind === 'series') : 'clock',
+    record: (row, on, timing) => {
       if (row.kind === 'series')
-        save(() => window.api.setCalendarSeriesRecorded(row.event.seriesId, on))
-      else setMeeting(row.event, on)
+        save(() => window.api.setCalendarSeriesRecorded(row.event.seriesId, on, timing))
+      else setMeeting(row.event, on, timing)
     },
     skip: (row) => setMeeting(row.event, false),
     undoSkip: (row) =>
@@ -76,6 +80,9 @@ export function Calendar(): JSX.Element {
             {t.title}
           </h1>
           <p className="mt-1 max-w-md text-sm leading-relaxed text-fg-muted">{t.description}</p>
+          {snapshot?.events.some(
+            (e) => calendarCallApp(e) || calendarTiming(e, snapshot.selection) === 'call'
+          ) && <TimingHelp />}
         </div>
         <IconButton
           label={t.refresh}
@@ -87,6 +94,7 @@ export function Calendar(): JSX.Element {
         </IconButton>
       </div>
 
+      {snapshot?.offer && <CallConfirmation offer={snapshot.offer} />}
       {snapshot?.problem && snapshot.events.length > 0 && (
         <p role="status" className="mb-4 text-sm text-fg-muted">
           {t.stale}
@@ -195,10 +203,12 @@ function Row({
   const t = strings.calendar
   const { event, recorded, kind } = row
   const series = kind === 'series'
+  const app = calendarCallApp(event)
+  const timing = actions.timing(row)
   const allSkipped = series && row.skipped.includes(event.key)
   const meta = [
     series ? t.next(when(event.start, now)) : `${when(event.start, now)}–${clock(event.end)}`,
-    event.teamsUrl ? t.teams : event.location,
+    app === 'zoom' ? t.zoom : app === 'teams' ? t.teams : event.location,
     series && recorded ? (projectName ? t.project(projectName) : t.newProject) : ''
   ].filter(Boolean)
 
@@ -234,7 +244,23 @@ function Row({
           </p>
         )}
       </div>
-      {recorded ? (
+      {app || timing === 'call' ? (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <TimingChoice
+            event={event}
+            now={now}
+            series={series}
+            recorded={recorded}
+            timing={timing}
+            onChange={(on, mode) => actions.record(row, on, mode)}
+          />
+          {series && recorded && !allSkipped && (
+            <Button variant="ghost" size="sm" onClick={() => actions.skip(row)}>
+              {t.skipNext}
+            </Button>
+          )}
+        </div>
+      ) : recorded ? (
         <div className="flex shrink-0 items-center gap-1">
           {series && !allSkipped && (
             <Button variant="ghost" size="sm" onClick={() => actions.skip(row)}>

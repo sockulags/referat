@@ -1,7 +1,7 @@
 // Which calendar meetings referat records by itself, and when. Pure, so main
 // (which starts the recordings) and the calendar view agree on every tick.
 
-import type { CalendarEvent, CalendarSelection, Project } from './types'
+import type { CalendarEvent, CalendarSelection, CalendarTiming, Project } from './types'
 
 /** How long after a ticked meeting's start referat still starts recording it. */
 export const START_GRACE_MS = 10 * 60 * 1000
@@ -41,18 +41,43 @@ export function isRecorded(event: CalendarEvent, selection: CalendarSelection): 
   return selection.occurrences.includes(event.key)
 }
 
+/** Only explicit meeting links identify a supported desktop client. A room
+ * name or a browser using the microphone says nothing about the actual call. */
+export function calendarCallApp(event: CalendarEvent): 'teams' | 'zoom' | null {
+  const link = event.teamsUrl || event.location.trim()
+  if (/^https:\/\/teams\.microsoft\.com\/(l\/meetup-join|meet)\/[^\s/?#]+/i.test(link))
+    return 'teams'
+  if (/^https:\/\/(?:[a-z0-9-]+\.)*zoom\.us\/(?:j|wc\/join)\/\d+(?:[/?#]|$)/i.test(link))
+    return 'zoom'
+  return null
+}
+
+export function calendarTiming(
+  event: CalendarEvent,
+  selection: CalendarSelection,
+  series = false
+): CalendarTiming {
+  const override = selection.occurrenceTiming?.[event.key]
+  if (!series && override) return override
+  return event.recurring && selection.callSeries?.includes(event.seriesId) ? 'call' : 'clock'
+}
+
 /** Tick or untick one meeting. Unticking one meeting of a ticked series skips just that one. */
 export function withMeetingRecorded(
   selection: CalendarSelection,
   event: CalendarEvent,
-  recorded: boolean
+  recorded: boolean,
+  timing?: CalendarTiming
 ): CalendarSelection {
   const inSeries = event.recurring && selection.series.includes(event.seriesId)
   const occurrences = selection.occurrences.filter((k) => k !== event.key)
   const skipped = selection.skipped.filter((k) => k !== event.key)
   if (recorded && !inSeries) occurrences.push(event.key)
   if (!recorded && inSeries) skipped.push(event.key)
-  return { ...selection, occurrences, skipped }
+  const occurrenceTiming = { ...selection.occurrenceTiming }
+  if (recorded && timing) occurrenceTiming[event.key] = timing
+  if (!recorded && !inSeries) delete occurrenceTiming[event.key]
+  return { ...selection, occurrences, skipped, occurrenceTiming }
 }
 
 /**
@@ -63,14 +88,23 @@ export function withMeetingRecorded(
 export function withSeriesRecorded(
   selection: CalendarSelection,
   seriesId: string,
-  recorded: boolean
+  recorded: boolean,
+  timing?: CalendarTiming
 ): CalendarSelection {
+  const callSeries = (selection.callSeries ?? []).filter((id) => id !== seriesId)
+  if (recorded && timing === 'call') callSeries.push(seriesId)
+  // Changing the timing of an existing series preserves skips and overrides.
+  if (recorded && selection.series.includes(seriesId) && timing) return { ...selection, callSeries }
   const other = (k: string): boolean => seriesOfKey(k) !== seriesId
   const series = selection.series.filter((id) => id !== seriesId)
   if (recorded) series.push(seriesId)
   return {
     ...selection,
     series,
+    callSeries,
+    occurrenceTiming: Object.fromEntries(
+      Object.entries(selection.occurrenceTiming ?? {}).filter(([key]) => other(key))
+    ),
     occurrences: selection.occurrences.filter(other),
     skipped: selection.skipped.filter(other)
   }
@@ -81,6 +115,9 @@ export function pruneSelection(selection: CalendarSelection, now: number): Calen
   const recent = (k: string): boolean => !(startOfKey(k) < now - KEEP_PAST_MS)
   return {
     ...selection,
+    occurrenceTiming: Object.fromEntries(
+      Object.entries(selection.occurrenceTiming ?? {}).filter(([key]) => recent(key))
+    ),
     occurrences: selection.occurrences.filter(recent),
     skipped: selection.skipped.filter(recent)
   }
@@ -103,6 +140,7 @@ export function dueEvent(
       const end = Date.parse(e.end)
       return (
         isRecorded(e, selection) &&
+        calendarTiming(e, selection) === 'clock' &&
         !handled.has(e.key) &&
         start <= now &&
         now < Math.min(end, start + START_GRACE_MS)
@@ -125,7 +163,7 @@ export function nextRecording(
       (e) =>
         isRecorded(e, selection) &&
         Date.parse(e.end) > now &&
-        Date.parse(e.start) + START_GRACE_MS > now
+        (calendarTiming(e, selection) === 'call' || Date.parse(e.start) + START_GRACE_MS > now)
     )
     .sort((a, b) => a.start.localeCompare(b.start))[0]
 }
@@ -144,6 +182,7 @@ export function remindersDue(
     const start = Date.parse(e.start)
     return (
       isRecorded(e, selection) &&
+      calendarTiming(e, selection) === 'clock' &&
       !reminded.has(e.key) &&
       start - REMINDER_LEAD_MS <= now &&
       now < start

@@ -36,6 +36,8 @@ import {
 } from '../components/icons'
 import { cn } from '../components/ui/cn'
 import { ImportRecording } from '../components/ImportRecording'
+import { useCalendar } from '../useCalendar'
+import { CallConfirmation } from '../components/CalendarCall'
 import { TodayMeetings } from '../components/TodayMeetings'
 import { ConsentButton } from '../components/ConsentButton'
 
@@ -50,6 +52,8 @@ export function Home(): JSX.Element {
   const setPendingStart = useApp((s) => s.setPendingStart)
   const projectFilter = useApp((s) => s.projectFilter)
   const setProjectFilter = useApp((s) => s.setProjectFilter)
+  const calendar = useCalendar('home')
+  const offer = calendar.snapshot?.offer
   const call = useApp((s) => s.call)
   const setCall = useApp((s) => s.setCall)
 
@@ -178,12 +182,16 @@ export function Home(): JSX.Element {
         onOverview={project ? () => setOverviewProject(project) : undefined}
       />
 
-      {call && (
-        <CallBanner
-          call={call}
-          onRecord={() => start(title.trim() || strings.home.call.meetingTitle[call])}
-          onDismiss={() => setCall(undefined)}
-        />
+      {offer ? (
+        <CallConfirmation offer={offer} />
+      ) : (
+        call && (
+          <CallBanner
+            call={call}
+            onRecord={() => start(title.trim() || strings.home.call.meetingTitle[call])}
+            onDismiss={() => setCall(undefined)}
+          />
+        )
       )}
 
       <Hero
@@ -196,7 +204,7 @@ export function Home(): JSX.Element {
         onStart={() => start()}
       />
 
-      <TodayMeetings />
+      <TodayMeetings calendar={calendar} />
 
       <section className="mt-7">
         <div className="flex items-center justify-between mb-3">
