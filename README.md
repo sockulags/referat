@@ -129,9 +129,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 
 Download the Windows installer from the [latest release](https://github.com/sockulags/referat/releases/latest).
 
-The installer is not currently code-signed, so Windows SmartScreen may show a warning on
-first launch. The [installation guide](https://github.com/sockulags/referat/wiki/Installation)
-explains the limitation and the exact steps. Windows 10 and 11 are supported.
+Windows 10 and 11 are supported. Older packages may be unsigned or self-signed.
+Check the [installation guide](wiki-content/Installation.md) for publisher and
+timestamp verification. SmartScreen can warn even when a signature is valid.
 
 <p align="center">
   <img src="docs/screenshots/onboarding.png" alt="referat onboarding explaining local and configurable AI processing" width="720">
