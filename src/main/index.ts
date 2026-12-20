@@ -20,6 +20,7 @@ import {
   updateLocalAiComponents
 } from './localAiComponents'
 import { openExternalSafe } from './security'
+import { clearInterruptedImports } from './mediaImport'
 import { recoverPipeline } from './pipeline'
 import { activeRecordingIds, isRecordingActive } from './storage'
 import { getSettings } from './settings'
@@ -305,6 +306,7 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   handleMediaRequests()
   ensureTray()
+  clearInterruptedImports()
   recoverPipeline()
 
   createWindow()

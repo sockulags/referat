@@ -2,7 +2,7 @@
 // The server decodes and concatenates all segment files onto one global
 // timeline, so speaker labels are consistent across the whole meeting.
 
-import { readFile } from 'fs/promises'
+import { openAsBlob } from 'node:fs'
 import { basename } from 'path'
 import type { ConnectionTestResult } from '../../shared/types'
 import type { DiarizationConfig } from '../settings'
@@ -109,8 +109,9 @@ export async function diarize(
   const endpoint = await resolveEndpoint(config)
   const form = new FormData()
   for (const path of audioFilePaths) {
-    const bytes = await readFile(path)
-    form.append('files', new File([bytes], basename(path), { type: 'audio/webm' }))
+    // Keep one request for consistent speaker labels without first buffering
+    // all segments of a long recording in the main process.
+    form.append('files', await openAsBlob(path, { type: 'audio/webm' }), basename(path))
   }
   if (config.recognitionEnabled) form.append('embeddings', 'true')
 

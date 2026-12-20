@@ -87,6 +87,13 @@ crash mid-write can't truncate it and make the meeting vanish from the index.
   rejects files over 25 MB). At transcription time the segments are processed in order and
   concatenated. New recordings use file starts measured on a clock that excludes pauses.
   The timer, live text, bookmarks and playback use the same timeline.
+- **Imported recordings.** The sandboxed renderer reads ranges from a selected
+  WAV, MP3 or MP4 with Mediabunny. Only the primary track is converted to
+  WebM/Opus locally, in independently playable parts with measured timestamps.
+  The main process stages the parts under `meetings/.import-<id>`. A rename
+  publishes a complete meeting as `recorded`. Startup removes abandoned
+  staging directories. A digest of approved destinations guards automatic
+  processing and recovery until the first successful run.
 - **Sequential pipeline.** A single-flight queue runs `transcribe → diarize (optional) →
 summarize` for one meeting at a time. Status transitions
   (`recording → recorded → transcribing → diarizing → summarizing → done`, or `error`) are

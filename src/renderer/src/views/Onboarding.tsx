@@ -53,7 +53,7 @@ function LocalAiHelpLink(): JSX.Element {
 
 export function Onboarding(): JSX.Element {
   const navigate = useApp((s) => s.navigate)
-  const patchSettings = useApp((s) => s.patchSettings)
+  const setSettings = useApp((s) => s.setSettings)
   const settings = useApp((s) => s.settings)
 
   const [step, setStep] = useState(0)
@@ -84,7 +84,9 @@ export function Onboarding(): JSX.Element {
 
   const finish = async (): Promise<void> => {
     await window.api.saveGeneralSettings({ onboardingCompleted: true })
-    patchSettings({ onboardingCompleted: true })
+    // The setup steps persist the actual endpoints in main. The very first
+    // import preview must display those choices, including after skipping.
+    setSettings(await window.api.getSettings())
     navigate('home')
   }
 

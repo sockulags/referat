@@ -94,6 +94,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 ## Features
 
 - Microphone and Windows WASAPI loopback recording
+- **Importera inspelning** on Home previews WAV, MP3 and MP4 files, the meeting date,
+  project, template and processing destinations. Playback and retries use a local audio
+  copy. The original stays untouched.
 - Swedish and multilingual transcription through configurable providers
 - Live text while recording, as a preview of the transcript
 - Private bookmarks (Ctrl+B) and short notes (Ctrl+N) in the recording window. Jump
@@ -215,3 +218,7 @@ planned work are kept in the public [roadmap](https://github.com/sockulags/refer
 ## License
 
 [MIT](LICENSE) © Lucas Skog
+
+File import uses [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8)
+under [MPL 2.0](https://mozilla.org/MPL/2.0/). The [published package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz)
+includes its unmodified source.

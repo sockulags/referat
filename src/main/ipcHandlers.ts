@@ -1,6 +1,6 @@
 // Registers every IPC handler in the RendererApi contract.
 
-import { ipcMain, app, clipboard, BrowserWindow } from 'electron'
+import { ipcMain, app, clipboard, BrowserWindow, dialog } from 'electron'
 import type { QuestionProgressEvent, RendererApi } from '../shared/types'
 import {
   applyDictationSettings,
@@ -10,6 +10,14 @@ import {
   syncDictationGlossary
 } from './dictationService'
 import { IPC, type InvokeName } from './ipc'
+import { importDestinations, importRoutes } from '../shared/mediaImport'
+import {
+  beginImport,
+  writeImportSegment,
+  finishImport,
+  cancelImport,
+  routesHash
+} from './mediaImport'
 import * as storage from './storage'
 import * as settings from './settings'
 import * as speakerProfiles from './speakerProfiles'
@@ -94,6 +102,13 @@ function sendQuestionProgress(event: QuestionProgressEvent): void {
 /** Called after app is ready. Registers all handlers exactly once. */
 export function registerIpcHandlers(): void {
   // ---- Meetings ----
+  handle('beginImport', (options) => beginImport(options))
+  handle('writeImportSegment', (id, start, data) => writeImportSegment(id, start, data))
+  handle('cancelImport', (id) => cancelImport(id))
+  handle('finishImport', (id, duration) => {
+    finishImport(id, duration)
+    enqueue(id)
+  })
   handle('listMeetings', () => storage.listMeetings())
   handle('getMeeting', (id) => storage.getMeeting(id))
   handle('deleteMeeting', (id) => {
@@ -102,7 +117,25 @@ export function registerIpcHandlers(): void {
   })
   handle('searchMeetings', (query, filter) => searchMeetings(query, filter))
   handle('renameMeeting', (id, title) => storage.renameMeeting(id, title))
-  handle('retryPipeline', (id) => retryPipeline(id))
+  handle('retryPipeline', async (id) => {
+    const approved = storage.readMeta(id)?.imported?.routesHash
+    if (approved && approved !== routesHash()) {
+      const current = settings.getSettings()
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        message: 'Inställningarna har ändrats. Använd de här tjänsterna för importen?',
+        detail: importDestinations(current)
+          .map((row) => row.join(' → '))
+          .join('\n'),
+        buttons: ['Avbryt', 'Fortsätt'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (response !== 1 || storage.readMeta(id)?.status !== 'error') return
+      storage.updateMeta(id, { imported: { routesHash: routesHash(importRoutes(current)) } })
+    }
+    retryPipeline(id)
+  })
   handle('resummarize', (id) => resummarize(id))
   handle('openMinutes', (id, sid) => openMinutes(id, sid))
   handle('saveMinutes', (id, sid, edit) => saveMinutes(id, sid, edit))

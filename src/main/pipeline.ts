@@ -3,6 +3,7 @@
 
 import { BrowserWindow } from 'electron'
 import type { PipelineProgressEvent } from '../shared/types'
+import { routesHash } from './mediaImport'
 import { IPC } from './ipc'
 import {
   addSummary,
@@ -285,8 +286,10 @@ async function runCorrection(meetingId: string): Promise<void> {
   if (!transcript || transcript.corrected || transcript.segments.length === 0) return
   const projectId = readMeta(meetingId)?.projectId
   try {
+    // Keep every chunk on the same endpoint even if settings change mid-pass.
+    const config = getSummaryConfig()
     const corrected = await correctTranscript(transcript, (lines) =>
-      summarize(lines, getSummaryConfig(), {
+      summarize(lines, config, {
         promptTemplate: CORRECTION_PROMPT,
         glossary: glossaryPromptBlock(termsForProject(projectId)),
         project: projectPromptBlock(getProject(projectId)),
@@ -462,7 +465,37 @@ async function runActionItems(meetingId: string): Promise<void> {
 
 async function runJob(job: Job): Promise<void> {
   const { meetingId, mode } = job
-  if (!readMeta(meetingId)) return // deleted meanwhile
+  const original = readMeta(meetingId)
+  if (!original) return // deleted meanwhile
+
+  // Imports can be queued for hours or recovered on another day. Check
+  // before each automatic provider step, including after an awaited call.
+  const approved = original.imported?.routesHash
+  const mayContinue = (step: 'transcribe' | 'summarize'): boolean => {
+    if (!approved) return true
+    if (!readMeta(meetingId)) return false
+    if (approved === routesHash()) return true
+    fail(
+      meetingId,
+      step,
+      new UserFacingError(
+        'Tjänsterna för importen har ändrats. Välj Försök igen för att granska dem.'
+      )
+    )
+    return false
+  }
+  if (!mayContinue(mode === 'full' ? 'transcribe' : 'summarize')) return
+
+  if (original.imported && mode === 'full' && !audioSegmentPaths(meetingId).length) {
+    fail(
+      meetingId,
+      'transcribe',
+      new UserFacingError(
+        'Den lokala ljudkopian är ofullständig. Återställ den eller importera originalet på nytt.'
+      )
+    )
+    return
+  }
 
   if (mode === 'add-summary') {
     if (job.request) await runAddSummary(meetingId, job.request)
@@ -508,7 +541,9 @@ async function runJob(job: Job): Promise<void> {
   updateMeta(meetingId, { status: 'summarizing' })
   emit({ meetingId, status: 'summarizing' })
 
+  if (!mayContinue('summarize')) return
   await runCorrection(meetingId)
+  if (!mayContinue('summarize')) return
 
   // Correct misheard terms before summarizing. This also runs for a plain
   // re-summarize, so editing the glossary and pressing "update protocol" is
@@ -524,10 +559,11 @@ async function runJob(job: Job): Promise<void> {
     return
   }
 
+  if (!mayContinue('summarize')) return
   await runActionItems(meetingId)
 
   // Clear any previous error and mark done.
-  updateMeta(meetingId, { status: 'done', error: undefined })
+  updateMeta(meetingId, { status: 'done', error: undefined, ...(approved ? { imported: {} } : {}) })
   emit({ meetingId, status: 'done' })
 }
 

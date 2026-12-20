@@ -97,7 +97,13 @@ let lastQuestionPrompt = ''
 /** The last chat prompt of any kind. */
 let lastChatPrompt = ''
 
+let failNextTranscription = false
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/__fail-next-transcription') {
+    failNextTranscription = true
+    res.end()
+    return
+  }
   if (req.url === '/__last-prompt' || req.url === '/__last-question') {
     res.setHeader('content-type', 'text/plain; charset=utf-8')
     res.end(req.url === '/__last-prompt' ? lastPrompt : lastQuestionPrompt)
@@ -133,7 +139,11 @@ const server = http.createServer((req, res) => {
       if (req.url?.startsWith('/v1/models')) {
         res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-whisper' }, { id: 'mock-llm' }] }))
       } else if (req.url?.startsWith('/v1/audio/transcriptions')) {
-        res.end(JSON.stringify(transcript))
+        if (failNextTranscription) {
+          failNextTranscription = false
+          res.statusCode = 503
+          res.end(JSON.stringify({ error: 'Temporary interruption' }))
+        } else res.end(JSON.stringify(transcript))
       } else if (req.url?.startsWith('/v1/chat/completions')) {
         res.end(
           JSON.stringify({

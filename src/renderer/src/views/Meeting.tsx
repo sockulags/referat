@@ -291,6 +291,7 @@ function MeetingHeader({
       )}
       <div className="mt-1.5 flex items-center gap-3 text-sm text-fg-muted">
         <span>{formatRelativeDate(meeting.createdAt)}</span>
+        {meeting.imported && <span>{strings.importRecording.imported}</span>}
         {meeting.durationSec > 0 && (
           <span className="inline-flex items-center gap-1 tabular-nums">
             <IconClock size={14} />

@@ -202,6 +202,19 @@ async function main() {
   await shot('home-empty')
   assert(await seen('Starta inspelning'), 'onboarding completes -> home shows "Starta inspelning"')
 
+  // The provider selected during onboarding must reach the first preview
+  // immediately, even before a settings visit or restart.
+  await page.locator('input[type="file"]').setInputFiles(fakeAudio)
+  const initialImport = page.getByRole('dialog', { name: 'Importera inspelning' })
+  await initialImport.locator('dl').waitFor()
+  assert(
+    (await initialImport.locator('dd').allTextContents()).filter((t) =>
+      t.includes('localhost:8000')
+    ).length === 2,
+    'first import previews the saved transcription and summary providers'
+  )
+  await initialImport.getByRole('button', { name: 'Avbryt' }).click()
+
   // --- Settings: enable speaker identification against the mock server
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
@@ -1202,6 +1215,150 @@ async function main() {
       prompt.includes('### Veckomöte HR') && prompt.includes('### Uppföljning HR'),
       "the overview is built from both of the project's meeting summaries"
     )
+  }
+
+  // Local imports. The one-second fixtures are synthetic 440 Hz audio (MP3
+  // and AAC) and black video with and without a soundtrack.
+  {
+    await page.keyboard.press('Escape')
+    const originalCount = await page.evaluate(async () => (await window.api.listMeetings()).length)
+    const folder = path.join(userData, 'meetings')
+    const source = path.join(userData, 'Intervju.wav')
+    writeSpeechLikeWav(source, 636)
+    const original = fs.readFileSync(source)
+    const modified = fs.statSync(source).mtimeMs
+    const choose = async (value) => {
+      const picker = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: 'Importera inspelning' }).click()
+      await (await picker).setFiles(value)
+    }
+    const modal = page.getByRole('dialog', { name: 'Importera inspelning' })
+    const launch = modal.getByRole('button', { name: 'Importera och bearbeta' })
+    const cancel = modal.getByRole('button', { name: 'Avbryt' })
+    await choose({ name: 'Trasig.wav', mimeType: 'audio/wav', buffer: original.subarray(0, 20480) })
+    await modal.getByRole('alert').waitFor()
+    assert(!(await launch.count()), 'a corrupt WAV cannot be submitted')
+    await cancel.click()
+    await choose(path.join(HERE, 'fixtures', 'silent.mp4'))
+    await modal.getByRole('alert').waitFor()
+    assert(
+      (await modal.innerText()).includes('saknar ljudspår') && !(await launch.count()),
+      'a video without audio explains why import is unavailable'
+    )
+    await page.keyboard.press('Escape')
+    await choose(source)
+    await launch.click()
+    await modal.getByRole('progressbar').waitFor()
+    await cancel.click()
+    await page.waitForFunction(
+      async (n) => (await window.api.listMeetings()).length === n,
+      originalCount
+    )
+    assert(
+      (await page.evaluate(async () => (await window.api.listMeetings()).length)) === originalCount,
+      'cancelling during conversion creates no meeting'
+    )
+    await choose(source)
+    await launch.waitFor()
+    const project = modal.getByLabel('Projekt', { exact: true })
+    const template = modal.getByLabel('Sammanfattning', { exact: true })
+    await project.selectOption('')
+    await project.selectOption({ label: 'Styrgrupp' })
+    assert(
+      (await template.inputValue()) === 'beslutslogg',
+      'changing project selects its default template'
+    )
+    await template.selectOption({ label: 'Protokoll' })
+    await modal.getByLabel('Mötets titel').fill('Styrelseintervju')
+    await modal.getByLabel('Mötets datum och tid').fill('2026-03-19T13:45')
+    const destinations = await modal.locator('dl').innerText()
+    assert(
+      destinations.includes('localhost:8000') &&
+        destinations.includes('Ljud för transkribering') &&
+        destinations.includes('Text för rättning') &&
+        destinations.includes('Ljud för talare'),
+      'the import preview identifies the audio, voice recognition and text destinations'
+    )
+    assert(
+      (await modal.locator('audio').evaluate(async (a) => {
+        await a.play()
+        a.pause()
+        return a.duration
+      })) === 636,
+      'the source can be previewed locally before submission'
+    )
+    await shot('import-preview')
+    await fetch('http://localhost:8000/__fail-next-transcription', { method: 'POST' })
+    await launch.click()
+    await modal.getByRole('progressbar').waitFor()
+    await shot('import-progress')
+    assert(await seen('Något gick fel', 40000), 'a failed import reaches the existing retry UI')
+    const failed = await page.evaluate(async () =>
+      (await window.api.listMeetings()).find((m) => m.title === 'Styrelseintervju')
+    )
+    assert(
+      failed?.status === 'error' &&
+        failed.durationSec === 636 &&
+        failed.createdAt === new Date('2026-03-19T13:45').toISOString() &&
+        failed.projectId ===
+          (await page.evaluate(
+            async () => (await window.api.listProjects()).find((p) => p.name === 'Styrgrupp').id
+          )) &&
+        failed.templateId === 'protokoll',
+      'the import keeps the selected time, project, template and full duration'
+    )
+    assert(
+      fs.readFileSync(source).equals(original) && fs.statSync(source).mtimeMs === modified,
+      'the selected file was never modified'
+    )
+    fs.unlinkSync(source)
+    await page.getByRole('button', { name: 'Försök igen' }).click()
+    await page.getByText('Transkript', { exact: true }).waitFor({ timeout: 40000 })
+    const imported = await page.evaluate((id) => window.api.getMeeting(id), failed.id)
+    assert(
+      imported.status === 'done' &&
+        imported.audioSegments === 2 &&
+        imported.summaries.length === 1 &&
+        (await page.evaluate(async () => (await window.api.listMeetings()).length)) ===
+          originalCount + 1,
+      'retry uses the local copy, even after removing the original, without duplicating the meeting'
+    )
+    const split = imported.recordingStartsSec[1]
+    assert(
+      split >= 600 && split < 601 && imported.transcript.segments[5].startSec === split + 6,
+      'the second transcript part is offset by the measured boundary, including trailing silence'
+    )
+    await page.getByText('Transkript', { exact: true }).click()
+    await page.getByRole('button', { name: 'Spela från 10:06' }).click()
+    assert(
+      await seen('10:06 / 10:36', 5000),
+      'jumping into the second part plays on the shared timeline'
+    )
+    await shot('import-playback')
+    assert(
+      !fs.readdirSync(folder).some((name) => name.startsWith('.import-')),
+      'no staging folders remain'
+    )
+    for (const ext of ['mp3', 'mp4']) {
+      await page.getByRole('button', { name: 'Hem', exact: true }).click()
+      await choose(path.join(HERE, 'fixtures', 'tone.' + ext))
+      await modal.getByLabel('Mötets titel').fill('Ton ' + ext)
+      await launch.click()
+      await page.getByText('Importerad', { exact: true }).waitFor({ timeout: 15000 })
+      const meeting = await page.evaluate(
+        async (title) => (await window.api.listMeetings()).find((m) => m.title === title),
+        'Ton ' + ext
+      )
+      const part = fs.readFileSync(path.join(folder, meeting.id, 'audio.webm'))
+      assert(
+        part.includes('A_OPUS') &&
+          !part.includes('PRIVATE-VIDEO-TAG') &&
+          !part.includes('V_MPEG') &&
+          meeting.durationSec > 0.95 &&
+          meeting.durationSec < 1.2,
+        ext + ' becomes Opus audio without video or original tags'
+      )
+    }
   }
 
   console.log('CONSOLE_ERRORS:', JSON.stringify(consoleErrors, null, 2))

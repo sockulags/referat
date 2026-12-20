@@ -5,6 +5,10 @@ import type { RendererApi } from '../shared/types'
 
 export const IPC = {
   // Meetings
+  beginImport: 'import:begin',
+  writeImportSegment: 'import:segment',
+  finishImport: 'import:finish',
+  cancelImport: 'import:cancel',
   listMeetings: 'meetings:list',
   getMeeting: 'meetings:get',
   deleteMeeting: 'meetings:delete',
