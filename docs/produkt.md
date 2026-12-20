@@ -56,6 +56,28 @@ Wizarden går att hoppa över och nås igen från inställningar.
 5. Startsidan listar tidigare möten med statuschip: Inspelad / Transkriberad / Klar /
    Fel (med "försök igen").
 
+### Importera en befintlig inspelning
+
+Välj **Importera inspelning** bredvid **Tidigare möten** på Hem. Välj en WAV-,
+MP3- eller MP4-fil och förhandslyssna. Kontrollera titel och tid, särskilt
+för inspelningar som har kopierats eller exporterats i efterhand. Tidpunkten
+föreslås från filens senaste ändring och används bland annat för relativa
+deadlines. Det valda projektets standardmall föreslås vid projektbyte.
+Projekt, mall och datum kan ändras före start.
+
+Granska vart ljud och text går innan du väljer **Importera och bearbeta**.
+Samma inställningar för talare, transkribering och sammanfattning gäller som
+för en ny inspelning. Referat förbereder en lokal ljudkopia. **Avbryt** under
+kopieringen lämnar inga möten i listan. Om du stänger appen i det steget
+väljer du filen på nytt. När mötet syns i listan kan bearbetningen återupptas
+utan originalfilen. Vid fel använder du **Försök igen** på det befintliga mötet.
+Att starta en separat import skapar ett nytt möte.
+
+Referat använder huvudljudspåret från dess början. Video, övriga ljudspår
+och inbäddade taggar följer inte med. Om filen saknar ett läsbart ljudspår,
+prova att exportera ljudet till WAV. Radering av mötet tar bort den lokala
+kopian. Originalfilen lämnas alltid orörd.
+
 ### Actionpunkter: rätta och lämna över
 
 referat är ett protokollverktyg, inte ett ärendesystem. Pipelinen tar fram mötets

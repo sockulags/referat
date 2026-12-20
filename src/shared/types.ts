@@ -8,6 +8,7 @@ import type {
   RewriteRequest,
   ExportPreview
 } from './minutes'
+import type { ImportOptions } from './mediaImport'
 import type { RecordingNote } from './recordingNotes'
 import type { Evidence } from './evidence'
 import type { LevelEnvelope } from './levels'
@@ -25,6 +26,8 @@ export interface MeetingMeta {
   /** Measured file boundaries on the pause-adjusted capture clock. */
   recordingStartsSec?: number[]
   status: MeetingStatus
+  /** Only the approved routes' digest is retained during automatic processing. */
+  imported?: { routesHash?: string }
   /**
    * Template chosen when the recording started, used for the summary the
    * pipeline produces on its own. Absent on meetings recorded before templates
@@ -621,6 +624,10 @@ export interface ProjectPatch {
 
 export interface RendererApi {
   // Meetings
+  beginImport(options: ImportOptions): Promise<string>
+  writeImportSegment(id: string, startSec: number, data: ArrayBuffer): Promise<void>
+  finishImport(id: string, durationSec: number): Promise<void>
+  cancelImport(id: string): Promise<void>
   listMeetings(): Promise<MeetingMeta[]>
   getMeeting(id: string): Promise<MeetingDetail | null>
   deleteMeeting(id: string): Promise<void>

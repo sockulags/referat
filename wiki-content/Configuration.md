@@ -56,6 +56,26 @@ recording once you stop, with the same quality as before.
 - **Glossary** — your [glossary](#glossary) corrections apply to the live text too.
 - **Nothing is stored** — the live text disappears when you stop.
 
+### Import an existing recording
+
+On Home, choose **Importera inspelning** beside the meeting list. Select one WAV,
+MP3 or MP4, listen locally and check the title and meeting time. The suggested
+time is the file's last modification time. Set the actual meeting date so that
+relative deadlines have the right reference. Choose a project and template,
+then review where the audio and text will be processed.
+
+**Importera och bearbeta** creates a local copy of the primary audio track.
+You can cancel during conversion. If the app closes at this stage, select
+the file again. Once the meeting appears, use **Försök igen** on that meeting
+after a processing failure, even if the original has moved. Starting a new
+import creates another meeting. If processing destinations have changed,
+review them again when retrying.
+
+Playback starts at the beginning of the audio track. Video and embedded
+tags stay in the original file. Codec support depends on Electron. If an
+audio track cannot be read, try exporting it to a PCM WAV. Deleting the
+meeting leaves the original intact.
+
 ### Private bookmarks and notes
 
 With the recording window active, use **Ctrl+B** to add a bookmark or **Ctrl+N**

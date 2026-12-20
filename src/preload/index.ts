@@ -28,6 +28,10 @@ function listen<T>(channel: string): (cb: (e: T) => void) => () => void {
 
 const api: RendererApi = {
   // Meetings
+  beginImport: invoke('beginImport'),
+  writeImportSegment: invoke('writeImportSegment'),
+  finishImport: invoke('finishImport'),
+  cancelImport: invoke('cancelImport'),
   listMeetings: invoke('listMeetings'),
   getMeeting: invoke('getMeeting'),
   deleteMeeting: invoke('deleteMeeting'),

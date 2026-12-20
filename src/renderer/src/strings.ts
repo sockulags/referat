@@ -6,6 +6,27 @@ export const strings = {
     name: 'referat'
   },
 
+  importRecording: {
+    open: 'Importera inspelning',
+    choose: 'Välj WAV, MP3 eller MP4',
+    change: 'Byt fil',
+    checking: 'Kontrollerar ljudspåret…',
+    invalid: 'Filen går inte att läsa. Välj en hel inspelning i WAV, MP3 eller MP4.',
+    silent: 'Filen saknar ljudspår. Välj en inspelning med ljud.',
+    unsupported: 'Ljudformatet stöds inte. Prova att spara ljudet som WAV eller MP3.',
+    listen: 'Förhandslyssna på inspelningen',
+    title: 'Mötets titel',
+    date: 'Mötets datum och tid',
+    invalidDate: 'Ange ett giltigt datum och klockslag.',
+    project: 'Projekt',
+    start: 'Importera och bearbeta',
+    preparing: 'Förbereder…',
+    local: 'Kopierar ljudet lokalt',
+    hint: 'Kontrollera mötestiden som föreslagits från filens ändringsdatum. Referat sparar en kopia av ljudspåret. Originalfilen lämnas orörd.',
+    failed:
+      'Importen misslyckades. Kontrollera filen, ledigt utrymme och inställningarna och försök igen.',
+    imported: 'Importerad'
+  },
   notes: {
     title: 'Mina anteckningar',
     private: 'Privata anteckningar',

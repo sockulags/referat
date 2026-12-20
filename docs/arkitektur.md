@@ -102,6 +102,33 @@ MediaRecorder ger webm/opus. OpenAI:s transcriptions-API accepterar webm direkt.
 Skicka webm som default. Chunka långa möten (>ca 20 MB) i segment vid transkribering
 (spela in i segment om N minuter redan från början — förenklar och gör pipelinen robust).
 
+## Import av WAV, MP3 och MP4
+
+- Filväljaren ger den isolerade renderaren en läsbar `File`. Förhandslyssning
+  använder en tillfällig blob-adress, tillåten enbart för media. Sökvägen
+  behövs aldrig i huvudprocessen. Filnamnet utan ändelse föreslås som titel.
+- `audio/importAudio.ts` laddar Mediabunny vid filval. En `BlobSource` läser
+  intervall ur filen. WebCodecs och Mediabunny avkodar huvudljudspåret och
+  skapar WebM/Opus i mono, 48 kHz och 64 kbit/s. En komprimerad del i taget
+  skickas via IPC. Inga videorutor, inbäddade taggar eller mikrofonprofiler
+  skapas vid konverteringen. En import har ingen separat nivåkurva per källa.
+- Första avkodade ljudprovet är nollpunkten. Delar bryts vid första ljudblocket
+  efter cirka tio minuter. Uppmätta gränser sparas i `recordingStartsSec` och
+  används vid såväl transkribering som uppspelning. Större hopp i tidslinjen
+  avbryter importen. Talaridentifiering skickar ljuddelarna i samma anrop med
+  filbaserade blobbar så att huvudprocessen slipper läsa allt till minnet.
+- `main/mediaImport.ts` skriver under `meetings/.import-<id>`. Huvudprocessen
+  validerar projekt, mall och mottagare före och efter konvertering. Först
+  när alla delar finns skrivs `meta.json` med status `recorded`. Ett namnbyte
+  gör mötet synligt för den vanliga kön. Avbrutna kopior rensas vid avbrott
+  och nästa start. En saknad del spärrar uppspelning och ny transkribering
+  så att senare tal aldrig kopplas till fel fil.
+- Under den första bearbetningen jämförs en kontrollsumma av mottagarna
+  med aktuella inställningar, även efter omstart. Om en tjänst eller valet
+  av röstigenkänning ändras krävs ett nytt aktivt val vid **Försök igen**.
+  Kontrollsumman tas bort när jobbet är klart. Redan startade anrop kan
+  slutföras hos den tidigare valda tjänsten.
+
 ## Talardiarisering ("vem sa vad")
 
 Diarisering är en **valfri provider** vid sidan av transkriberingen, avstängd som

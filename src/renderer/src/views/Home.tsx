@@ -35,6 +35,7 @@ import {
   IconSettings
 } from '../components/icons'
 import { cn } from '../components/ui/cn'
+import { ImportRecording } from '../components/ImportRecording'
 import { ConsentButton } from '../components/ConsentButton'
 
 export function Home(): JSX.Element {
@@ -163,7 +164,7 @@ export function Home(): JSX.Element {
 
   const doRetry = async (id: string): Promise<void> => {
     await window.api.retryPipeline(id)
-    setMeetings((prev) => prev.map((m) => (m.id === id ? { ...m, status: 'transcribing' } : m)))
+    await load()
   }
 
   return (
@@ -195,14 +196,24 @@ export function Home(): JSX.Element {
         onStart={() => start()}
       />
 
-      <section className="mt-12">
-        <h2
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-sm font-semibold text-fg-muted uppercase tracking-wide mb-3"
-        >
-          {strings.home.previousMeetings}
-        </h2>
+      <section className="mt-9">
+        <div className="flex items-center justify-between mb-3">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-sm font-semibold text-fg-muted uppercase tracking-wide"
+          >
+            {strings.home.previousMeetings}
+          </h2>
+          {settings && !loading && (
+            <ImportRecording
+              project={project}
+              projects={projects}
+              templateId={templateId}
+              settings={settings}
+            />
+          )}
+        </div>
 
         {loading ? (
           <MeetingSkeletons />
