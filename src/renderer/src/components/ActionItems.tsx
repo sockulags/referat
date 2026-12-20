@@ -1,3 +1,4 @@
+import { ClaimDetails } from './ReviewText'
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { ActionItem, MeetingDetail } from '../../../shared/types'
@@ -68,7 +69,9 @@ export function ActionItems({
     pending.current = { items: next, timer: setTimeout(() => void flush.current(), SAVE_DELAY_MS) }
   }
   const update = (id: string, patch: Partial<ActionItem>): void =>
-    change((draft ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item)))
+    change(
+      (draft ?? []).map((item) => (item.id === id ? { ...item, ...patch, edited: true } : item))
+    )
   const remove = (id: string): void => change((draft ?? []).filter((item) => item.id !== id))
   const add = (): void => {
     const item: ActionItem = { id: crypto.randomUUID(), text: '', owner: '', due: '' }
@@ -150,6 +153,7 @@ export function ActionItems({
                   <ActionItemRow
                     key={item.id}
                     item={item}
+                    meeting={meeting}
                     peopleListId={peopleListId}
                     autoFocus={item.id === focusId}
                     onChange={(patch) => update(item.id, patch)}
@@ -182,6 +186,7 @@ export function ActionItems({
 
 function ActionItemRow({
   item,
+  meeting,
   peopleListId,
   autoFocus,
   onChange,
@@ -189,6 +194,7 @@ function ActionItemRow({
   onPlayFrom
 }: {
   item: ActionItem
+  meeting: MeetingDetail
   peopleListId: string
   autoFocus: boolean
   onChange: (patch: Partial<ActionItem>) => void
@@ -231,22 +237,19 @@ function ActionItemRow({
           aria-label={strings.meeting.actionItemDueLabel}
           className={`${inputClass} w-40`}
         />
-        {item.atSec !== undefined &&
-          (onPlayFrom ? (
-            <button
-              type="button"
-              onClick={() => onPlayFrom(item.atSec ?? 0)}
-              aria-label={strings.meeting.playFrom(formatTimestamp(item.atSec))}
-              className="tabular-nums text-accent underline-offset-2 hover:underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {strings.meeting.actionItemAt(formatTimestamp(item.atSec))}
-            </button>
-          ) : (
-            <span className="tabular-nums">
-              {strings.meeting.actionItemAt(formatTimestamp(item.atSec))}
-            </span>
-          ))}
+        {item.atSec !== undefined && !item.evidence && (
+          <span>
+            {strings.evidence.approximate} {formatTimestamp(item.atSec)}
+          </span>
+        )}
       </div>
+      <ClaimDetails
+        meeting={meeting}
+        evidence={item.evidence}
+        edited={item.edited}
+        claim={item.evidence?.claims[0]}
+        onPlayFrom={onPlayFrom}
+      />
     </li>
   )
 }

@@ -1,3 +1,4 @@
+import { ReviewText } from './ReviewText'
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import type { MeetingDetail, MeetingQuestion } from '../../../shared/types'
@@ -25,9 +26,11 @@ interface Pending {
  */
 export function QuestionsTab({
   meeting,
+  onPlayFrom,
   onChanged,
   onSummaryStarted
 }: {
+  onPlayFrom?: (sec: number) => void
   meeting: MeetingDetail
   onChanged: () => Promise<void>
   /** A template was chosen; its summary is on its way. */
@@ -119,7 +122,8 @@ export function QuestionsTab({
           {questions.map((q) => (
             <QuestionItem
               key={q.id}
-              meetingId={meetingId}
+              meeting={meeting}
+              onPlayFrom={onPlayFrom}
               item={q}
               // Saved, unless that summary has been deleted since.
               saved={!!q.savedAs && meeting.summaries.some((s) => s.id === q.savedAs)}
@@ -226,12 +230,14 @@ function QuestionText({ text }: { text: string }): JSX.Element {
 }
 
 function QuestionItem({
-  meetingId,
+  meeting,
+  onPlayFrom,
   item,
   saved,
   onSaved
 }: {
-  meetingId: string
+  meeting: MeetingDetail
+  onPlayFrom?: (sec: number) => void
   item: MeetingQuestion
   saved: boolean
   onSaved: (marked: MeetingQuestion) => Promise<void>
@@ -249,7 +255,7 @@ function QuestionItem({
   const save = async (): Promise<void> => {
     setSaving(true)
     try {
-      const marked = await window.api.saveAnswerAsSummary(meetingId, item.id)
+      const marked = await window.api.saveAnswerAsSummary(meeting.id, item.id)
       toast(strings.meeting.questionSaved)
       await onSaved(marked)
     } catch {
@@ -264,7 +270,13 @@ function QuestionItem({
       <QuestionText text={item.question} />
       <Card className="px-6 py-5">
         <div className="text-[15px]" data-testid="question-answer">
-          <Markdown source={item.answer} />
+          <ReviewText
+            source={item.answer}
+            meeting={meeting}
+            evidence={item.evidence}
+            edited={item.edited}
+            onPlayFrom={onPlayFrom}
+          />
         </div>
       </Card>
       <div className="flex flex-wrap gap-2">

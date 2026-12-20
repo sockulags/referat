@@ -1,6 +1,7 @@
 // Shared types for the IPC contract between main, preload and renderer.
 // This file is the single source of truth — both sides import from here.
 
+import type { Evidence } from './evidence'
 import type { LevelEnvelope } from './levels'
 
 // ---------- Meetings ----------
@@ -32,6 +33,10 @@ export interface MeetingMeta {
 }
 
 export interface TranscriptSegment {
+  /** Stable across edits. A fresh transcription gets new identities. */
+  id?: string
+  /** Start supplied by the transcriber, not synthesized for plain text. */
+  timed?: boolean
   startSec: number
   endSec: number
   text: string
@@ -126,6 +131,8 @@ export interface SummaryTemplate {
 
 /** One generated summary of a meeting. The markdown lives in its own file. */
 export interface MeetingSummary {
+  evidence?: Evidence
+  edited?: boolean
   id: string
   /** File inside the meeting folder, e.g. 'protocol-uppfoljningsmejl.md'. */
   fileName: string
@@ -146,17 +153,20 @@ export interface MeetingSummary {
  * other tools and does not track them, so there is no status.
  */
 export interface ActionItem {
+  evidence?: Evidence
+  edited?: boolean
   id: string
   text: string
   /** Who does it, as named in the meeting. '' when it was not said. */
   owner: string
   /** Due date as YYYY-MM-DD. '' when none was mentioned. */
   due: string
-  /** Where in the recording it was agreed, in seconds. */
+  /** Legacy, approximate model time. Never used as evidence. */
   atSec?: number
 }
 
 export interface MeetingDetail extends MeetingMeta {
+  transcriptRevision?: string
   transcript?: Transcript
   /** Every summary generated for this meeting, oldest first. */
   summaries: MeetingSummary[]
@@ -455,6 +465,8 @@ export interface PipelineProgressEvent {
 
 /** One question asked in the meeting's Fråga tab, with the answer it got. */
 export interface MeetingQuestion {
+  evidence?: Evidence
+  edited?: boolean
   id: string
   question: string
   /** Markdown. */

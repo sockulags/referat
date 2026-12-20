@@ -1,4 +1,9 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+import { readClaims, revision } from './evidence'
+import { saveAnswerAsSummary } from './questions'
+import { parseActionItems, saveActionItems } from './actionItems'
+import { playable, resolveClaim } from '../shared/evidence'
+import { examples } from './evaluation/swedish'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,6 +16,7 @@ import {
   deleteMeeting,
   deleteSummary,
   dismissSpeakerSuggestion,
+  getMeeting,
   listMeetings,
   listSummaries,
   markQuestionSaved,
@@ -55,8 +61,8 @@ function baseTranscript(): Transcript {
     language: 'sv',
     text: 'A B',
     segments: [
-      { startSec: 0, endSec: 5, text: 'A', speaker: 'S1' },
-      { startSec: 5, endSec: 10, text: 'B', speaker: 'S2' }
+      { id: 'first', startSec: 0, endSec: 5, text: 'A', speaker: 'S1' },
+      { id: 'second', startSec: 5, endSec: 10, text: 'B', speaker: 'S2' }
     ],
     speakers: { S1: 'Talare 1', S2: 'Talare 2' },
     speakerEmbeddings: { S1: [1, 0], S2: [0, 1] },
@@ -381,5 +387,98 @@ describe('meta cache', () => {
     deleteMeeting(m.id)
     expect(readMeta(m.id)).toBeNull()
     expect(listMeetings().some((x) => x.id === m.id)).toBe(false)
+  })
+})
+
+describe('reviewing saved material', () => {
+  const example = examples[1]
+  const dir = join(userData, 'meetings', MEETING_ID)
+  const source = (): ReturnType<typeof readClaims> =>
+    readClaims(
+      MEETING_ID,
+      example.transcript,
+      'Piloten flyttas till 19 juni. [[beslut|referat|ok|3,6]]'
+    )
+  beforeEach(() => {
+    writeFileSync(join(dir, 'meta.json'), JSON.stringify({ ...example.meta, id: MEETING_ID }))
+    writeTranscript(MEETING_ID, example.transcript)
+  })
+
+  it('uses the same evidence in history and saved answers even after deleting audio', () => {
+    const audio = join(dir, 'audio.webm')
+    writeFileSync(audio, 'fixture')
+    const { markdown, evidence } = source()
+    const q = addQuestion(MEETING_ID, 'När?', markdown, evidence)
+    saveAnswerAsSummary(MEETING_ID, q.id)
+    expect(readQuestions(MEETING_ID)[0].evidence).toEqual(evidence)
+    expect(listSummaries(MEETING_ID)[0].evidence).toEqual(evidence)
+    const segment = example.transcript.segments[2]
+    expect(playable(getMeeting(MEETING_ID)!, segment)).toBe(true)
+    rmSync(audio)
+    const meeting = getMeeting(MEETING_ID)!
+    expect(playable(meeting, segment)).toBe(false)
+    expect(resolveClaim(meeting, evidence, evidence.claims[0]).excerpts).toHaveLength(2)
+    rmSync(join(dir, 'transcript.json'))
+    expect(resolveClaim(getMeeting(MEETING_ID)!, evidence, evidence.claims[0]).missing).toBe(2)
+  })
+
+  it('replaces generated references, but forks rather than overwriting a manual edit', () => {
+    const original = addSummary(MEETING_ID, {
+      templateName: 'Protokoll',
+      templateId: 'protokoll',
+      focus: '',
+      ...source()
+    })
+    const revised = readClaims(
+      MEETING_ID,
+      example.transcript,
+      'Nattdrift avslogs. [[avslag|referat|ok|1,2]]'
+    )
+    updateSummaryMarkdown(MEETING_ID, original.id, revised.markdown, undefined, revised.evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([revised])
+    writeFileSync(join(dir, original.fileName), 'Min text')
+    updateSummaryMarkdown(MEETING_ID, original.id, original.markdown, undefined, original.evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([
+      { edited: true, markdown: 'Min text' },
+      source()
+    ])
+  })
+
+  it('keeps main-owned references when the owner is corrected and rejects renderer metadata', () => {
+    const [item] = parseActionItems(
+      '[{"text":"Rapport","owner":"Anna","sources":[4,5]}]',
+      MEETING_ID,
+      example.transcript
+    )
+    writeActionItems(MEETING_ID, [item])
+    saveActionItems(MEETING_ID, [
+      { ...item, owner: 'Anne Berg', evidence: { meetingId: 'wrong' }, atSec: 11 }
+    ])
+    const [saved] = readActionItems(MEETING_ID)!
+    expect(saved).toMatchObject({ owner: 'Anne Berg', edited: true, evidence: item.evidence })
+    expect(saved.atSec).toBeUndefined()
+  })
+
+  it('reads legacy files without writing, retains identity through rename and preserves the old protocol', () => {
+    const path = join(dir, 'transcript.json')
+    const legacy = {
+      ...example.transcript,
+      segments: example.transcript.segments.map((s) => ({ ...s, id: undefined, timed: undefined }))
+    }
+    writeFileSync(path, JSON.stringify(legacy))
+    writeFileSync(join(dir, 'protocol.md'), 'Manuellt')
+    const t = readTranscript(MEETING_ID)!
+    expect(t.segments[0].id).toBeTruthy()
+    expect(readTranscript(MEETING_ID)).toEqual(t)
+    renameSpeaker(MEETING_ID, 'A', 'Ann')
+    const next = readTranscript(MEETING_ID)!
+    expect(next.segments[0].id).toBe(t.segments[0].id)
+    expect(revision(next)).not.toBe(revision(t))
+    const { markdown, evidence } = readClaims(MEETING_ID, next, 'Rapport [[uppgift|referat|ok|4]]')
+    updateSummaryMarkdown(MEETING_ID, 'legacy', markdown, undefined, evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([
+      { markdown: 'Manuellt' },
+      { markdown, evidence }
+    ])
   })
 })

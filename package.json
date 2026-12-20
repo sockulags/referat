@@ -13,6 +13,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "test": "npm run test:unit",
     "test:unit": "vitest run",
+    "eval:sv": "vitest run --config vitest.eval.config.ts --reporter=verbose",
     "test:e2e": "node e2e/runner.mjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",

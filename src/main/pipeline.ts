@@ -36,8 +36,7 @@ import {
   isDefaultSpeakerName,
   matchSpeakerProfiles,
   mergeDiarization,
-  RECOGNITION_THRESHOLD,
-  speakerAttributedText
+  RECOGNITION_THRESHOLD
 } from './diarize'
 import { profilesWithEmbeddings, upsertProfile } from './speakerProfiles'
 import {
@@ -53,6 +52,8 @@ import { addProjectSummary, buildProjectInput, PROJECT_OVERVIEW_PROMPT } from '.
 import { extractActionItems, needsActionItems } from './actionItems'
 import { splitSummaryKind } from './summaryKind'
 import { ANSWER_TEMPLATE_ID, AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
+import { numberedTranscript, readClaims, SOURCE_INSTRUCTIONS } from './evidence'
+import type { Evidence } from '../shared/evidence'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
@@ -331,57 +332,74 @@ async function generateSummaryText(
   transcript: Transcript,
   template: SummaryTemplate,
   focus: string
-): Promise<{ markdown: string; kind?: string }> {
-  // With speakers merged in, the prompt gets speaker-attributed text
-  // ("Anna: …"); without speakers this is exactly transcript.text.
-  const answer = await summarize(speakerAttributedText(transcript), getSummaryConfig(), {
-    promptTemplate: template.promptTemplate,
+): Promise<{ markdown: string; kind?: string; evidence: Evidence }> {
+  const answer = await summarize(numberedTranscript(transcript), getSummaryConfig(), {
+    promptTemplate: SOURCE_INSTRUCTIONS + '\n\n' + template.promptTemplate,
     glossary: glossaryPromptBlock(termsForProject(readMeta(meetingId)?.projectId)),
     project: projectPromptBlock(getProject(readMeta(meetingId)?.projectId)),
     focus
   })
-  const { markdown, kind } =
+  if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte längre')
+  const { markdown: raw, kind } =
     template.id === AUTOMATIC_TEMPLATE_ID ? splitSummaryKind(answer) : { markdown: answer }
+  const { markdown, evidence } = readClaims(meetingId, transcript, raw)
   if (!markdown.trim()) {
     throw new UserFacingError(
       'Modellen gav ett tomt svar. Prova en annan modell i inställningarna — resonerande modeller fungerar ofta sämre för protokoll.'
     )
   }
-  return { markdown, kind }
+  return { markdown, kind, evidence }
 }
 
 /**
- * Redo every summary the meeting already has, in place. After a speaker rename
- * or a glossary edit they are all equally stale, so updating only one of them
- * would leave the rest quietly wrong. A meeting with no summaries yet — the
- * normal first run — gets one from the template chosen when recording started.
+ * Refresh generated summaries, preserving manual versions and saved answers.
+ * The first pass uses the template chosen when recording started.
  */
 async function runSummaries(meetingId: string, transcript: Transcript): Promise<void> {
   // A saved answer has no template to redo it from, so it stays as it is.
   const existing = listSummaries(meetingId).filter((s) => s.templateId !== ANSWER_TEMPLATE_ID)
   if (existing.length === 0) {
     const template = getSummaryTemplate(readMeta(meetingId)?.templateId)
-    const { markdown, kind } = await generateSummaryText(meetingId, transcript, template, '')
+    const { markdown, kind, evidence } = await generateSummaryText(
+      meetingId,
+      transcript,
+      template,
+      ''
+    )
     addSummary(meetingId, {
       templateId: template.id,
       templateName: template.name,
       focus: '',
       kind,
+      evidence,
       markdown
     })
     return
   }
   for (const summary of existing) {
+    // A previous refresh may already have created a new copy alongside
+    // an unversioned or edited document. Only refresh the generated copy.
+    if (
+      (!summary.evidence || summary.edited) &&
+      existing.some(
+        (other) =>
+          other.evidence &&
+          !other.edited &&
+          other.templateId === summary.templateId &&
+          other.focus === summary.focus
+      )
+    )
+      continue
     // The template may have been renamed, edited or deleted since; falling back
     // to the default beats refusing to refresh the summary at all.
     const template = getSummaryTemplate(summary.templateId)
-    const { markdown, kind } = await generateSummaryText(
+    const { markdown, kind, evidence } = await generateSummaryText(
       meetingId,
       transcript,
       template,
       summary.focus
     )
-    updateSummaryMarkdown(meetingId, summary.id, markdown, kind)
+    updateSummaryMarkdown(meetingId, summary.id, markdown, kind, evidence)
   }
 }
 
@@ -397,7 +415,7 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
     const transcript = readTranscript(meetingId)
     if (!transcript) throw new UserFacingError('Transkript saknas — kan inte sammanfatta')
     const template = getSummaryTemplate(request.templateId)
-    const { markdown, kind } = await generateSummaryText(
+    const { markdown, kind, evidence } = await generateSummaryText(
       meetingId,
       transcript,
       template,
@@ -408,6 +426,7 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
       templateName: template.name,
       focus: request.focus,
       kind,
+      evidence,
       markdown
     })
   } catch (err) {
@@ -426,8 +445,8 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
  * hand. A failure is a warning: the protocol is there, and the meeting view
  * offers to try again.
  */
-async function runActionItems(meetingId: string, mode: JobMode): Promise<void> {
-  if (mode !== 'full' && !needsActionItems(meetingId)) return
+async function runActionItems(meetingId: string): Promise<void> {
+  if (!needsActionItems(meetingId)) return
   try {
     await extractActionItems(meetingId)
   } catch (err) {
@@ -503,7 +522,7 @@ async function runJob(job: Job): Promise<void> {
     return
   }
 
-  await runActionItems(meetingId, mode)
+  await runActionItems(meetingId)
 
   // Clear any previous error and mark done.
   updateMeta(meetingId, { status: 'done', error: undefined })

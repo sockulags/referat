@@ -19,15 +19,15 @@ const transcript = {
 
 const protocol = `## Sammanfattning
 
-Mötet gick igenom kvartalets rekryteringar och planeringen inför introduktionsdagen. Diskussionen var kort och beslutsinriktad.
+Mötet gick igenom kvartalets rekryteringar och planeringen inför introduktionsdagen. Diskussionen var kort och beslutsinriktad. [[uppgift|referat|ok|1,3]]
 
 ## Beslut
 
-- Introduktionsdagen flyttas till den 15:e.
+- Introduktionsdagen flyttas till den 15:e. [[beslut|referat|ok|3]]
 
 ## Öppna frågor
 
-- Policyn för distansarbete bordlades till nästa möte.`
+- Policyn för distansarbete bordlades till nästa möte. [[uppgift|referat|ok|4]]`
 
 // Matches the mock transcript segments, so merged speakers become S1/S2 alternating.
 // Embeddings are constant across requests so recognition can be exercised
@@ -48,7 +48,7 @@ const diarization = {
 }
 
 // What the model answers when asked for action items (see src/main/actionItems.ts).
-const actionItems = [{ text: 'Ta fram en ny annonsmall', owner: 'Anna', due: '', at: '0:06' }]
+const actionItems = [{ text: 'Ta fram en ny annonsmall', owner: 'Anna', due: '', sources: [2] }]
 
 /** Whether a chat prompt asks for action items rather than a summary. */
 function asksForActionItems(prompt) {
@@ -59,6 +59,7 @@ function asksForActionItems(prompt) {
 function summaryAnswer(prompt) {
   if (asksForCorrection(prompt)) return correction(prompt)
   if (asksAQuestion(prompt)) return questionAnswer(prompt)
+  if (!prompt.includes('[[typ|form')) return protocol.replace(/ \[\[.*?\]\]/g, '')
   return prompt.includes('Skriv typen på första raden') ? `Typ: Möte med beslut\n\n${protocol}` : protocol
 }
 
@@ -83,7 +84,7 @@ function asksAQuestion(prompt) {
 function questionAnswer(prompt) {
   const question = prompt.split('Fråga: ').at(-1) ?? ''
   return question.includes('Anna')
-    ? 'Anna tar fram en ny annonsmall till fredag (runt 0:06).'
+    ? 'Anna tar fram en ny annonsmall till fredag. [[åtagande|referat|ok|2]]'
     : 'Det nämndes inte i inspelningen.'
 }
 

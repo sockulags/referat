@@ -9,7 +9,7 @@ import type {
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
-import { Markdown } from '../components/Markdown'
+import { ReviewText } from '../components/ReviewText'
 import { ProgressSteps } from '../components/ui/ProgressSteps'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -160,6 +160,7 @@ export function Meeting(): JSX.Element {
           {questionsOpened && (
             <div hidden={tab !== 'questions'}>
               <QuestionsTab
+                onPlayFrom={playFrom}
                 meeting={meeting}
                 onChanged={load}
                 onSummaryStarted={async () => {
@@ -507,7 +508,14 @@ function ProtocolTab({
 
           <Card className="px-8 py-9 sm:px-10">
             <article className="mx-auto max-w-[70ch] text-[15px]">
-              <Markdown source={selected.markdown} />
+              <ReviewText
+                key={selected.id}
+                source={selected.markdown}
+                meeting={meeting}
+                evidence={selected.evidence}
+                edited={selected.edited}
+                onPlayFrom={onPlayFrom}
+              />
             </article>
           </Card>
         </>

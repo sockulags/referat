@@ -143,6 +143,7 @@ function buildTranscript(
 
   if (Array.isArray(data.segments) && data.segments.length > 0) {
     const segments: TranscriptSegment[] = data.segments.map((s) => ({
+      timed: typeof s.start === 'number' && s.start >= 0,
       startSec: typeof s.start === 'number' ? s.start : 0,
       endSec: typeof s.end === 'number' ? s.end : durationSec,
       text: (s.text ?? '').trim()
@@ -263,9 +264,9 @@ export async function transcribe(
     if (!language) language = part.language
     for (const seg of part.segments) {
       segments.push({
+        ...seg,
         startSec: seg.startSec + offset,
-        endSec: seg.endSec + offset,
-        text: seg.text
+        endSec: seg.endSec + offset
       })
     }
     if (part.text) texts.push(part.text)

@@ -3,6 +3,8 @@
 // questions.json and one protocol-<mall>.md per generated summary.
 // The folder listing is the index — no database.
 
+import { actionTarget, checked, identify, revision } from './evidence'
+import type { Evidence } from '../shared/evidence'
 import { app } from 'electron'
 import { join } from 'path'
 import {
@@ -242,14 +244,14 @@ export function listMeetings(): MeetingMeta[] {
 
 export function readTranscript(id: string): Transcript | undefined {
   try {
-    return JSON.parse(readFileSync(transcriptPath(id), 'utf-8')) as Transcript
+    return identify(JSON.parse(readFileSync(transcriptPath(id), 'utf-8')) as Transcript, true)
   } catch {
     return undefined
   }
 }
 
 export function writeTranscript(id: string, transcript: Transcript): void {
-  writeJsonAtomic(transcriptPath(id), transcript)
+  writeJsonAtomic(transcriptPath(id), identify(transcript))
 }
 
 export function hasTranscript(id: string): boolean {
@@ -418,7 +420,7 @@ export function listSummaries(id: string): MeetingSummary[] {
     const markdown = readSummaryFile(id, entry.fileName)
     // Skip entries whose file is gone rather than showing an empty summary.
     if (markdown === undefined) continue
-    summaries.push({ ...withKind(entry, entry.kind), markdown })
+    summaries.push(checked({ ...withKind(entry, entry.kind), markdown }, markdown))
   }
   return summaries
 }
@@ -439,6 +441,7 @@ export function addSummary(
     templateName: string
     focus: string
     kind?: string
+    evidence?: Evidence
     markdown: string
   }
 ): MeetingSummary {
@@ -449,6 +452,7 @@ export function addSummary(
       id: randomUUID(),
       fileName: summaryFileName(id, summary.templateName, summary.focus),
       templateId: summary.templateId,
+      evidence: summary.evidence,
       templateName: summary.templateName,
       focus: summary.focus,
       createdAt: new Date().toISOString()
@@ -464,27 +468,34 @@ export function addSummary(
  * Overwrite an existing summary's markdown, keeping its file name and place in
  * the list — this is what a re-run after a speaker rename does. The kind is
  * the new answer's, so a re-run can drop or change it. A legacy protocol.md
- * is upgraded to a real index entry on the way.
+ * stays untouched when a new generation carries evidence.
  */
 export function updateSummaryMarkdown(
   id: string,
   summaryId: string,
   markdown: string,
-  kind?: string
+  kind?: string,
+  evidence?: Evidence
 ): void {
   const existing = listSummaries(id).find((s) => s.id === summaryId)
   if (!existing) return
+  // A file edited while generation was in flight must survive the refresh.
+  if (evidence && (existing.edited || !existing.evidence)) {
+    addSummary(id, { ...existing, markdown, kind, evidence })
+    return
+  }
   writeFileSync(join(meetingDir(id), existing.fileName), markdown, 'utf-8')
   const entries = readSummaryIndex(id)
   if (entries.some((e) => e.id === summaryId)) {
     writeSummaryIndex(
       id,
-      entries.map((e) => (e.id === summaryId ? withKind(e, kind) : e))
+      entries.map((e) => (e.id === summaryId ? withKind({ ...e, evidence }, kind) : e))
     )
     return
   }
   const legacy: SummaryEntry = {
     id: existing.id,
+    evidence,
     fileName: existing.fileName,
     templateId: existing.templateId,
     templateName: existing.templateName,
@@ -512,12 +523,14 @@ export function deleteSummary(id: string, summaryId: string): void {
 export function getMeeting(id: string): MeetingDetail | null {
   const meta = readMeta(id)
   if (!meta) return null
+  const transcript = readTranscript(id)
   return {
     ...meta,
-    transcript: readTranscript(id),
+    transcript,
+    transcriptRevision: transcript && revision(transcript),
     summaries: listSummaries(id),
     actionItems: readActionItems(id),
-    audioSegments: audioSegmentPaths(id).length
+    audioSegments: audioSegmentFile(id, 0) ? audioSegmentPaths(id).length : 0
   }
 }
 
@@ -537,7 +550,9 @@ function isActionItem(value: unknown): value is ActionItem {
 /** The meeting's action items; undefined until they have been extracted. */
 export function readActionItems(id: string): ActionItem[] | undefined {
   const path = actionItemsPath(id)
-  return existsSync(path) ? readJsonArray(path, isActionItem) : undefined
+  return existsSync(path)
+    ? readJsonArray(path, isActionItem).map((item) => checked(item, actionTarget(item)))
+    : undefined
 }
 
 export function writeActionItems(id: string, items: ActionItem[]): void {
@@ -558,15 +573,21 @@ function isQuestion(value: unknown): value is MeetingQuestion {
 
 /** The questions asked about the meeting, oldest first. */
 export function readQuestions(id: string): MeetingQuestion[] {
-  return readJsonArray(questionsPath(id), isQuestion)
+  return readJsonArray(questionsPath(id), isQuestion).map((q) => checked(q, q.answer))
 }
 
 /** Store one more answered question and return it. */
-export function addQuestion(id: string, question: string, answer: string): MeetingQuestion {
+export function addQuestion(
+  id: string,
+  question: string,
+  answer: string,
+  evidence?: Evidence
+): MeetingQuestion {
   const entry: MeetingQuestion = {
     id: randomUUID(),
     question,
     answer,
+    evidence,
     askedAt: new Date().toISOString()
   }
   writeJsonAtomic(questionsPath(id), [...readQuestions(id), entry])
