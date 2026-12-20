@@ -94,6 +94,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 ## Features
 
 - Microphone and Windows WASAPI loopback recording
+- **Dagens möten** on Home lists today's classic Outlook meetings. Turn automatic
+  recording on or off for one occurrence. Manage the series in
+  [Calendar](wiki-content/Configuration.md#calendar-recordings).
 - **Importera inspelning** on Home previews WAV, MP3 and MP4 files, the meeting date,
   project, template and processing destinations. Playback and retries use a local audio
   copy. The original stays untouched.

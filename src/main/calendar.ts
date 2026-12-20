@@ -12,6 +12,7 @@ import { join } from 'path'
 import type {
   CalendarEvent,
   CalendarFetch,
+  CalendarSnapshot,
   CalendarRecordingEnd,
   CalendarRecordingEvent,
   CalendarSelection
@@ -23,6 +24,7 @@ import {
   endOfMeetingStep,
   remindersDue,
   nextRecording,
+  localDay,
   pruneSelection,
   seriesProject,
   withMeetingRecorded,
@@ -93,14 +95,50 @@ export function setCalendarSeriesRecorded(seriesId: string, recorded: boolean): 
 /** The last meetings read from Outlook; the timer works from these between reads. */
 let known: CalendarEvent[] = []
 
-/** Read Outlook for the calendar view, starting it when it is not running. */
-export async function listCalendarEvents(): Promise<CalendarFetch> {
-  const result = await readOutlookCalendar(true)
-  if (result.status === 'ok') {
-    known = result.events
-    announceChange()
+let latest: CalendarFetch | null = null
+let lastRead = 0
+let pending: { manual: boolean; done: Promise<void> } | undefined
+
+export function getCalendarSnapshot(): CalendarSnapshot | null {
+  if (!latest) return null
+  return {
+    events: known,
+    selection: getCalendarSelection(),
+    problem: latest.status === 'ok' ? null : latest
   }
-  return result
+}
+
+/**
+ * Home, Calendar and the scheduler share one refresh interval. A manual read
+ * may launch Outlook and supersede a passive one. A late reply must never
+ * restore canceled events. An unsuccessful read keeps the last known schedule.
+ */
+export function refreshCalendar(mode: 'manual' | 'background'): Promise<void> {
+  const manual = mode === 'manual'
+  if (pending && (!manual || pending.manual)) return pending.done
+  const now = new Date()
+  if (
+    !manual &&
+    latest &&
+    now.getTime() >= lastRead &&
+    now.getTime() - lastRead < REFRESH_MS &&
+    localDay(now.toISOString()) === localDay(new Date(lastRead).toISOString())
+  ) {
+    return Promise.resolve()
+  }
+
+  const done = readOutlookCalendar(manual)
+    .catch((error): CalendarFetch => ({ status: 'error', message: String(error) }))
+    .then((result) => {
+      if (pending?.done !== done) return
+      pending = undefined
+      lastRead = now.getTime()
+      latest = result
+      if (result.status === 'ok') known = result.events
+      announceChange()
+    })
+  pending = { manual, done }
+  return done
 }
 
 export function getNextCalendarRecording(): CalendarEvent | null {
@@ -161,24 +199,8 @@ export function watchCalendar(opts: {
   if (process.platform !== 'win32') return () => {}
   const handled = new Set<string>()
   const reminded = new Set<string>()
-  let lastRead = 0
-  let reading = false
-
-  const refresh = async (): Promise<void> => {
-    if (reading || !hasTicks(getCalendarSelection())) return
-    reading = true
-    lastRead = Date.now()
-    try {
-      const result = await readOutlookCalendar(false)
-      // Outlook closed or busy: keep working from the meetings read before.
-      if (result.status === 'ok') {
-        known = result.events
-        announceChange()
-      }
-    } finally {
-      reading = false
-    }
-  }
+  let stopped = false
+  let checking = false
 
   /** Ties the session to the recording the window started, and acts when its meeting is over. */
   const follow = (now: number): void => {
@@ -209,15 +231,24 @@ export function watchCalendar(opts: {
     }
   }
 
-  const tick = (): void => {
+  const tick = async (): Promise<void> => {
+    follow(Date.now())
+    if (checking || !hasTicks(getCalendarSelection())) return
+    // A refresh may remove a meeting or the user may untick it during the read.
+    // A slow Outlook must not resume multiple scheduler ticks at once.
+    checking = true
+    try {
+      await refreshCalendar('background')
+    } finally {
+      checking = false
+    }
+    if (stopped || pending) return
     const now = Date.now()
-    if (now - lastRead >= REFRESH_MS) void refresh()
     const selection = getCalendarSelection()
     for (const event of remindersDue(known, selection, now, reminded)) {
       reminded.add(event.key)
       opts.onRemind(event)
     }
-    follow(now)
     if (opts.recording()) return
     const event = dueEvent(known, selection, now, handled)
     if (!event) return
@@ -231,6 +262,9 @@ export function watchCalendar(opts: {
     }
   }
 
-  const timer = setInterval(tick, TICK_MS)
-  return () => clearInterval(timer)
+  const timer = setInterval(() => void tick(), TICK_MS)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
 }

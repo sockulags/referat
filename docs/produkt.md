@@ -56,6 +56,18 @@ Wizarden går att hoppa över och nås igen från inställningar.
 5. Startsidan listar tidigare möten med statuschip: Inspelad / Transkriberad / Klar /
    Fel (med "försök igen").
 
+### Dagens möten
+
+**Hem** visar dagens möten från klassiska Outlook under den manuella inspelningen.
+De tre närmaste mötena visas direkt. Fler möten och tidigare tillfällen går att
+fälla ut. **Spela in automatiskt** gäller bara den raden, även i en återkommande
+serie. Välj hela serien i **Kalender**. Sidomenyn visar nästa planerade inspelning.
+
+Inspelning följer den schemalagda tiden och kräver att referat är igång.
+Manuell inspelning fungerar även när kalendern är tom eller Outlook saknas.
+Vid läsfel märks tidigare inlästa möten tydligt. Välj **Läs in igen** för
+att hämta ändringar, exempelvis ett inställt möte, direkt.
+
 ### Importera en befintlig inspelning
 
 Välj **Importera inspelning** bredvid **Tidigare möten** på Hem. Välj en WAV-,

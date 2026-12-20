@@ -555,6 +555,13 @@ export type CalendarFetch =
   | { status: 'unavailable' }
   | { status: 'error'; message: string }
 
+/** Last successful read plus any problem with the latest refresh. In memory only. */
+export interface CalendarSnapshot {
+  events: CalendarEvent[]
+  selection: CalendarSelection
+  problem: Exclude<CalendarFetch, { status: 'ok' }> | null
+}
+
 /**
  * About a recording the calendar started whose meeting is over: ask whether
  * to stop (stopping by itself at stopAt), the user chose to keep recording,
@@ -833,9 +840,10 @@ export interface RendererApi {
   onCalendarRecordingEnd(cb: (e: CalendarRecordingEnd) => void): () => void
 
   // Calendar
-  /** The coming days' meetings from classic Outlook; starts Outlook if needed. */
-  listCalendarEvents(): Promise<CalendarFetch>
-  getCalendarSelection(): Promise<CalendarSelection>
+  /** Only an explicit user action can start classic Outlook. */
+  refreshCalendar(mode: 'manual' | 'background'): Promise<void>
+  /** Returns the same meetings and selection the scheduler uses, without reading Outlook. */
+  getCalendarSnapshot(): Promise<CalendarSnapshot | null>
   /** Tick or untick one meeting for recording. */
   setCalendarMeetingRecorded(event: CalendarEvent, recorded: boolean): Promise<CalendarSelection>
   /** Tick or untick every meeting in a recurring series. */

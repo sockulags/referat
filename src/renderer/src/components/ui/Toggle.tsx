@@ -5,6 +5,7 @@ interface ToggleProps {
   checked: boolean
   onChange: (checked: boolean) => void
   label: string
+  ariaLabel?: string
   description?: string
   disabled?: boolean
   id?: string
@@ -14,6 +15,7 @@ export function Toggle({
   checked,
   onChange,
   label,
+  ariaLabel,
   description,
   disabled,
   id
@@ -32,6 +34,7 @@ export function Toggle({
         type="button"
         role="switch"
         id={switchId}
+        aria-label={ariaLabel}
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}

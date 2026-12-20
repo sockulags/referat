@@ -174,6 +174,27 @@ export function localDay(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** Today's individual occurrences. Use local midnights so meetings spanning
+ * midnight and days with daylight saving changes work like Outlook's query. */
+export function todayMeetings(
+  events: CalendarEvent[],
+  now: Date
+): { earlier: CalendarEvent[]; remaining: CalendarEvent[] } {
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(midnight)
+  tomorrow.setDate(midnight.getDate() + 1)
+  const today = events
+    .filter(
+      (e) => Date.parse(e.start) < tomorrow.getTime() && Date.parse(e.end) > midnight.getTime()
+    )
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
+  return {
+    earlier: today.filter((e) => Date.parse(e.end) <= now.getTime()),
+    remaining: today.filter((e) => Date.parse(e.end) > now.getTime())
+  }
+}
+
 /**
  * One row of the calendar view: a single meeting, or a recurring series shown
  * by its next occurrence (for a recorded series, the next one not skipped).
@@ -220,7 +241,10 @@ export function calendarRows(
     for (const e of list.filter((o) => selection.occurrences.includes(o.key))) {
       rows.push({ kind: 'single', event: e, recorded: true, skipped: [] })
     }
-    rows.push({ kind: 'series', event: list[0], recorded: false, skipped: [] })
+    // Avoid presenting an individually scheduled occurrence as the next
+    // unrecorded meeting when there is another one in the same series.
+    const next = list.find((e) => !isRecorded(e, selection))
+    rows.push({ kind: 'series', event: next ?? list[0], recorded: false, skipped: [] })
   }
   rows.sort((a, b) => a.event.start.localeCompare(b.event.start))
   return { recorded: rows.filter((r) => r.recorded), other: rows.filter((r) => !r.recorded) }
