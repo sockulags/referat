@@ -59,6 +59,12 @@ function verifyMetadata(dir, resources, publisher) {
 if (require.main === module) {
   const [, , command, dir, resources] = process.argv
   switch (command) {
+    case 'baseline': {
+      const config = readYaml('electron-builder.yml')
+      config.extraMetadata = { version: '0.0.1' }
+      writeFileSync('electron-builder.ci.yml', yaml.dump(config))
+      break
+    }
     case 'signed':
       writeFileSync('electron-builder.ci.yml', yaml.dump(releaseConfig(process.env)))
       break
@@ -66,7 +72,7 @@ if (require.main === module) {
       verifyMetadata(dir, resources, process.env.WINDOWS_PUBLISHER)
       break
     default:
-      throw new Error('Expected signed or verify')
+      throw new Error('Expected baseline, signed or verify')
   }
 }
 
