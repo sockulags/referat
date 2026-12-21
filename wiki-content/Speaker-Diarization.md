@@ -110,9 +110,20 @@ server. From then on, every new meeting runs
 
 The server can't know anyone's name — it only tells voices apart, so labels start as
 **Talare 1**, **Talare 2**, … in order of first appearance. In the meeting's transcript tab,
-**click a label to rename it**. Names are saved with the meeting. Minutes that already exist
-aren't rewritten automatically: regenerate the protocol and the summarization model receives
-the speaker-attributed transcript with your names.
+**click a label to rename it**. Use the timestamp to listen to that passage.
+
+If you saved **Namn på inbjudna** with the calendar recording, a list appears for
+unnamed speakers. Type to filter or enter a name of your own. The list also works
+with voice recognition off. An invitation alone cannot identify a speaker. A voice
+suggestion matching one full name in the list appears first. Similar names stay
+separate. Already assigned names and ambiguous duplicates are excluded. For two
+invitees with identical names, enter a distinguishing name manually.
+
+Select **Bekräfta namn** or press Enter in the field to apply the name to every
+turn from that speaker. Use **Avbryt** or Escape to cancel. Moving focus away
+does not save. Confirmed names remain if you remove the invitation. They become
+part of the transcript sent to the configured provider when you regenerate
+minutes or ask a question. Renaming alone leaves existing minutes intact.
 
 ## Voice recognition across meetings
 
@@ -134,10 +145,9 @@ an option when speaker identification itself is on.
 2. **Suggestion at the next meeting.** When a later meeting is diarized, the speakers'
    voiceprints are compared with the saved profiles. A match shows up as a **suggestion**:
    the label reads **"Anna?"** with a question mark.
-3. **You confirm or dismiss.** Click the suggestion to accept the name or dismiss it. A
-   name is **never assigned silently** — an unconfirmed suggestion stays a suggestion.
-   Once confirmed, the name behaves exactly like any manual rename and flows into the
-   minutes when the protocol is regenerated.
+3. **You confirm or dismiss.** Click the suggestion to review it and confirm or edit
+   the name. The × next to the label dismisses the voice suggestion for that speaker.
+   You can still choose an invitee manually. The roster itself never trains a profile.
 
 Suggestions only work against **the same diarization server** (or one running the same
 model): voiceprints are only comparable when they come from the same model space, so
@@ -153,9 +163,9 @@ Everything is stored locally, in two places:
 - **Per-meeting voice embeddings** — in that meeting's `transcript.json`, inside the
   meeting folder under `%APPDATA%\referat\meetings`.
 
-Both are only written while the toggle is on. **With the toggle off, no voiceprints are
-computed or stored at all** — the app doesn't even request embeddings from the server, and
-behavior is identical to plain diarization.
+With recognition off, referat does not request new voiceprints, show stored voice
+suggestions or enroll profiles on rename. Turning recognition off leaves previously
+saved profiles and per-meeting files on disk.
 
 ### Deleting voice data
 

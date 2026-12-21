@@ -2,6 +2,8 @@ import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
+import { speakerChoices } from '../shared/speakerNames'
+import { numberedTranscript } from './evidence'
 import type { CalendarEvent, MeetingInvitation } from '../shared/types'
 import {
   captureInvitation,
@@ -15,6 +17,8 @@ import {
   createMeeting,
   deleteMeeting,
   renameMeeting,
+  renameSpeaker,
+  writeTranscript,
   getMeeting,
   listMeetings,
   invitationPath,
@@ -60,6 +64,32 @@ describe('local invitation storage', () => {
     removeInvitation(id)
     expect(await getInvitation(id)).toBeNull()
     expect(getMeeting(id)?.title).toBe('Mitt namn')
+  })
+  it('uses only a confirmed participant in numbered transcript input and keeps the original segment ids', async () => {
+    const { id } = createMeeting(event.subject)
+    read.mockResolvedValueOnce(invitation)
+    captureInvitation(id, event, fields)
+    writeTranscript(id, {
+      language: 'sv',
+      text: 'Vi beslutar att vänta.',
+      segments: [
+        { id: 'one', speaker: 'S1', startSec: 0, endSec: 2, text: 'Vi beslutar att vänta.' }
+      ],
+      speakers: { S1: 'Talare 1' }
+    })
+    const local = await getInvitation(id)
+    const detail = getMeeting(id)!
+    const names = speakerChoices(detail.transcript, local?.participants).get('S1')!.names
+    expect(names).toEqual(['Åsa', 'Åse'])
+    expect(numberedTranscript(detail.transcript!)).toBe('[1] Talare 1: Vi beslutar att vänta.')
+    expect(JSON.stringify(getMeeting(id))).not.toMatch(/Åsa|Åse|Privat dagordning/)
+    renameSpeaker(id, 'S1', names[1], detail.transcriptRevision)
+    removeInvitation(id)
+    const changed = getMeeting(id)!
+    expect(changed.transcriptRevision).not.toBe(detail.transcriptRevision)
+    expect(changed.transcript!.segments).toEqual(detail.transcript!.segments)
+    expect(numberedTranscript(changed.transcript!)).toBe('[1] Åse: Vi beslutar att vänta.')
+    expect(JSON.stringify(changed)).not.toMatch(/Åsa|Privat dagordning/)
   })
   it('binds a calendar approval to the destination while reading only the stored body', async () => {
     const { id } = createMeeting(event.subject)

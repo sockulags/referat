@@ -10,10 +10,10 @@
 import type { Transcript, TranscriptSegment } from '../shared/types'
 import type { LevelEnvelope } from '../shared/levels'
 import { levelToDb } from '../shared/levels'
-import { isDefaultSpeakerName, speakerOrder } from './diarize'
+import { isDefaultSpeakerName, MIC_SPEAKER, SYSTEM_SPEAKER } from '../shared/speakerNames'
+import { speakerOrder } from './diarize'
 
-export const MIC_SPEAKER = 'MIC'
-export const SYSTEM_SPEAKER = 'SYS'
+export { MIC_SPEAKER, SYSTEM_SPEAKER }
 
 /** What the microphone's speaker is called before the user gives a name. */
 export const MIC_FALLBACK_NAME = 'Jag'

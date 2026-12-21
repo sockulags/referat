@@ -32,7 +32,12 @@ import {
   writeTranscript
 } from './storage'
 import { saveDiarizationSettings } from './settings'
-import { listSpeakerProfiles, profilesWithEmbeddings } from './speakerProfiles'
+import {
+  deleteAllSpeakerProfiles,
+  listSpeakerProfiles,
+  profilesWithEmbeddings,
+  upsertProfile
+} from './speakerProfiles'
 
 // storage/settings/speakerProfiles all resolve their files via
 // app.getPath('userData'); point that at a temp dir. safeStorage is imported
@@ -135,6 +140,48 @@ describe('questions', () => {
       JSON.stringify([kept, { id: 'q2', question: 'utan svar' }, 'text'])
     )
     expect(readQuestions(MEETING_ID)).toEqual([kept])
+  })
+})
+
+describe('speaker confirmation', () => {
+  it('exposes active matches and enrollment hints without sending voice vectors or changing the transcript', () => {
+    const { id } = createMeeting('Test')
+    setRecognition(true)
+    upsertProfile('Anna', [1, 0])
+    writeTranscript(id, baseTranscript())
+    const detail = getMeeting(id)!
+    expect(detail.transcript?.speakerSuggestions).toEqual({ S1: 'Anna' })
+    expect(detail.voiceProfileSpeakers).toEqual(['S1', 'S2'])
+    expect(detail.transcript).not.toHaveProperty('speakerEmbeddings')
+    expect(detail.transcriptRevision).toEqual(revision(baseTranscript()))
+    setRecognition(false)
+    expect(getMeeting(id)?.transcript?.speakerSuggestions).toBeUndefined()
+    expect(getMeeting(id)?.voiceProfileSpeakers).toBeUndefined()
+    expect(getMeeting(id)?.transcript).not.toHaveProperty('speakerEmbeddings')
+    setRecognition(true)
+    deleteAllSpeakerProfiles()
+    expect(getMeeting(id)?.transcript?.speakerSuggestions).toBeUndefined()
+    expect(readTranscript(id)).toEqual(baseTranscript())
+    deleteMeeting(id)
+  })
+  it('checks the revision before replacing a newer name or updating a voice profile', () => {
+    setRecognition(true)
+    const previous = revision(baseTranscript())
+    renameSpeaker(MEETING_ID, 'S1', 'Linnea Öst', previous)
+    expect(() => renameSpeaker(MEETING_ID, 'S1', 'Linnea Ås', previous)).toThrow()
+    expect(readTranscript(MEETING_ID)?.speakers?.S1).toBe('Linnea Öst')
+    expect(listSpeakerProfiles().map((p) => p.name)).toEqual(['Linnea Öst'])
+  })
+  it('does not enroll an old embedding when speaker identification has been switched off', () => {
+    saveDiarizationSettings({
+      enabled: false,
+      recognitionEnabled: true,
+      backend: 'server',
+      baseUrl: 'http://localhost:8300'
+    })
+    renameSpeaker(MEETING_ID, 'S1', 'Anna', revision(baseTranscript()))
+    expect(listSpeakerProfiles()).toEqual([])
+    expect(readTranscript(MEETING_ID)?.speakers?.S1).toBe('Anna')
   })
 })
 

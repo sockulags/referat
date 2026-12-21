@@ -181,6 +181,8 @@ export interface ActionItem {
 }
 
 export interface MeetingDetail extends MeetingMeta {
+  /** Speaker ids whose confirmed names can enroll a profile. No voiceprints in IPC. */
+  voiceProfileSpeakers?: string[]
   transcriptRevision?: string
   transcript?: Transcript
   /** Every summary generated for this meeting, oldest first. */
@@ -744,7 +746,12 @@ export interface RendererApi {
    * Rename a diarized speaker; persisted to transcript.json. With voice
    * recognition enabled this also saves/updates the local voice profile.
    */
-  renameSpeaker(meetingId: string, speakerId: string, name: string): Promise<void>
+  renameSpeaker(
+    meetingId: string,
+    speakerId: string,
+    name: string,
+    expectedRevision: string
+  ): Promise<void>
   /** Reject a recognition suggestion; removed from transcript.json. */
   dismissSpeakerSuggestion(meetingId: string, speakerId: string): Promise<void>
   listSpeakerProfiles(): Promise<SpeakerProfile[]>

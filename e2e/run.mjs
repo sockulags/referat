@@ -1119,6 +1119,12 @@ async function main() {
     (await suggestionInput.inputValue()) === 'Anna',
     'rename input is prefilled with the suggested name "Anna"'
   )
+  await suggestionInput.blur()
+  assert(
+    (await page.getByText('Anna?', { exact: true }).count()) > 0 &&
+      (await suggestionInput.isVisible()),
+    'leaving the voice suggestion field never confirms it'
+  )
   await suggestionInput.press('Enter')
   await page.waitForTimeout(1500)
   assert(await seen('Anna', 5000), 'confirmed speaker label "Anna" is visible')
@@ -1375,7 +1381,7 @@ async function main() {
       id: 'early',
       subject: 'Tidigt videosamtal',
       recurring: true,
-      participants: ['Linnea Öst', 'Linnea Ås'],
+      participants: ['Linnea Öst', 'Linnea Ås', 'Adam', 'Anna'],
       agenda: 'Budget för Österby. <b>Enbart lokalt</b>',
       start: new Date(start + 120000).toISOString(),
       end: new Date(start + 3600000).toISOString(),
@@ -1555,10 +1561,89 @@ async function main() {
       'one approval does not carry over'
     )
     await dialog.getByText('Avbryt').click()
+    // The calendar is only a list of possible names. Only the enrolled
+    // voice from the first meeting can point at a particular speaker.
+    await invitation.click()
+    await page.getByRole('button', { name: 'Transkript', exact: true }).click()
+    const editor = page.getByRole('form', { name: /Namn för Talare/ })
+    const speaker = page.getByRole('button', { name: 'Talare 2', exact: true }).first()
+    const recognized = page.getByRole('button', { name: 'Anna?', exact: true }).first()
+    const input = editor.getByPlaceholder('Namn, t.ex. Anna')
+    const pick = (name) => editor.getByRole('button', { name, exact: true })
+    const view = () => page.evaluate((id) => window.api.getMeeting(id), saved.id)
+    const profiles = () => page.evaluate(() => window.api.listSpeakerProfiles())
+    const beforeProfiles = await profiles()
+    await recognized.click()
+    assert(
+      (await input.inputValue()) === 'Anna' &&
+        (await pick('Anna').getAttribute('aria-pressed')) === 'true' &&
+        (await pick('Adam').getAttribute('aria-pressed')) === 'false' &&
+        (await editor.getByRole('group').getByRole('button').first().textContent()) === 'Anna' &&
+        !detail.transcript.speakerEmbeddings,
+      'a matching local voice is highlighted without exposing voiceprints'
+    )
+    await shot('invited-voice')
+    await input.press('Escape')
+    assert(
+      (await recognized.evaluate((el) => el === document.activeElement)) && !(await editor.count()),
+      'Escape closes the editor and returns keyboard focus to the speaker'
+    )
+    await speaker.click()
+    assert(
+      !(await input.inputValue()) && (await pick('Bekräfta namn').isDisabled()),
+      'an unidentified speaker has no name preselected from the roster'
+    )
+    await input.fill('öst')
+    assert(
+      (await pick('Linnea Ås').count()) === 0,
+      'typing filters invitees while preserving Swedish letters'
+    )
+    await pick('Linnea Öst').click()
+    await input.focus()
+    await input.blur()
+    assert(
+      (await input.inputValue()) === 'Linnea Öst' &&
+        (await view()).transcriptRevision === detail.transcriptRevision &&
+        JSON.stringify(await profiles()) === JSON.stringify(beforeProfiles),
+      'choosing a participant and blurring the input affects neither names nor voice profiles'
+    )
+    await shot('participant-choice')
+    await pick('Avbryt').click()
+    await speaker.click()
+    await pick('Linnea Ås').click()
+    await pick('Bekräfta namn').click()
+    await editor.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Linnea Ås', exact: true }).first().waitFor()
+    const after = await view()
+    assert(
+      after.transcript.speakers.S2 === 'Linnea Ås' &&
+        after.transcript.speakers.S1 === 'Talare 1' &&
+        after.transcriptRevision !== detail.transcriptRevision &&
+        !JSON.stringify(after).includes('Linnea Öst') &&
+        (await profiles()).some((p) => p.name === 'Linnea Ås' && p.sampleCount === 1) &&
+        JSON.stringify(after.summaries) ===
+          JSON.stringify(detail.summaries.concat(version.summary)),
+      'explicit confirmation names one speaker, enrolls once and preserves existing minutes'
+    )
+    await recognized.click()
+    assert(
+      !(await pick('Linnea Ås').count()),
+      'assigned participants are no longer suggested to another speaker'
+    )
+    await pick('Linnea Öst').click()
+    await invitation.click()
     const forget = 'Ta bort inbjudningsuppgifter'
     await page.getByRole('button', { name: forget }).click()
     await page.getByRole('dialog').getByRole('button', { name: forget }).click()
     await invitation.waitFor({ state: 'hidden' })
+    assert(
+      !(await pick('Linnea Öst').count()) &&
+        (await input.inputValue()) !== 'Linnea Öst' &&
+        (await view()).transcript.speakers.S2 === 'Linnea Ås',
+      'forgetting the invitation clears the pending participant choice and keeps confirmed names'
+    )
+    await page.getByRole('button', { name: 'Protokoll', exact: true }).click()
+    await page.getByRole('button', { name: /Protokoll · Dagordning/ }).click()
     await newSummary.click()
     assert(
       !(await once.count()) && (await note.isVisible()),

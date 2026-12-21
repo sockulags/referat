@@ -1,38 +1,18 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useState, type JSX } from 'react'
 import type { MeetingInvitation } from '../../../shared/types'
 import { strings } from '../strings'
-import { useApp } from '../store'
 import { ConfirmModal } from './ui/ConfirmModal'
 
-export function Invitation({ meetingId }: { meetingId: string }): JSX.Element | null {
-  const [data, setData] = useState<MeetingInvitation | null>(null)
+export function Invitation({
+  data,
+  remove
+}: {
+  data: MeetingInvitation | null
+  remove: () => Promise<void>
+}): JSX.Element | null {
   const [confirm, setConfirm] = useState(false)
-  const toast = useApp((s) => s.toast)
   const t = strings.calendar
-  useEffect(() => {
-    let current = true
-    window.api
-      .getInvitation(meetingId)
-      .then((value) => {
-        if (current) setData(value)
-      })
-      .catch(() => {
-        if (current) toast(t.invitationError, 'error')
-      })
-    return () => {
-      current = false
-    }
-  }, [meetingId, toast, t.invitationError])
   if (!data) return null
-  const remove = async (): Promise<void> => {
-    try {
-      await window.api.removeInvitation(meetingId)
-      setData(null)
-    } catch {
-      toast(t.invitationError, 'error')
-    }
-    setConfirm(false)
-  }
   return (
     <details className="mt-3 text-sm text-fg-muted">
       <summary className="w-fit rounded cursor-pointer hover:text-fg focus-visible:outline-ring">
@@ -68,7 +48,10 @@ export function Invitation({ meetingId }: { meetingId: string }): JSX.Element | 
         onClose={() => setConfirm(false)}
         title={t.forgetTitle}
         confirmLabel={t.forget}
-        onConfirm={() => void remove()}
+        onConfirm={() => {
+          setConfirm(false)
+          void remove()
+        }}
       >
         {t.forgetBody}
       </ConfirmModal>

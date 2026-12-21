@@ -241,6 +241,26 @@ själv. Kräver en
 lokal talarserver (guide finns i wikin) och är avstängt som default — en
 kraftanvändarfunktion som inte rör onboardingen.
 
+### Välj ett namn från inbjudan
+
+Har du sparat **Namn på inbjudna** i kalendern kan du använda listan även
+utan röstigenkänning. Öppna **Transkript** och välj till exempel **Talare 2**.
+Lyssna gärna på repliken med tidsknappen. En inbjudan visar vem som bjöds
+in och säger inget säkert om vem som deltog eller talade.
+
+Välj ett namn eller skriv i fältet för att filtrera listan. Du kan också skriva
+ett eget namn. Namn som redan används utelämnas. Om flera inbjudna har
+identiska namn behöver du skriva ett särskiljande namn. Om en röstprofil
+ger ett förslag och samma namn finns i inbjudan visas det först. **Jag** och
+**Övriga** från ljudkanalerna får inga förslag från inbjudan.
+
+Bekräfta med **Bekräfta namn** eller Enter i fältet. **Avbryt** eller Escape
+lämnar talaren oförändrad. Ett bekräftat namn gäller alla repliker med samma
+talar-id. Namnet blir en del av transkriptet och kan följa med till din valda
+AI-tjänst, exempelvis när du väljer **Uppdatera protokollet**. Tidigare
+protokoll ändras inte vid namnbytet. Tar du bort inbjudan försvinner
+namnlistan. Bekräftade namn och sparade röstprofiler finns kvar.
+
 ### Röstigenkänning mellan möten (tillval i tillvalet)
 
 Egen featureflagga, av som default. När den är på sparas ett lokalt röstavtryck när
