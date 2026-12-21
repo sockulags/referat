@@ -1381,7 +1381,7 @@ async function main() {
       id: 'early',
       subject: 'Tidigt videosamtal',
       recurring: true,
-      participants: ['Linnea Öst', 'Linnea Ås', 'Anna'],
+      participants: ['Linnea Öst', 'Linnea Ås', 'Adam', 'Anna'],
       agenda: 'Budget för Österby. <b>Enbart lokalt</b>',
       start: new Date(start + 120000).toISOString(),
       end: new Date(start + 3600000).toISOString(),
@@ -1576,7 +1576,8 @@ async function main() {
     await recognized.click()
     assert(
       (await input.inputValue()) === 'Anna' &&
-        (await editor.innerText()).includes('också finns i inbjudan') &&
+        (await pick('Anna').getAttribute('aria-pressed')) === 'true' &&
+        (await pick('Adam').getAttribute('aria-pressed')) === 'false' &&
         (await editor.getByRole('group').getByRole('button').first().textContent()) === 'Anna' &&
         !detail.transcript.speakerEmbeddings,
       'a matching local voice is highlighted without exposing voiceprints'
