@@ -144,6 +144,7 @@ export interface SummaryTemplate {
 
 /** One generated summary of a meeting. The markdown lives in its own file. */
 export interface MeetingSummary {
+  agendaUsed?: boolean
   manual?: boolean
   evidence?: Evidence
   edited?: boolean
@@ -259,6 +260,8 @@ export interface TranscriptionSettings {
 }
 
 export interface SummarySettings {
+  /** Fingerprint of the current summary destination, computed by main. */
+  agendaRoute?: string
   preset: SummaryPreset
   backend: SummaryBackend
   /** 'openai-compatible' covers OpenAI, Azure, Ollama, internal servers. */
@@ -396,7 +399,7 @@ export interface SaveTranscriptionSettings extends Omit<
   /** Absent keeps the stored choice; null goes back to the default. */
   live?: boolean | null
 }
-export interface SaveSummarySettings extends Omit<SummarySettings, 'hasApiKey'> {
+export interface SaveSummarySettings extends Omit<SummarySettings, 'hasApiKey' | 'agendaRoute'> {
   apiKey?: string
 }
 /**
@@ -528,6 +531,8 @@ export interface CalendarDefaults {
   title: boolean
   participants: boolean
   agenda: boolean
+  /** Separate opt-in for the first summary. Absent for local-only invitations. */
+  agendaRoute?: string
 }
 
 /** Available only via the local invitation API, separate from meeting metadata. */
@@ -701,7 +706,12 @@ export interface RendererApi {
    * of the meeting; pass '' for the whole thing. Resolves once queued — the
    * result arrives as a pipeline progress event.
    */
-  generateSummary(meetingId: string, templateId: string, focus: string): Promise<void>
+  generateSummary(
+    meetingId: string,
+    templateId: string,
+    focus: string,
+    agendaApproval?: string
+  ): Promise<void>
   /**
    * Remove one summary and its file. Removing the last one is allowed — a new
    * one can always be generated from the transcript.
@@ -895,6 +905,10 @@ export interface RendererApi {
     scope: 'series' | 'occurrence',
     defaults: CalendarDefaults | null
   ): Promise<void>
+  getAgendaPreview(
+    meetingId: string,
+    route: string
+  ): Promise<{ text: string; approval: string } | null>
   getInvitation(meetingId: string): Promise<MeetingInvitation | null>
   removeInvitation(meetingId: string): Promise<void>
   /** Tick or untick one meeting for recording. */

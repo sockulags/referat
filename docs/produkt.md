@@ -96,8 +96,26 @@ Namnen på inbjudna och dagordningen hämtas bara om du väljer dem. Outlook kan
 fråga om lov under inspelningen. **Dagordning** omfattar inbjudningens text,
 även länkar och känsliga uppgifter. Läs uppgifterna under **Från inbjudan**
 i det sparade mötet. Där kan du radera dem utan att ändra rubriken,
-inspelningen eller Outlook. De används inte som underlag för protokollet,
-talarnamn eller svar på frågor.
+inspelningen, befintliga sammanfattningar eller Outlook. Namnlistan stannar
+på datorn. En inbjudan bekräftar varken närvaro eller vem som talade.
+
+**Så använder du dagordningen**
+
+Att spara dagordningen ger inget tillstånd att skicka den. I **Serieval** eller
+**Mötesval** kan du också slå på **Använd i första sammanfattningen**. Valet
+gäller den visade AI-tjänsten och modellen. Om du byter tjänst eller modell
+behöver du göra valet för den nya mottagaren. Om du hellre vill granska texten
+först, välj **Ny sammanfattning** i det sparade mötet. Slå på **Använd
+dagordningen den här gången** och läs texten innan du väljer **Skapa
+sammanfattning**. Det fungerar även på äldre möten med sparad dagordning.
+
+Upp till 4 000 tecken ur inbjudan följer då med till den valda tjänsten.
+Vanliga möteslänkar och anslutningsuppgifter filtreras bort, men känsliga
+uppgifter kan finnas kvar. Dagordningen får hjälpa modellen att ordna ämnen
+som togs upp. Kontrollera påståenden och beslut mot samtalet. Du ser en
+upplysning i just de protokoll som fick dagordningen och i deras exporter.
+En vanlig uppdatering behåller dessa versioner och gör en sammanfattning utan
+dagordning. Att radera inbjudan kan inte återkalla redan skickad text.
 
 ### Importera en befintlig inspelning
 
@@ -142,8 +160,8 @@ titel, deltagare och dagordning, sätter projekt och mall utifrån mötesserien 
 spela in valda möten automatiskt. Deltagarna blir förslag på talarnamn, aldrig tysta
 beslut, och dagordningen blir underlag för sammanfattningen.
 
-Kalendern läses bara här på datorn. Ingenting om mötet lämnar datorn för att referat
-har läst kalendern.
+Kalendern läses på datorn. För att använda dagordningen hos den valda
+AI-tjänsten krävs ett separat val.
 
 ### Ordlista för felhörda termer
 

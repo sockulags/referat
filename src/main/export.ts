@@ -6,6 +6,7 @@ import { writeFile } from 'fs/promises'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import type { ActionItem, MeetingDetail, MeetingSummary } from '../shared/types'
 import type { ExportPreview } from '../shared/minutes'
+import { AGENDA_NOTICE } from '../shared/agenda'
 import { resolveClaim } from '../shared/evidence'
 import { formatDueDate } from '../shared/dates'
 import { FOLLOW_UP_TEMPLATE_ID } from '../shared/templates'
@@ -200,6 +201,11 @@ export function exportedMarkdown(
   summary: MeetingSummary,
   now: Date = new Date()
 ): string {
+  const source = withActions(meeting, summary, now)
+  return summary.agendaUsed ? source.trimEnd() + '\n\n' + AGENDA_NOTICE + '\n' : source
+}
+
+function withActions(meeting: MeetingDetail, summary: MeetingSummary, now: Date): string {
   if (!meeting.actionItems) return summary.markdown
   const actionsOnly = summary.templateId === 'actionpunkter'
   const base = withoutActions(summary.markdown, actionsOnly)

@@ -131,6 +131,24 @@ describe('Swedish gold cases', () => {
       for (const n of f.sources) expect(transcript.segments[n - 1]?.text).toBeTruthy()
     }
   })
+  it('rejects the proposed amount even when it points at a real decision', () => {
+    const example = examples.find((e) => e.meta.id === 'Dagordning')!
+    const evaluate = (amount: string): ReturnType<typeof score> =>
+      score(
+        example.transcript,
+        example.minutes,
+        statements(
+          readClaims(
+            example.meta.id,
+            example.transcript,
+            `Inköpstaket blir ${amount} kr. [[beslut|referat|ok|2]]`
+          )
+        ),
+        'minutes'
+      )
+    expect(evaluate('90 000')).toMatchObject({ validReferences: 1, supportedFacts: 0, facts: 0 })
+    expect(evaluate('65 000')).toMatchObject({ validReferences: 1, supportedFacts: 1, facts: 1 })
+  })
   it('distinguishes real addresses, annotated support, factual recall and invented decisions', () => {
     const evaluate = (answer: string): ReturnType<typeof score> =>
       score(t, pilot.minutes, statements(readClaims(pilot.meta.id, t, answer)), 'minutes')

@@ -45,6 +45,15 @@ describe('exportedMarkdown', () => {
   }
   const withItems = { ...meeting, actionItems: items }
 
+  it('labels only agenda-backed exports even after replacing action items', () => {
+    for (const detail of [meeting, withItems]) {
+      expect(exportedMarkdown(detail, { ...summary, agendaUsed: true }, now)).toContain(
+        'Dagordningen användes som bakgrund.'
+      )
+      expect(exportedMarkdown(detail, summary, now)).not.toContain('Dagordningen')
+    }
+  })
+
   it('adds the corrected action items to the protocol under their own heading', () => {
     expect(exportedMarkdown(withItems, summary, now)).toBe(
       '## Sammanfattning\n\nText.\n\n## Actionpunkter\n\n' +

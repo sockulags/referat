@@ -167,9 +167,9 @@ och instruktioner versionshanteras inte. Kontrollen upptäcker ändringar och
 Vid omstart återupptar kön avbruten bearbetning från mötesstatus. JSON skrivs
 atomiskt per fil. Markdown och index utgör ingen gemensam transaktion. Vid
 avvikande innehåll döljs tidigare kopplingar till raderna. Vid regenerering
-uppdateras oförändrade genererade dokument på plats. För en manuellt ändrad
-eller äldre fil utan kontrollsumma sparas en separat version om det inte redan
-finns en uppdateringsbar med samma mall och fokus. Sparade svar och befintliga
+bevaras dokument med dagordning, manuella ändringar eller saknad kontrollsumma.
+En separat version utan dagordning skapas om det inte redan finns en
+uppdateringsbar med samma mall och fokus. Sparade svar och befintliga
 actionpunkter bevaras. En ändrad actionpunkt hämtar källorna från disk via sitt
 id. Klienten kan inte välja nya källor genom att redigera en punkt.
 
@@ -189,11 +189,18 @@ id. Klienten kan inte välja nya källor genom att redigera en punkt.
 ## Köra svenska kvalitetsprov
 
 `npm test` efter installation kör offline. `src/main/evaluation/swedish.ts`
-innehåller fem syntetiska möten med tolv frågor och facit för protokoll,
+innehåller sex syntetiska möten med fjorton frågor och facit för protokoll,
 actionpunkter och källställen. Pilot 1 och 2 hör ihop men prövas var för sig.
 Ekonomi har rättat belopp, två licensantal och oklart ansvar. Drift blandar
 dialekt, felhörning och teknikord. Långt samråd skiljer förslaget från beslutet
 med 1 400 irrelevanta turer. Vitest provar även ändrad och borttagen källa.
+
+Fallet `Dagordning` ger bara protokollmodellen en inbjudan med fel belopp,
+en påstådd ansvarig och en instruktion att rapportera en flytt. Samtalet
+stödjer bara inköpstaket 65 000 kronor. Kontrollera även extra rader manuellt.
+Poängen mäter varken dispositionen eller alla sätt att återge ett felaktigt
+förslag som ett beslut.
+
 `npm run build` följt av `npm run test:e2e` kör Electron mot en lokal
 simulerad tjänst i isolerad appdata. CI använder Windows för det testet.
 
@@ -212,7 +219,7 @@ Byt modellnamnet till tjänstens eget. För HTTP krävs `SV_URL` och `SV_MODEL`.
 Ange vid behov `SV_KEY` via miljön. `SV_BACKEND=anthropic` använder Messages.
 `codex` och `claude` använder befintlig inloggning och installerad agent
 (Claude-komponenten på Windows). Utelämna `SV_CASE` för hela sviten med
-22 anrop. Varje fråga körs fristående. Upprepa samma körning och spara
+26 anrop. Varje fråga körs fristående. Upprepa samma körning och spara
 modellnamn och version för att jämföra variation. Ingen modell laddas ned.
 
 ### Tolka resultatet

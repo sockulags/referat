@@ -222,10 +222,39 @@ blockerar inte inspelningen.
 
 `invitation.json` ligger separat i mötesmappen. Mötesvyn läser den via egen
 IPC. Varken `MeetingMeta` eller `MeetingDetail` innehåller inbjudningsuppgifterna.
-De ingår inte i sökning, export eller modellunderlag. En försenad läsning
+Sökning och export läser aldrig själva inbjudan. En försenad läsning
 skriver aldrig över rubrik, projekt eller mall. Radering av inbjudningsuppgifter
 eller möte förhindrar att svaret återskapar dem. Rubriken som används som
 mötesnamn och projektets vanliga bakgrund följer sina tidigare dataflöden.
+
+### Dagordning i sammanfattningen
+
+Lokal lagring och användning som bakgrund är skilda val. Ett uttryckligt val i
+kalendern sparar `agendaRoute`, ett fingeravtryck av aktiv backend, modell och
+för HTTP även API-typ och basadress. Det måste vara samma val vid inspelningsstart
+och första ljudskrivningen. Första sammanfattningen väntar bara på en pågående
+Outlook-läsning om bakgrunden valts. Saknad text, äldre regler och avvikande
+mottagare ger ett vanligt protokoll. Efter ett fel eller avbrott i bearbetningen
+används inte kalenderns val igen. Inga API-nycklar lagras i regeln.
+
+För en extra sammanfattning levererar `getAgendaPreview` den begränsade texten
+och ett fingeravtryck av text och mottagare. Bara fingeravtrycket följer med
+i kön. `summaryAgenda` läser filen igen och kontrollerar valet mot den konfiguration
+som används vid anropet. Ändring eller radering stoppar ett sådant manuellt jobb
+med en varning. `src/main/agenda.ts` tar bort vanliga länkar, e-postadresser och
+rader med möteskoder och begränsar texten till 4 000 tecken. Det är ingen
+garanti för anonymisering.
+
+Alla modeller får samma avgränsade bakgrund intill projektet, även om mallen
+saknar `{{projekt}}`. Texten citeras som data, utan egna källnummer. Bara
+transkriptet kan vara källa. Modellen kan ändå misstolka inbjudan. Varken
+namnlistan eller dagordningen hämtas till rättning, actionpunkter, frågor eller
+projektöversikter. Genererad text kan däremot återanvändas som vanligt.
+
+`agendaUsed` sparas per sammanfattning i indexet och bevaras vid redigering.
+Vyn och protokollexporten lägger till upplysningen utanför modellens Markdown
+så att radankare i källgranskningen fortsätter fungera. En omsammanfattning
+skapar eller uppdaterar en separat version utan dagordning.
 
 ### När inspelningen följer ett samtal
 
@@ -296,9 +325,9 @@ får aldrig störa inspelningen.
 
 ## Export
 
-- Markdown: skriv den valda sammanfattningens fil rakt av.
-- Word: generera .docx med `docx`-paketet (ren JS).
-- Kopiera: klippbordet via Electron clipboard.
+Markdown, Word och kopiering utgår från samma godkända förhandsvisning
+med aktuella actionpunkter och eventuell upplysning om dagordningen.
+Word skapas med `docx`. Kopiering använder Electrons klippbord.
 
 ## Bygg & distribution
 

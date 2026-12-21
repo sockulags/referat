@@ -422,6 +422,21 @@ describe('reviewing saved material', () => {
     expect(resolveClaim(getMeeting(MEETING_ID)!, evidence, evidence.claims[0]).missing).toBe(2)
   })
 
+  it('preserves the agenda version and its references when refreshing without the invitation', () => {
+    const original = addSummary(MEETING_ID, {
+      templateName: 'Protokoll',
+      templateId: 'protokoll',
+      focus: '',
+      agendaUsed: true,
+      ...source()
+    })
+    updateSummaryMarkdown(MEETING_ID, original.id, original.markdown, undefined, original.evidence)
+    const saved = listSummaries(MEETING_ID)
+    expect(saved).toHaveLength(2)
+    expect(saved[0]).toMatchObject({ ...source(), agendaUsed: true })
+    expect(saved[1].agendaUsed).toBeUndefined()
+    expect(saved[1].id).not.toBe(original.id)
+  })
   it('replaces generated references, but forks rather than overwriting a manual edit', () => {
     const original = addSummary(MEETING_ID, {
       templateName: 'Protokoll',

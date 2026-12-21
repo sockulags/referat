@@ -1,6 +1,8 @@
 // All user-facing UI copy, centralized (Swedish now, prepares for i18n later).
 // Tone: warm klarspråk — plain, friendly, no jargon. See docs/produkt.md.
 
+import { AGENDA_NOTICE } from '../../shared/agenda'
+
 export const strings = {
   app: {
     name: 'referat'
@@ -178,9 +180,17 @@ export const strings = {
     titleOff: 'Visas och sparas som ”Möte från kalendern”.',
     participants: 'Namn på inbjudna',
     agenda: 'Dagordning',
+    agendaNotice: AGENDA_NOTICE,
     agendaInfo: 'Hela inbjudningstexten sparas, även länkar och känsliga uppgifter.',
+    useAgenda: 'Använd i första sammanfattningen',
+    useAgendaOnce: 'Använd dagordningen den här gången',
+    agendaDestination: (to: string): string =>
+      `Mottagare · ${to}. Upp till 4 000 tecken delas. Texten kan innehålla känsliga uppgifter.`,
+    agendaChanged:
+      'AI-tjänsten eller modellen har ändrats. Välj på nytt för att använda dagordningen här.',
+    agendaPreview: 'Text som skickas',
     privateFields:
-      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Uppgifterna sparas lokalt och skickas inte till AI-tjänsten.',
+      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Namnlistan sparas bara lokalt. Dagordningen delas bara om du väljer det.',
     reset: 'Återställ',
     inherit: 'Följ serien',
     invitation: 'Från inbjudan',
@@ -191,7 +201,7 @@ export const strings = {
     forget: 'Ta bort inbjudningsuppgifter',
     forgetTitle: 'Ta bort inbjudningsuppgifterna?',
     forgetBody:
-      'Sparade namn och inbjudningstext tas bort från det här mötet. Rubriken och originalet i Outlook finns kvar.',
+      'Sparade namn och inbjudningstext tas bort från det här mötet. Rubriken, redan skapade sammanfattningar och originalet i Outlook finns kvar.',
     invitationError: 'Det gick inte att hantera inbjudningsuppgifterna',
     description:
       'Dina möten i Outlook den kommande veckan. Välj vad referat ska spela in. Med kalendertid startar inspelningen automatiskt vid utsatt tid.',
@@ -489,13 +499,11 @@ export const strings = {
     playFrom: (time: string): string => `Spela från ${time}`,
     newSummary: 'Ny sammanfattning',
     newSummaryTitle: 'Ny sammanfattning',
-    newSummaryIntro:
-      'Samma möte, en annan mall och en annan mottagare. Den nya sammanfattningen läggs till — de du redan har står kvar.',
+    newSummaryIntro: 'Du får en ny version. Tidigare sammanfattningar finns kvar.',
     newSummaryTemplate: 'Mall',
     newSummaryFocus: 'Fokus (valfritt)',
     newSummaryFocusPlaceholder: 'T.ex. bara upphandlingen av nytt ärendesystem',
-    newSummaryFocusHint:
-      'Ett långt möte hinner med flera saker. Skriv vad den här sammanfattningen ska handla om, så utelämnas resten. Lämna tomt för hela mötet.',
+    newSummaryFocusHint: 'Ange ett ämne eller lämna tomt för hela mötet.',
     newSummaryCreate: 'Skapa sammanfattning',
     summaryGenerating: 'Skapar sammanfattningen…',
     summaryFocusLabel: (focus: string): string => `Fokus: ${focus}`,

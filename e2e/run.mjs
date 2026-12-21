@@ -1410,6 +1410,11 @@ async function main() {
     await template.selectOption('protokoll')
     await names.click()
     await agenda.click()
+    const firstSummary = rules.getByRole('switch', { name: 'Använd i första sammanfattningen' })
+    assert(
+      (await firstSummary.getAttribute('aria-checked')) === 'false',
+      'storing the agenda does not approve using it as model input'
+    )
     await shot('series-defaults')
     await rules.getByRole('button', { name: 'Spara' }).click()
     await options.click()
@@ -1497,10 +1502,69 @@ async function main() {
       'invitation text is not part of meeting search'
     )
     await shot('meeting-invitation')
+    const newSummary = page.getByText('Ny sammanfattning', { exact: true }).first()
+    await newSummary.click()
+    const dialog = page.getByRole('dialog', { name: 'Ny sammanfattning' })
+    const once = dialog.getByRole('switch', { name: 'Använd dagordningen den här gången' })
+    assert(
+      (await once.getAttribute('aria-checked')) === 'false',
+      'each extra summary starts without an agenda'
+    )
+    await dialog.getByLabel('Mall', { exact: true }).selectOption('protokoll')
+    await once.click()
+    assert(
+      (await dialog.innerText()).includes('localhost:8000') &&
+        (await dialog.innerText()).includes(event.agenda),
+      'the chosen destination and plain agenda text are visible before generation'
+    )
+    await shot('agenda-preview')
+    await dialog.getByText('Skapa sammanfattning', { exact: true }).click()
+    const note = page.getByTestId('summary-agenda')
+    await note.waitFor({ timeout: 40000 })
+    const withAgenda = await fetch('http://localhost:8000/__last-prompt').then((r) => r.text())
+    assert(
+      withAgenda.includes('Bakgrund om projektet "Styrgrupp"') &&
+        withAgenda.includes(event.agenda) &&
+        !withAgenda.includes('Linnea Öst'),
+      'the opted-in summary gets agenda and project together without the invitee list'
+    )
+    const version = await page.evaluate(async (id) => {
+      const summary = (await window.api.getMeeting(id)).summaries.at(-1)
+      return { summary, preview: await window.api.previewProtocol(id, summary.id) }
+    }, saved.id)
+    const notice = await note.innerText()
+    assert(
+      version.summary.agendaUsed &&
+        !version.summary.markdown.includes(notice) &&
+        version.preview.markdown.includes(notice) &&
+        !version.preview.markdown.includes('Österby'),
+      'the export notes the background separately from the evidence-indexed text'
+    )
+    await note.scrollIntoViewIfNeeded()
+    await shot('agenda-summary')
+    await page
+      .locator('button[aria-pressed]')
+      .filter({ hasText: /^Protokoll$/ })
+      .first()
+      .click()
+    assert(!(await note.isVisible()), 'the original summary remains unmarked')
+    await page.getByRole('button', { name: /Protokoll · Dagordning/ }).click()
+    await newSummary.click()
+    assert(
+      (await once.getAttribute('aria-checked')) === 'false',
+      'one approval does not carry over'
+    )
+    await dialog.getByText('Avbryt').click()
     const forget = 'Ta bort inbjudningsuppgifter'
     await page.getByRole('button', { name: forget }).click()
     await page.getByRole('dialog').getByRole('button', { name: forget }).click()
     await invitation.waitFor({ state: 'hidden' })
+    await newSummary.click()
+    assert(
+      !(await once.count()) && (await note.isVisible()),
+      'forgetting removes the option but preserves the record of use'
+    )
+    await dialog.getByText('Avbryt').click()
     assert(
       await page.evaluate(
         async (id) =>

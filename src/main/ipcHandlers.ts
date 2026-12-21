@@ -61,7 +61,7 @@ import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { testDiarizationConnection } from './providers/diarization'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
-import { captureInvitation, getInvitation, removeInvitation } from './invitations'
+import { captureInvitation, getInvitation, getAgendaPreview, removeInvitation } from './invitations'
 import { applyNativeTheme, setTitleBarTheme } from './titleBar'
 import {
   installLocalAiComponent,
@@ -142,8 +142,8 @@ export function registerIpcHandlers(): void {
   handle('saveMinutes', (id, sid, edit) => saveMinutes(id, sid, edit))
   handle('rewriteMinutes', (id, sid, request) => rewriteMinutes(id, sid, request))
   handle('previewProtocol', (id, sid) => previewProtocol(id, sid))
-  handle('generateSummary', (meetingId, templateId, focus) =>
-    generateSummary(meetingId, templateId, focus)
+  handle('generateSummary', (meetingId, templateId, focus, agendaApproval) =>
+    generateSummary(meetingId, templateId, focus, agendaApproval)
   )
   handle('deleteSummary', (meetingId, summaryId) => storage.deleteSummary(meetingId, summaryId))
   handle('listQuestions', (meetingId) => storage.readQuestions(meetingId))
@@ -312,6 +312,7 @@ export function registerIpcHandlers(): void {
 
   // ---- Calendar ----
   handle('refreshCalendar', (mode) => calendar.refreshCalendar(mode))
+  handle('getAgendaPreview', (id, route) => getAgendaPreview(id, route))
   handle('getInvitation', (id) => getInvitation(id))
   handle('removeInvitation', (id) => removeInvitation(id))
   handle('setCalendarDefaults', (key, scope, defaults) =>
