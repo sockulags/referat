@@ -64,14 +64,14 @@ describe('shared calendar', () => {
       calendar.refreshCalendar('background')
     ])
     await calendar.refreshCalendar('background')
-    expect(read.mock.calls).toEqual([[false]])
+    expect(read.mock.calls.map(([launch]) => [launch])).toEqual([[false]])
     vi.setSystemTime(new Date(2026, 9, 26, 9, 10))
     await calendar.refreshCalendar('background')
     vi.setSystemTime(new Date(2026, 9, 26, 23, 59))
     await calendar.refreshCalendar('manual')
     vi.setSystemTime(new Date(2026, 9, 27, 0, 0))
     await calendar.refreshCalendar('background')
-    expect(read.mock.calls).toEqual([[false], [false], [true], [false]])
+    expect(read.mock.calls.map(([launch]) => [launch])).toEqual([[false], [false], [true], [false]])
     expect(send).toHaveBeenCalledTimes(4)
   })
 
@@ -101,7 +101,7 @@ describe('shared calendar', () => {
     await calendar.refreshCalendar('manual')
     slow.resolve(week)
     await background
-    expect(read.mock.calls).toEqual([[false], [true]])
+    expect(read.mock.calls.map(([launch]) => [launch])).toEqual([[false], [true]])
     expect(calendar.getCalendarSnapshot()?.events).toEqual([])
     expect(send).toHaveBeenCalledTimes(1)
   })
@@ -166,7 +166,7 @@ describe('shared calendar', () => {
     const slow = Promise.withResolvers<CalendarFetch>()
     read.mockReturnValueOnce(slow.promise)
     await vi.advanceTimersByTimeAsync(10 * 60_000)
-    expect(read.mock.calls).toEqual([[true], [false]])
+    expect(read.mock.calls.map(([launch]) => [launch])).toEqual([[true], [false]])
     expect(onDue).not.toHaveBeenCalled()
     slow.resolve({ status: 'ok', events: [tomorrow] })
     await vi.advanceTimersByTimeAsync(15_000)
@@ -380,5 +380,118 @@ describe('calendar recording timing', () => {
     await vi.advanceTimersByTimeAsync(56 * 60_000)
     expect(onEnd).not.toHaveBeenCalled()
     stop()
+  })
+})
+
+describe('series and occurrence defaults on disk', () => {
+  const hidden = {
+    title: false,
+    participants: true,
+    agenda: false,
+    projectId: 'missing',
+    templateId: 'protokoll'
+  }
+  it('hides titles immediately, including in late replies, and restores them on reset', async () => {
+    await calendar.refreshCalendar('manual')
+    const slow = Promise.withResolvers<CalendarFetch>()
+    read.mockReturnValueOnce(slow.promise)
+    const previous = calendar.refreshCalendar('manual')
+    calendar.setCalendarDefaults(today.key, 'series', hidden)
+    expect(calendar.getCalendarSnapshot()?.events.map((e) => e.subject)).toEqual(['', ''])
+    slow.resolve(week)
+    await previous
+    expect(calendar.getCalendarSnapshot()?.events.map((e) => e.subject)).toEqual(['', ''])
+    calendar.setCalendarDefaults(today.key, 'occurrence', { ...hidden, title: true })
+    await calendar.refreshCalendar('background')
+    expect(calendar.getCalendarSnapshot()?.events.map((e) => e.subject)).toEqual([
+      today.subject,
+      ''
+    ])
+    calendar.setCalendarDefaults(today.key, 'occurrence', null)
+    expect(calendar.getCalendarSnapshot()?.events[0].subject).toBe('')
+    calendar.setCalendarDefaults(today.key, 'series', null)
+    await calendar.refreshCalendar('background')
+    expect(calendar.getCalendarSnapshot()?.events).toEqual(week.events)
+  })
+  it('applies preferences on the timer without changing other choices and hands off one local request', async () => {
+    await calendar.refreshCalendar('manual')
+    calendar.setCalendarSeriesRecorded('series', true)
+    calendar.setCalendarMeetingRecorded(tomorrow, false)
+    calendar.setCalendarDefaults(today.key, 'series', hidden)
+    vi.resetModules()
+    calendar = await import('./calendar')
+    await calendar.refreshCalendar('manual')
+    expect(calendar.getCalendarSelection()).toMatchObject({
+      series: ['series'],
+      skipped: [tomorrow.key],
+      seriesDefaults: { series: hidden },
+      seriesProjects: {}
+    })
+    expect(calendar.getNextCalendarRecording()?.subject).toBe('')
+    const onDue = vi.fn()
+    const stop = calendar.watchCalendar({
+      testing: true,
+      recording: () => false,
+      activeRecordingIds: () => [],
+      onDue,
+      onEnd: vi.fn(),
+      onRemind: vi.fn()
+    })
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    const request = onDue.mock.calls[0][0]
+    expect(request).toMatchObject({
+      title: 'Möte från kalendern',
+      templateId: 'protokoll',
+      projectId: '',
+      timing: 'clock'
+    })
+    expect(calendar.validCalendarStart(request.requestId, false)).toBe(true)
+    calendar.bindCalendarRecording(request.requestId, 'mine')
+    expect(calendar.takeCalendarInvitation('another')).toBeUndefined()
+    expect(calendar.takeCalendarInvitation('mine')).toMatchObject({
+      event: { key: today.key, subject: '' },
+      defaults: hidden
+    })
+    expect(calendar.takeCalendarInvitation('mine')).toBeUndefined()
+    stop()
+  })
+  it('checks both the saved rules and the current opt-in before a protected read', async () => {
+    await calendar.refreshCalendar('manual')
+    calendar.setCalendarMeetingRecorded(today, true)
+    calendar.setCalendarDefaults(today.key, 'occurrence', hidden)
+    const onDue = vi.fn()
+    const stop = calendar.watchCalendar({
+      testing: true,
+      recording: () => false,
+      activeRecordingIds: () => [],
+      onDue,
+      onEnd: vi.fn(),
+      onRemind: vi.fn()
+    })
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    const request = onDue.mock.calls[0][0]
+    calendar.setCalendarDefaults(today.key, 'occurrence', { ...hidden, agenda: true })
+    expect(calendar.validCalendarStart(request.requestId, false)).toBe(false)
+    calendar.setCalendarDefaults(today.key, 'occurrence', hidden)
+    calendar.bindCalendarRecording(request.requestId, 'mine')
+    calendar.setCalendarDefaults(today.key, 'occurrence', {
+      ...hidden,
+      participants: false,
+      agenda: true
+    })
+    expect(calendar.takeCalendarInvitation('mine')).toBeUndefined()
+    stop()
+  })
+  it('rejects unknown occurrences and invalid field choices without modifying the saved rule', async () => {
+    await calendar.refreshCalendar('manual')
+    calendar.setCalendarDefaults(today.key, 'series', hidden)
+    expect(() => calendar.setCalendarDefaults('removed', 'series', null)).toThrow()
+    expect(() =>
+      calendar.setCalendarDefaults(today.key, 'series', {
+        ...hidden,
+        participants: 1 as unknown as boolean
+      })
+    ).toThrow()
+    expect(calendar.getCalendarSelection().seriesDefaults?.series).toEqual(hidden)
   })
 })

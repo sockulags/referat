@@ -200,6 +200,33 @@ från `calendar.json` och eventuellt läsfel. Ett lyckat svar ersätter hela lis
   starttid i UTC. Flyttad starttid ger ett nytt tillfälle. Ett enskilt val eller
   undantag följer därför inte med, medan ett serieval fortfarande gäller.
 
+### Projekt, mall och uppgifter från inbjudan
+
+`calendar.json` innehåller val och id:n. `occurrenceDefaults` gäller för en
+specifik starttid och har företräde framför `seriesDefaults`. Ett undantag
+sparar alla fältval så att en ändring av serien inte kan utöka läsbehörigheten
+för det tillfället. Inspelningens startval, undantag och tidigare kopplingar i
+`seriesProjects` är fristående. Äldre filer behåller rubriken och den automatiska
+projektkopplingen. Ett raderat uttryckligen valt projekt ger ”Utan projekt”.
+`resolveStartTemplateId` använder i tur och ordning vald mall, projektets
+standard, senast använda mall och första tillgängliga mall.
+
+Vid kalenderläsning får PowerShell enbart undantagen för rubrik via
+standardindata. Outlook läser varken mottagare eller brödtext under synkronisering.
+Huvudprocessen filtrerar bort dolda rubriker även om valet ändras under
+läsningen. Vid den första lyckade ljudskrivningen kontrolleras att inspelnings-id
+stämmer och att respektive fält var valt både vid start och vid skrivning.
+`readOutlookInvitation` frågar då en redan öppen Outlook-instans efter exakt
+serie-id och starttid i UTC. Avslag, avbruten läsning eller saknade fält
+blockerar inte inspelningen.
+
+`invitation.json` ligger separat i mötesmappen. Mötesvyn läser den via egen
+IPC. Varken `MeetingMeta` eller `MeetingDetail` innehåller inbjudningsuppgifterna.
+De ingår inte i sökning, export eller modellunderlag. En försenad läsning
+skriver aldrig över rubrik, projekt eller mall. Radering av inbjudningsuppgifter
+eller möte förhindrar att svaret återskapar dem. Rubriken som används som
+mötesnamn och projektets vanliga bakgrund följer sina tidigare dataflöden.
+
 ### När inspelningen följer ett samtal
 
 `calendarTiming` använder tillfällets val i `occurrenceTiming`, därefter

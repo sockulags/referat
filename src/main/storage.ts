@@ -106,6 +106,10 @@ export function recordingNotesPath(id: string): string {
   return join(meetingDir(id), 'private-notes.json')
 }
 
+export function invitationPath(id: string): string {
+  return join(meetingDir(id), 'invitation.json')
+}
+
 function transcriptPath(id: string): string {
   return join(meetingDir(id), 'transcript.json')
 }

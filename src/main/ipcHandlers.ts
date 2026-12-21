@@ -61,6 +61,7 @@ import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { testDiarizationConnection } from './providers/diarization'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
+import { captureInvitation, getInvitation, removeInvitation } from './invitations'
 import { applyNativeTheme, setTitleBarTheme } from './titleBar'
 import {
   installLocalAiComponent,
@@ -224,14 +225,17 @@ export function registerIpcHandlers(): void {
     // Outside a project the chosen template becomes the preselection for
     // the next recording. A project keeps its own default instead, so one
     // odd meeting does not change what the next one starts with.
-    if (templateId && !project) settings.setDefaultSummaryTemplate(templateId)
+    if (!requestId && templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
     if (requestId) calendar.bindCalendarRecording(requestId, meta.id)
     return { meetingId: meta.id }
   })
-  handle('appendAudioChunk', (meetingId, chunk, segmentIndex) =>
-    storage.appendAudioChunk(meetingId, chunk, segmentIndex)
-  )
+  handle('appendAudioChunk', async (meetingId, chunk, segmentIndex) => {
+    await storage.appendAudioChunk(meetingId, chunk, segmentIndex)
+    const invitation = calendar.takeCalendarInvitation(meetingId)
+    if (invitation && storage.activeRecordingIds().includes(meetingId))
+      captureInvitation(meetingId, invitation.event, invitation.defaults)
+  })
   handle('addRecordingNote', (id, atSec, text) => addRecordingNote(id, atSec, text))
   handle('listRecordingNotes', (id) => listRecordingNotes(id))
   handle('setNoteExcerpt', (id, noteId, segmentId, revision) =>
@@ -308,6 +312,11 @@ export function registerIpcHandlers(): void {
 
   // ---- Calendar ----
   handle('refreshCalendar', (mode) => calendar.refreshCalendar(mode))
+  handle('getInvitation', (id) => getInvitation(id))
+  handle('removeInvitation', (id) => removeInvitation(id))
+  handle('setCalendarDefaults', (key, scope, defaults) =>
+    calendar.setCalendarDefaults(key, scope, defaults)
+  )
   handle('getCalendarSnapshot', () => calendar.getCalendarSnapshot())
   handle('setCalendarMeetingRecorded', (event, recorded, timing) =>
     calendar.setCalendarMeetingRecorded(event, recorded, timing)

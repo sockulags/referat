@@ -81,6 +81,24 @@ stoppas inspelningen efter en kort stund. Håll ett öga på inspelningsindikato
 om du stänger av mikrofonen eller byter möte i samma app. Windows visar bara
 mikrofonaktiviteten. Du kan alltid stoppa själv.
 
+### Serieval och mötesval
+
+Välj **Kalender → Serieval** för att ange projekt, protokollmall och vilka fält
+som får hämtas från inbjudan. Välj ett enskilt datum under **Gäller** eller
+öppna **Mötesval** med kugghjulet på Hem. Valet av inspelningstid görs separat.
+Ett sparat undantag behåller alla sina val även när serien ändras. Välj **Följ
+serien** och **Spara** för att ta bort undantaget. Kontrollera valet igen om
+mötet flyttas till en ny tid.
+
+Som standard får inspelningen mötets rubrik. Om du stänger av **Mötesrubrik**
+döljs den och kommande inspelningar får namnet ”Möte från kalendern”.
+Namnen på inbjudna och dagordningen hämtas bara om du väljer dem. Outlook kan
+fråga om lov under inspelningen. **Dagordning** omfattar inbjudningens text,
+även länkar och känsliga uppgifter. Läs uppgifterna under **Från inbjudan**
+i det sparade mötet. Där kan du radera dem utan att ändra rubriken,
+inspelningen eller Outlook. De används inte som underlag för protokollet,
+talarnamn eller svar på frågor.
+
 ### Importera en befintlig inspelning
 
 Välj **Importera inspelning** bredvid **Tidigare möten** på Hem. Välj en WAV-,

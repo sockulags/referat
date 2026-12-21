@@ -1,7 +1,13 @@
 // Which calendar meetings referat records by itself, and when. Pure, so main
 // (which starts the recordings) and the calendar view agree on every tick.
 
-import type { CalendarEvent, CalendarSelection, CalendarTiming, Project } from './types'
+import type {
+  CalendarDefaults,
+  CalendarEvent,
+  CalendarSelection,
+  CalendarTiming,
+  Project
+} from './types'
 
 /** How long after a ticked meeting's start referat still starts recording it. */
 export const START_GRACE_MS = 10 * 60 * 1000
@@ -25,6 +31,40 @@ export const EMPTY_SELECTION: CalendarSelection = {
 /** An occurrence is a series at a start time; a moved meeting gets a new key. */
 export function eventKey(seriesId: string, start: string): string {
   return `${seriesId}|${start}`
+}
+
+export const DEFAULT_CALENDAR_FIELDS: CalendarDefaults = {
+  title: true,
+  participants: false,
+  agenda: false
+}
+
+/** A saved occurrence is a complete exception, including its privacy choices.
+ * Changing the series must never opt that occurrence into collecting more. */
+export function calendarDefaults(
+  event: CalendarEvent,
+  selection: CalendarSelection,
+  series = false
+): CalendarDefaults {
+  if (!series && selection.occurrenceDefaults?.[event.key])
+    return selection.occurrenceDefaults[event.key]
+  if (event.recurring && selection.seriesDefaults?.[event.seriesId])
+    return selection.seriesDefaults[event.seriesId]
+  return DEFAULT_CALENDAR_FIELDS
+}
+
+export function withCalendarDefaults(
+  selection: CalendarSelection,
+  event: CalendarEvent,
+  scope: 'series' | 'occurrence',
+  defaults: CalendarDefaults | null
+): CalendarSelection {
+  const prop = scope === 'series' ? 'seriesDefaults' : 'occurrenceDefaults'
+  const id = scope === 'series' ? event.seriesId : event.key
+  const rules = { ...selection[prop] }
+  if (defaults) rules[id] = defaults
+  else delete rules[id]
+  return { ...selection, [prop]: rules }
 }
 
 function seriesOfKey(key: string): string {
@@ -115,6 +155,9 @@ export function pruneSelection(selection: CalendarSelection, now: number): Calen
   const recent = (k: string): boolean => !(startOfKey(k) < now - KEEP_PAST_MS)
   return {
     ...selection,
+    occurrenceDefaults: Object.fromEntries(
+      Object.entries(selection.occurrenceDefaults ?? {}).filter(([key]) => recent(key))
+    ),
     occurrenceTiming: Object.fromEntries(
       Object.entries(selection.occurrenceTiming ?? {}).filter(([key]) => recent(key))
     ),
@@ -302,4 +345,20 @@ export function seriesProject(
   const name = subject.trim()
   const named = projects.find((p) => p.name.trim().toLowerCase() === name.toLowerCase())
   return named ? { id: named.id } : { create: name }
+}
+
+/** One preview and recording policy. Never redirect a deleted explicit choice
+ * to a namesake, which might supply unintended context to the summary. */
+export function calendarProject(
+  projects: Project[],
+  event: CalendarEvent,
+  selection: CalendarSelection,
+  defaults: CalendarDefaults
+): { id: string } | { create: string } {
+  const existing = (id?: string): string => projects.find((p) => p.id === id)?.id ?? ''
+  if (defaults.projectId !== undefined) return { id: existing(defaults.projectId) }
+  if (!event.recurring) return { id: '' }
+  const remembered = selection.seriesProjects[event.seriesId]
+  if (!defaults.title || !event.subject.trim()) return { id: existing(remembered) }
+  return seriesProject(projects, remembered, event.subject)
 }

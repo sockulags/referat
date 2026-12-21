@@ -156,6 +156,43 @@ export const strings = {
 
   calendar: {
     title: 'Kalender',
+    options: 'Mötesval',
+    seriesOptions: 'Serieval',
+    untitled: 'Möte från kalendern',
+    editDefaults: (title: string, time: string, series: boolean): string =>
+      `${series ? 'Serieval' : 'Mötesval'} för ${title} kl. ${time}`,
+    applies: 'Gäller',
+    entireSeries: 'Hela serien utom egna undantag',
+    only: (when: string): string => `Bara detta tillfälle · ${when}`,
+    destination: 'Projekt',
+    autoProject: (name?: string): string =>
+      name ? `Automatiskt · ${name}` : 'Automatiskt från serien',
+    template: 'Protokollmall',
+    defaultTemplate: (name?: string): string => (name ? `Standard · ${name}` : 'Standard'),
+    missingProject: 'Borttaget projekt',
+    missingTemplate: 'Borttagen mall',
+    missingFallback:
+      'Om projektet saknas hamnar mötet i Utan projekt. Om mallen saknas används standardmallen.',
+    fields: 'Från inbjudan',
+    titleField: 'Mötesrubrik',
+    titleOff: 'Visas och sparas som ”Möte från kalendern”.',
+    participants: 'Namn på inbjudna',
+    agenda: 'Dagordning',
+    agendaInfo: 'Hela inbjudningstexten sparas, även länkar och känsliga uppgifter.',
+    privateFields:
+      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Uppgifterna sparas lokalt och skickas inte till AI-tjänsten.',
+    reset: 'Återställ',
+    inherit: 'Följ serien',
+    invitation: 'Från inbjudan',
+    invitationNote:
+      'Sparat lokalt. Inbjudan visar vilka som bjöds in. Närvaro och talare är inte bekräftade.',
+    unavailableField: 'Saknas eller kunde inte läsas i Outlook.',
+    truncated: 'Endast en del av den långa inbjudan har sparats.',
+    forget: 'Ta bort inbjudningsuppgifter',
+    forgetTitle: 'Ta bort inbjudningsuppgifterna?',
+    forgetBody:
+      'Sparade namn och inbjudningstext tas bort från det här mötet. Rubriken och originalet i Outlook finns kvar.',
+    invitationError: 'Det gick inte att hantera inbjudningsuppgifterna',
     description:
       'Dina möten i Outlook den kommande veckan. Välj vad referat ska spela in. Med kalendertid startar inspelningen automatiskt vid utsatt tid.',
     choice: (title: string, time: string, series: boolean): string =>
@@ -211,7 +248,6 @@ export const strings = {
     teams: 'Teams-möte',
     /** "nästa: idag 09:00" for a recurring series. */
     next: (when: string): string => `nästa: ${when}`,
-    project: (name: string): string => `projekt ${name}`,
     newProject: 'eget projekt vid första inspelningen',
     skipped: (count: number): string =>
       count === 1 ? '1 tillfälle hoppas över' : `${count} tillfällen hoppas över`,

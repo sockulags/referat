@@ -98,6 +98,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
   recording by time or choose **Bekräfta samtal** for supported Teams and Zoom
   desktop calls. Choose per meeting on Home or per series in
   [Calendar](wiki-content/Configuration.md#calendar-recordings).
+- **Serieval** sets the project, minutes template and invitation fields for a
+  series. Override a single occurrence with **Mötesval**. Optional invitee names
+  and invitation text stay local and can be removed from the saved meeting.
 - **Importera inspelning** on Home previews WAV, MP3 and MP4 files, the meeting date,
   project, template and processing destinations. Playback and retries use a local audio
   copy. The original stays untouched.

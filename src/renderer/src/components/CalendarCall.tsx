@@ -28,7 +28,7 @@ export function TimingChoice({
   const t = strings.calendar
   const canFollow = enabled && !!calendarCallApp(event)
   const late = !series && now.getTime() >= Date.parse(event.start) + START_GRACE_MS
-  const title = event.subject || strings.recording.untitled
+  const title = event.subject || t.untitled
   return (
     <div className="shrink-0">
       <Select

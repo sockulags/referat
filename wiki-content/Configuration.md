@@ -37,12 +37,42 @@ connection. You can always start a recording manually.
   If a read fails, a notice marks the last known schedule, which still applies
   until a successful refresh. Turn off a meeting if you no longer want it recorded.
 
+### Choose defaults and invitation fields
+
+Open **Kalender → Serieval** to choose a project and minutes template. Under
+**Gäller**, choose the whole series or a particular date. On Home the gear
+next to a meeting opens **Mötesval** for that occurrence. Save the choices
+and separately select when to record. Changing these choices leaves existing
+recordings intact.
+
+- A saved exception keeps its own project, template and privacy choices.
+  Use **Följ serien** and **Spara** to remove the exception. A moved meeting
+  has a new start time and inherits the series choices again.
+- Automatic filing reuses the known series project or finds or creates one by
+  title. Without a title it only reuses an existing link. Select **Utan projekt**
+  to opt out. A deleted explicit project also leaves the meeting unfiled.
+- The selected template wins over the project default. A missing template
+  falls back to the project's default or the usual recording template.
+- **Mötesrubrik** is initially on. Turning it off hides the title and uses
+  “Möte från kalendern” for future recordings. The calendar initially reads
+  titles so you can identify the meeting before making this choice.
+- **Namn på inbjudna** and **Dagordning** are off by default. When enabled,
+  referat queries the selected occurrence after audio capture begins. Outlook
+  may ask permission. Recording continues if a field is unavailable. The
+  agenda is the invitation body as plain text, including links and potentially
+  sensitive content. Limits are 200 invitees and 20,000 characters.
+
+Open **Från inbjudan** in a saved meeting to inspect or remove these local
+fields. Invitees do not prove attendance. Their names and the invitation text
+are excluded from model prompts, searches and exports. The meeting title and
+the selected project's description follow their usual processing rules.
+
 ### Follow a desktop call
 
 Choose **Bekräfta samtal** for a meeting or **Serie · bekräfta samtal** for
 a series. Turn on **Fråga när ett möte börjar** in Settings. referat looks for
 a Teams join link in the existing Outlook meeting link or location field, or
-a Zoom join link in the location field. It does not read the invitation body.
+a Zoom join link in the location field. Call matching never reads the invitation body.
 
 1. Join in the desktop app from ten minutes before the scheduled start until
    the scheduled end. Windows reports microphone activity by app. It cannot

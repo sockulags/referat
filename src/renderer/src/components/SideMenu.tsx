@@ -123,7 +123,7 @@ function NextRecording({ onOpen }: { onOpen: () => void }): JSX.Element | null {
         {label}
       </span>
       <span className="truncate text-[13px] font-medium text-fg">
-        {next.subject || strings.recording.untitled}
+        {next.subject || strings.calendar.untitled}
       </span>
       <span className="text-xs text-fg-muted">
         {started && next.timing !== 'call' ? strings.nav.startsNow : when(next.start, now)}
