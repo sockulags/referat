@@ -45,13 +45,14 @@ export function importDestinations({
       d.backend === 'built-in' ? local : address(d.baseUrl)
     ])
   }
-  rows.push([
-    'Text för rättning och protokoll',
-    s.backend === 'codex'
-      ? 'Codex'
-      : s.backend === 'claude'
-        ? 'Claude'
-        : address(s.baseUrl || (s.apiFlavor === 'anthropic' ? 'https://api.anthropic.com' : ''))
-  ])
+  rows.push(['Text för rättning och protokoll', summaryDestination(s)])
   return rows
+}
+
+export function summaryDestination(s: AppSettings['summary']): string {
+  return s.backend === 'codex'
+    ? 'Codex'
+    : s.backend === 'claude'
+      ? 'Claude'
+      : address(s.baseUrl || (s.apiFlavor === 'anthropic' ? 'https://api.anthropic.com' : ''))
 }

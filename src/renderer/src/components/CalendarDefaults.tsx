@@ -4,6 +4,7 @@ import {
   calendarDefaults,
   DEFAULT_CALENDAR_FIELDS
 } from '../../../shared/calendar'
+import { summaryDestination } from '../../../shared/mediaImport'
 import { resolveStartTemplateId } from '../../../shared/projects'
 import type {
   CalendarDefaults,
@@ -79,6 +80,7 @@ function DefaultsDialog({
   const remembered = 'id' in auto ? auto.id : undefined
   const autoName = projects.find((p) => p.id === remembered)?.name
   const project = projects.find((p) => p.id === (values.projectId ?? remembered))
+  const routeChanged = !!values.agendaRoute && values.agendaRoute !== summary?.agendaRoute
   const templates = summary?.templates ?? []
   const fallback = resolveStartTemplateId(templates, {
     project,
@@ -96,7 +98,11 @@ function DefaultsDialog({
     if (draft === undefined || busy) return
     setBusy(true)
     try {
-      await window.api.setCalendarDefaults(key || event.key, key ? 'occurrence' : 'series', draft)
+      await window.api.setCalendarDefaults(
+        key || event.key,
+        key ? 'occurrence' : 'series',
+        draft && routeChanged ? { ...draft, agendaRoute: undefined } : draft
+      )
       close()
     } catch {
       toast(t.saveFailed, 'error')
@@ -137,7 +143,7 @@ function DefaultsDialog({
         </>
       }
     >
-      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto space-y-3 p-1 -m-1">
+      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto space-y-3 [@media(max-height:640px)]:space-y-2 p-1 -m-1">
         <p className="truncate font-medium text-sm">{selected.subject || t.untitled}</p>
         {series ? (
           <Select
@@ -215,10 +221,25 @@ function DefaultsDialog({
           />
           <Toggle
             checked={values.agenda}
-            onChange={(agenda) => change({ agenda })}
+            onChange={(agenda) => change({ agenda, agendaRoute: undefined })}
             label={t.agenda}
             description={t.agendaInfo}
           />
+          {values.agenda && summary?.agendaRoute && (
+            <>
+              <Toggle
+                checked={values.agendaRoute === summary.agendaRoute}
+                onChange={(on) => change({ agendaRoute: on ? summary.agendaRoute : undefined })}
+                label={t.useAgenda}
+                description={t.agendaDestination(summaryDestination(summary))}
+              />
+              {routeChanged && (
+                <p role="status" className="text-xs text-fg-muted">
+                  {t.agendaChanged}
+                </p>
+              )}
+            </>
+          )}
         </fieldset>
         <p className="text-xs text-fg-muted leading-relaxed">{t.privateFields}</p>
       </div>

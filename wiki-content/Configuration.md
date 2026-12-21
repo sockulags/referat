@@ -63,9 +63,25 @@ recordings intact.
   sensitive content. Limits are 200 invitees and 20,000 characters.
 
 Open **Från inbjudan** in a saved meeting to inspect or remove these local
-fields. Invitees do not prove attendance. Their names and the invitation text
-are excluded from model prompts, searches and exports. The meeting title and
-the selected project's description follow their usual processing rules.
+fields. The invitee list stays local and does not prove attendance. Removing
+the invitation leaves existing summaries intact and cannot recall sent text.
+The meeting title and project description follow their usual processing rules.
+
+**Use an agenda for structure**
+
+Saving the agenda alone keeps it local. Enable **Använd i första
+sammanfattningen** to use it for the first summary of each selected recording
+with that provider and model. A different destination needs its own approval.
+For a one-time choice, open **Ny sammanfattning** and turn on **Använd
+dagordningen den här gången** to review the text and recipient before creating
+the summary. This also works for an older saved invitation.
+
+Up to 4,000 characters are sent to the configured summary provider. Common
+links, email addresses and join codes are filtered, but the body can still
+include sensitive data. The agenda helps order topics discussed in the
+recording. Check claims against the transcript. A note in the minutes and
+their exports identifies versions generated with this background. A regular
+refresh preserves those versions and updates a separate copy without the agenda.
 
 ### Follow a desktop call
 

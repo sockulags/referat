@@ -7,6 +7,8 @@ import type {
   TranscriptSegment
 } from '../../../shared/types'
 import { useApp } from '../store'
+import { summaryDestination } from '../../../shared/mediaImport'
+import { Toggle } from '../components/ui/Toggle'
 import { Invitation } from '../components/MeetingInvitation'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
@@ -497,8 +499,12 @@ function ProtocolTab({
     }
   }
 
-  const create = async (templateId: string, focus: string): Promise<void> => {
-    await window.api.generateSummary(meeting.id, templateId, focus)
+  const create = async (
+    templateId: string,
+    focus: string,
+    agendaApproval?: string
+  ): Promise<void> => {
+    await window.api.generateSummary(meeting.id, templateId, focus, agendaApproval)
     setCreating(false)
     // Pick the new status up right away instead of waiting for the progress
     // event, so the spinner appears the moment the dialog closes.
@@ -599,8 +605,11 @@ function ProtocolTab({
             </Button>
           </div>
 
-          {(selected.kind || selected.focus) && (
+          {(selected.kind || selected.focus || selected.agendaUsed) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 pb-3 text-sm text-fg-muted">
+              {selected.agendaUsed && (
+                <p data-testid="summary-agenda">{strings.calendar.agendaNotice}</p>
+              )}
               {selected.kind && (
                 <p data-testid="summary-kind">{strings.meeting.summaryKindLabel(selected.kind)}</p>
               )}
@@ -692,7 +701,14 @@ function ProtocolTab({
         onPlayFrom={onPlayFrom}
       />
 
-      <NewSummaryModal open={creating} onClose={() => setCreating(false)} onCreate={create} />
+      {creating && (
+        <NewSummaryModal
+          key={meeting.id}
+          meetingId={meeting.id}
+          onClose={() => setCreating(false)}
+          onCreate={create}
+        />
+      )}
       <ConfirmModal
         open={deleting}
         onClose={() => setDeleting(false)}
@@ -729,6 +745,7 @@ function SummaryChip({
       )}
     >
       {summary.templateName}
+      {summary.agendaUsed && <span className="opacity-70"> · {strings.calendar.agenda}</span>}
       {summary.manual && <span className="opacity-70"> · {strings.evidence.edited}</span>}
       {summary.focus && <span className="opacity-70"> · {summary.focus}</span>}
     </button>
@@ -741,13 +758,13 @@ function SummaryChip({
  * the part this reader actually cares about.
  */
 function NewSummaryModal({
-  open,
+  meetingId,
   onClose,
   onCreate
 }: {
-  open: boolean
+  meetingId: string
   onClose: () => void
-  onCreate: (templateId: string, focus: string) => Promise<void>
+  onCreate: (templateId: string, focus: string, agendaApproval?: string) => Promise<void>
 }): JSX.Element | null {
   const settings = useApp((s) => s.settings)
   const templates = settings?.summary.templates ?? []
@@ -755,13 +772,36 @@ function NewSummaryModal({
   const [focus, setFocus] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const route = settings?.summary.agendaRoute
+  const [preview, setPreview] = useState<{ route: string; text: string; approval: string }>()
+  const [approval, setApproval] = useState<string>()
+  const excerpt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (approval) excerpt.current?.scrollIntoView({ block: 'nearest' })
+  }, [approval])
+  useEffect(() => {
+    if (!route) return
+    let current = true
+    void window.api
+      .getAgendaPreview(meetingId, route)
+      .then((value) => {
+        if (current && value) setPreview({ ...value, route })
+      })
+      .catch(() => {
+        /* An optional invitation must never prevent an ordinary summary. */
+      })
+    return () => {
+      current = false
+    }
+  }, [meetingId, route])
+  const agenda = preview?.route === route ? preview : undefined
   const chosen = templateId || templates[0]?.id || ''
 
   const submit = async (): Promise<void> => {
     if (!chosen) return
     setBusy(true)
     try {
-      await onCreate(chosen, focus.trim())
+      await onCreate(chosen, focus.trim(), approval === agenda?.approval ? approval : undefined)
       setFocus('')
     } finally {
       setBusy(false)
@@ -770,8 +810,9 @@ function NewSummaryModal({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
+      widthClass="max-w-lg"
       title={strings.meeting.newSummaryTitle}
       footer={
         <>
@@ -784,27 +825,52 @@ function NewSummaryModal({
         </>
       }
     >
-      <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
-      <div className="mt-4 flex flex-col gap-4">
-        <Select
-          label={strings.meeting.newSummaryTemplate}
-          value={chosen}
-          onChange={(e) => setTemplateId(e.target.value)}
-        >
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </Select>
-        <Textarea
-          label={strings.meeting.newSummaryFocus}
-          hint={strings.meeting.newSummaryFocusHint}
-          placeholder={strings.meeting.newSummaryFocusPlaceholder}
-          value={focus}
-          onChange={(e) => setFocus(e.target.value)}
-          rows={3}
-        />
+      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-1 -m-1">
+        <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
+        <div className="mt-4 flex flex-col gap-4">
+          <Select
+            label={strings.meeting.newSummaryTemplate}
+            value={chosen}
+            onChange={(e) => setTemplateId(e.target.value)}
+          >
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Textarea
+            label={strings.meeting.newSummaryFocus}
+            hint={strings.meeting.newSummaryFocusHint}
+            placeholder={strings.meeting.newSummaryFocusPlaceholder}
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+            rows={agenda ? 2 : 3}
+          />
+          {agenda && settings && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <Toggle
+                checked={approval === agenda.approval}
+                onChange={(on) => setApproval(on ? agenda.approval : undefined)}
+                label={strings.calendar.useAgendaOnce}
+                description={strings.calendar.agendaDestination(
+                  summaryDestination(settings.summary)
+                )}
+              />
+              {approval === agenda.approval && (
+                <div ref={excerpt} className="rounded-lg bg-surface-2 p-3 text-xs">
+                  <p className="font-medium mb-1">{strings.calendar.agendaPreview}</p>
+                  <p
+                    tabIndex={0}
+                    className="max-h-28 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  >
+                    {agenda.text}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )

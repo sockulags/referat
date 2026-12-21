@@ -73,6 +73,7 @@ for (const example of examples) {
               300_000
             )
           : await summarize(input, config, {
+              agenda: example.agenda,
               promptTemplate: SOURCE_INSTRUCTIONS + '\n\n' + template.promptTemplate
             })
         if (!answer.trim()) throw new Error('Empty answer')
@@ -90,6 +91,7 @@ for (const example of examples) {
           ms: Math.round(performance.now() - start),
           clientCpuMs: Math.round((elapsed.system + elapsed.user) / 1000),
           inputChars: input.length,
+          agendaChars: task === 'minutes' ? (example.agenda?.length ?? 0) : 0,
           ...score(t, expected, actual, task),
           actual
         })

@@ -67,10 +67,13 @@ function parseDefaults(value: unknown): CalendarDefaults | null {
     typeof rule.agenda !== 'boolean'
   )
     return null
+  const approved =
+    rule.agenda && typeof rule.agendaRoute === 'string' && /^[a-f0-9]{64}$/.test(rule.agendaRoute)
   return {
     title: rule.title,
     participants: rule.participants,
     agenda: rule.agenda,
+    ...(approved ? { agendaRoute: rule.agendaRoute } : {}),
     ...(typeof rule.projectId === 'string' ? { projectId: rule.projectId } : {}),
     ...(typeof rule.templateId === 'string' && rule.templateId
       ? { templateId: rule.templateId }
@@ -403,6 +406,7 @@ export function takeCalendarInvitation(
     participants: session.defaults.participants && current.participants,
     agenda: session.defaults.agenda && current.agenda
   }
+  if (!defaults.agenda || defaults.agendaRoute !== current.agendaRoute) delete defaults.agendaRoute
   if (!defaults.participants && !defaults.agenda) return
   return { event: session.event, defaults }
 }

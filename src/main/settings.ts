@@ -5,6 +5,7 @@
 import { app, safeStorage } from 'electron'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
+import { summaryRoute } from './agenda'
 import type {
   AppSettings,
   DiarizationSettings,
@@ -309,6 +310,7 @@ export function getSettings(): AppSettings {
       baseUrl: s.summary.baseUrl,
       model: s.summary.model,
       hasApiKey: !!s.summary.apiKeyEnc,
+      agendaRoute: summaryRoute(s.summary),
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
     },

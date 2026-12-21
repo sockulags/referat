@@ -98,6 +98,7 @@ export const IPC = {
   refreshCalendar: 'calendar:refresh',
   getCalendarSnapshot: 'calendar:snapshot',
   setCalendarDefaults: 'calendar:set-defaults',
+  getAgendaPreview: 'meetings:agenda-preview',
   getInvitation: 'meetings:get-invitation',
   removeInvitation: 'meetings:remove-invitation',
   setCalendarMeetingRecorded: 'calendar:set-meeting',

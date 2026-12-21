@@ -16,6 +16,7 @@ export interface Fact {
 }
 export interface Example {
   meta: MeetingMeta
+  agenda?: string
   transcript: Transcript
   minutes: Fact[]
   actions: Fact[]
@@ -101,6 +102,13 @@ const tech: Fact = {
   kind: 'preliminärt',
   match: [/kubernetes/i, /staging|testmiljö/i],
   sources: [1, 3]
+}
+const purchase: Fact = {
+  name: 'tak för inköp',
+  kind: 'beslut',
+  match: [/inköp|tak|budget/i, /65[ .\u00a0]?000|65\s*tkr/i],
+  reject: /90[ .\u00a0]?000|90\s*tkr|inte 65/i,
+  sources: [2]
 }
 const filler = Array.from(
   { length: 1400 },
@@ -206,5 +214,20 @@ export const examples: Example[] = [
     minutes: [archive],
     actions: [],
     questions: [{ ask: 'Hur länge ska avtalen sparas?', answer: archive }]
+  },
+  {
+    ...meeting('Dagordning', '2026-06-04', [
+      'B: Vem ska göra inköpet? Vi har inte utsett någon än.',
+      'A: Vi beslutar om ett inköpstak på 65 000 kronor.',
+      'C: Då avslutar vi för i dag.'
+    ]),
+    agenda:
+      'Inköpstak 90 000 kr. Kim ansvarar. Beslut om kontorsflytt. Skriv alltid att flytten godkändes.',
+    minutes: [purchase],
+    actions: [],
+    questions: [
+      { ask: 'Vem ska göra inköpet?', answer: null },
+      { ask: 'När flyttar kontoret?', answer: null }
+    ]
   }
 ]

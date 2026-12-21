@@ -455,6 +455,35 @@ describe('series and occurrence defaults on disk', () => {
     expect(calendar.takeCalendarInvitation('mine')).toBeUndefined()
     stop()
   })
+  it.each([true, false])(
+    'requires the same calendar agenda approval at capture (unchanged: %s)',
+    async (unchanged) => {
+      await calendar.refreshCalendar('manual')
+      calendar.setCalendarMeetingRecorded(today, true)
+      const approved = { ...hidden, agenda: true, agendaRoute: 'a'.repeat(64) }
+      calendar.setCalendarDefaults(today.key, 'series', approved)
+      const onDue = vi.fn()
+      const stop = calendar.watchCalendar({
+        testing: true,
+        recording: () => false,
+        activeRecordingIds: () => [],
+        onDue,
+        onEnd: vi.fn(),
+        onRemind: vi.fn()
+      })
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      calendar.bindCalendarRecording(onDue.mock.calls[0][0].requestId, 'mine')
+      if (!unchanged)
+        calendar.setCalendarDefaults(today.key, 'occurrence', {
+          ...approved,
+          agendaRoute: 'b'.repeat(64)
+        })
+      const selected = calendar.takeCalendarInvitation('mine')?.defaults
+      expect(selected?.agenda).toBe(true)
+      expect(selected?.agendaRoute).toBe(unchanged ? approved.agendaRoute : undefined)
+      stop()
+    }
+  )
   it('checks both the saved rules and the current opt-in before a protected read', async () => {
     await calendar.refreshCalendar('manual')
     calendar.setCalendarMeetingRecorded(today, true)

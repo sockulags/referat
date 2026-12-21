@@ -479,6 +479,7 @@ export function addSummary(
     focus: string
     kind?: string
     evidence?: Evidence
+    agendaUsed?: boolean
     markdown: string
   }
 ): MeetingSummary {
@@ -490,6 +491,7 @@ export function addSummary(
       fileName: summaryFileName(id, summary.templateName, summary.focus),
       templateId: summary.templateId,
       evidence: summary.evidence,
+      ...(summary.agendaUsed ? { agendaUsed: true } : {}),
       templateName: summary.templateName,
       focus: summary.focus,
       createdAt: new Date().toISOString()
@@ -517,8 +519,12 @@ export function updateSummaryMarkdown(
   const existing = listSummaries(id).find((s) => s.id === summaryId)
   if (!existing) return
   // A file edited while generation was in flight must survive the refresh.
-  if (existing.manual || (evidence && (existing.edited || !existing.evidence))) {
-    addSummary(id, { ...existing, markdown, kind, evidence })
+  if (
+    existing.manual ||
+    existing.agendaUsed ||
+    (evidence && (existing.edited || !existing.evidence))
+  ) {
+    addSummary(id, { ...existing, markdown, kind, evidence, agendaUsed: undefined })
     return
   }
   replaceSummary(id, existing, markdown, kind, evidence)
