@@ -190,7 +190,7 @@ export const strings = {
       'AI-tjänsten eller modellen har ändrats. Välj på nytt för att använda dagordningen här.',
     agendaPreview: 'Text som skickas',
     privateFields:
-      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Namnlistan sparas bara lokalt. Dagordningen delas bara om du väljer det.',
+      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Namnlistan stannar på datorn. Namn du bekräftar blir en del av transkriptet. Dagordningen delas bara om du väljer det.',
     reset: 'Återställ',
     inherit: 'Följ serien',
     invitation: 'Från inbjudan',
@@ -201,7 +201,7 @@ export const strings = {
     forget: 'Ta bort inbjudningsuppgifter',
     forgetTitle: 'Ta bort inbjudningsuppgifterna?',
     forgetBody:
-      'Sparade namn och inbjudningstext tas bort från det här mötet. Rubriken, redan skapade sammanfattningar och originalet i Outlook finns kvar.',
+      'Sparade namn och inbjudningstext tas bort från det här mötet. Bekräftade talarnamn, rubriken, sammanfattningar och originalet i Outlook finns kvar.',
     invitationError: 'Det gick inte att hantera inbjudningsuppgifterna',
     description:
       'Dina möten i Outlook den kommande veckan. Välj vad referat ska spela in. Med kalendertid startar inspelningen automatiskt vid utsatt tid.',
@@ -521,6 +521,19 @@ export const strings = {
     pipelineBody: 'Du kan stänga appen — arbetet fortsätter och återupptas nästa gång.',
     errorTitle: 'Något gick fel',
     warningTitle: 'Protokollet är klart — med en notis',
+    speakerEditor: (label: string): string => `Namn för ${label}`,
+    speakerInviteHint: 'Välj en okänd talare för att se namn från inbjudan.',
+    speakerInvitees: 'Inbjudna · Välj ett namn eller skriv ett eget.',
+    speakerVoiceMatch: (name: string, invited: boolean): string =>
+      invited
+        ? `Röstförslaget är ${name}. Namnet finns också i inbjudan.`
+        : `Röstförslaget är ${name}.`,
+    speakerConfirmation: 'Namnet sparas i transkriptet och kan följa med till AI-tjänsten.',
+    speakerVoiceSaved: 'Röstavtrycket sparas lokalt.',
+    speakerNoMatch: 'Ingen träff bland inbjudna. Du kan ändå bekräfta ett eget namn.',
+    ambiguousSpeakers: 'Flera inbjudna har samma namn. Skriv ett särskiljande namn för dem.',
+    confirmSpeaker: 'Bekräfta namn',
+    speakerSaveFailed: 'Namnet kunde inte sparas. Kontrollera talaren och försök igen.',
     speakerRenameHint: 'Klicka för att byta namn på talaren',
     speakerNamePlaceholder: 'Namn, t.ex. Anna',
     speakerSuggestionHint: 'Föreslaget namn utifrån rösten — klicka för att bekräfta eller ändra',

@@ -6,6 +6,7 @@
 
 import type { Transcript, TranscriptSegment } from '../shared/types'
 import type { DiarizationTurn } from './providers/diarization'
+export { isDefaultSpeakerName } from '../shared/speakerNames'
 
 function overlapSec(seg: TranscriptSegment, turn: DiarizationTurn): number {
   return Math.min(seg.endSec, turn.endSec) - Math.max(seg.startSec, turn.startSec)
@@ -127,11 +128,6 @@ export function dismissSuggestionInTranscript(
  * only ever shown as suggestions) while keeping a wide margin both ways.
  */
 export const RECOGNITION_THRESHOLD = 0.6
-
-/** Display names still on the default 'Talare N' pattern are safe to suggest over. */
-export function isDefaultSpeakerName(name: string): boolean {
-  return /^Talare \d+$/.test(name)
-}
 
 /** A voice embedding: a non-empty array of finite numbers. */
 export function isValidEmbedding(value: unknown): value is number[] {

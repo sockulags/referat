@@ -227,6 +227,26 @@ skriver aldrig över rubrik, projekt eller mall. Radering av inbjudningsuppgifte
 eller möte förhindrar att svaret återskapar dem. Rubriken som används som
 mötesnamn och projektets vanliga bakgrund följer sina tidigare dataflöden.
 
+### Talarnamn från kalendern
+
+`useInvitation` läser den lokala inbjudan en gång för mötesvyn. Bara namnlistan
+skickas vidare till transkriptfliken. `speakerChoices` i `src/shared/speakerNames.ts`
+tar fram val för diariserade talare med standardnamn. Den kopplar aldrig en
+person till en röst utifrån ordning, förnamn eller hur många namn som återstår.
+Den jämför hela namn efter normalisering av Unicode, blanksteg och skiftläge.
+Dubbletter och redan använda namn utelämnas. En unik träff för ett befintligt
+röstförslag visas först med röstprofilens stavning.
+
+`getMeeting` tar bort röstavtryck från svaret. Vid aktiv röstigenkänning
+får vyn id:n för de talare som har röstavtryck och bara förslag med en kvarvarande
+profil. Inbjudan skapar inga nya avtryck. Den ger inga extra modellanrop.
+
+`SpeakerNameEditor` håller förslaget lokalt tills användaren bekräftar.
+`renameSpeaker` kontrollerar transkriptets revision före skrivning. Först då
+kan kopplingen mellan namn och röst sparas lokalt. Samma revisionskontroll
+för källor gäller som vid manuell namngivning. Att radera inbjudan påverkar
+inga bekräftade namn, röstprofiler eller befintliga protokoll.
+
 ### Dagordning i sammanfattningen
 
 Lokal lagring och användning som bakgrund är skilda val. Ett uttryckligt val i

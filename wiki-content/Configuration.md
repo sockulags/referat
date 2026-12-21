@@ -67,6 +67,14 @@ fields. The invitee list stays local and does not prove attendance. Removing
 the invitation leaves existing summaries intact and cannot recall sent text.
 The meeting title and project description follow their usual processing rules.
 
+**Choose a speaker name**
+
+With **Namn på inbjudna** saved, open **Transkript** and select an unnamed
+speaker to see the available names. Voice recognition is optional. Only
+**Bekräfta namn** or Enter in the name field saves the choice. Confirmed
+names become part of the transcript and can reach your configured provider.
+See [Renaming speakers](Speaker-Diarization#renaming-speakers).
+
 **Use an agenda for structure**
 
 Saving the agenda alone keeps it local. Enable **Använd i första

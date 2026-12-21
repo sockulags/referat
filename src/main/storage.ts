@@ -33,7 +33,7 @@ import type {
 import type { LevelEnvelope } from '../shared/levels'
 import { dismissSuggestionInTranscript, renameSpeakerInTranscript } from './diarize'
 import { getDiarizationConfig } from './settings'
-import { upsertProfile } from './speakerProfiles'
+import { listSpeakerProfiles, upsertProfile } from './speakerProfiles'
 import { readJsonArray, writeJsonAtomic } from './jsonFile'
 
 export function meetingsDir(): string {
@@ -305,22 +305,26 @@ export function writeLevelEnvelope(id: string, envelope: LevelEnvelope): void {
  * for that speaker, and — with voice recognition enabled and an embedding on
  * the transcript — enrolls/updates the local voice profile for the name.
  */
-export function renameSpeaker(id: string, speakerId: string, name: string): void {
+export function renameSpeaker(
+  id: string,
+  speakerId: string,
+  name: string,
+  expectedRevision?: string
+): void {
   const transcript = readTranscript(id)
+  if (expectedRevision !== undefined && (!transcript || revision(transcript) !== expectedRevision))
+    throw new Error('Transcript changed before speaker confirmation')
   if (!transcript) return
   let next = renameSpeakerInTranscript(transcript, speakerId, name)
   if (next === transcript) return
 
   const trimmed = name.trim()
-  if (trimmed) {
-    // The user has decided — whatever recognition suggested is now moot.
-    next = dismissSuggestionInTranscript(next, speakerId)
-    const embedding = next.speakerEmbeddings?.[speakerId]
-    if (embedding && getDiarizationConfig().recognitionEnabled) {
-      upsertProfile(trimmed, embedding)
-    }
-  }
+  if (trimmed) next = dismissSuggestionInTranscript(next, speakerId)
   writeTranscript(id, next)
+
+  // A failed transcript write must not enroll a voice under an unsaved name.
+  const embedding = next.speakerEmbeddings?.[speakerId]
+  if (trimmed && embedding && recognitionEnabled()) upsertProfile(trimmed, embedding)
 }
 
 /** Reject a recognition suggestion. No-op when the suggestion is absent. */
@@ -589,12 +593,34 @@ export function deleteSummary(id: string, summaryId: string): void {
   )
 }
 
+function recognitionEnabled(): boolean {
+  const config = getDiarizationConfig()
+  return config.enabled && config.recognitionEnabled
+}
+
 export function getMeeting(id: string): MeetingDetail | null {
   const meta = readMeta(id)
   if (!meta) return null
   const transcript = readTranscript(id)
+  // Only expose active suggestions and the ids that need an enrollment notice.
+  // Never send the voice vectors to the renderer or rewrite the stored transcript.
+  let voiceProfileSpeakers: string[] | undefined
+  if (transcript) {
+    const { speakerEmbeddings, speakerSuggestions } = transcript
+    delete transcript.speakerEmbeddings
+    delete transcript.speakerSuggestions
+    if ((speakerSuggestions || speakerEmbeddings) && recognitionEnabled()) {
+      if (speakerEmbeddings) voiceProfileSpeakers = Object.keys(speakerEmbeddings)
+      if (speakerSuggestions) {
+        const saved = new Set(listSpeakerProfiles().map((p) => p.name))
+        const active = Object.entries(speakerSuggestions).filter(([, name]) => saved.has(name))
+        if (active.length) transcript.speakerSuggestions = Object.fromEntries(active)
+      }
+    }
+  }
   return {
     ...meta,
+    ...(voiceProfileSpeakers ? { voiceProfileSpeakers } : {}),
     transcript,
     transcriptRevision: transcript && revision(transcript),
     summaries: listSummaries(id),

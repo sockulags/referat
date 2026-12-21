@@ -114,7 +114,8 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - Projects that group meetings, with their own default template, glossary terms, background
   for the summary model and an overview across all their meetings
 - Automatic "me and everyone else" labels whenever system audio is recorded
-- Optional local speaker diarization for individual voices
+- Optional local speaker diarization for individual voices. Choose a saved invitee
+  in **Transkript** or type a name. Only **Bekräfta namn** or Enter confirms it.
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
 - **Granska källor** in new minutes and single-meeting answers. Compare decisions, figures

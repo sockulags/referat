@@ -165,8 +165,8 @@ export function registerIpcHandlers(): void {
   handle('exportActionItems', (meetingId, format) => exportActionItems(meetingId, format))
 
   // ---- Speakers ----
-  handle('renameSpeaker', (meetingId, speakerId, name) =>
-    storage.renameSpeaker(meetingId, speakerId, name)
+  handle('renameSpeaker', (meetingId, speakerId, name, expectedRevision) =>
+    storage.renameSpeaker(meetingId, speakerId, name, expectedRevision)
   )
   handle('dismissSpeakerSuggestion', (meetingId, speakerId) =>
     storage.dismissSpeakerSuggestion(meetingId, speakerId)
