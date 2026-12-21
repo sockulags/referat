@@ -4,7 +4,6 @@ import type {
   AppSettings,
   GlossaryTerm,
   Project,
-  SpeakerProfile,
   SummaryPreset,
   SummaryTemplate,
   TranscriptionPreset
@@ -29,7 +28,6 @@ import { isLiveTranscriptionOn, liveTranscriptionDefault } from '../../../shared
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { ConnectionTest } from '../components/ConnectionTest'
 import { MicrophoneOptions } from '../components/MicrophoneOptions'
-import { ComponentInstallCard } from '../components/LocalAiComponents'
 import { useLocalAiComponents } from '../components/useLocalAiComponents'
 import {
   IconSun,
@@ -128,7 +126,7 @@ export function Settings(): JSX.Element {
             {tab === 'meetings' && (
               <>
                 <TranscriptionSection settings={settings} />
-                <DiarizationSection settings={settings} />
+                <MicrophoneNameSection settings={settings} />
               </>
             )}
             {tab === 'dictation' && <DictationSection settings={settings} />}
@@ -658,23 +656,11 @@ function TemplateEditor({
   )
 }
 
-// ---------- Diarization ----------
-
-function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Element {
+function MicrophoneNameSection({ settings }: { settings: AppSettings }): JSX.Element {
   const patchSettings = useApp((s) => s.patchSettings)
   const toast = useApp((s) => s.toast)
-  const d = settings.diarization
-  const [enabled, setEnabled] = useState(d.enabled)
-  const [backend, setBackend] = useState(d.backend)
-  const [baseUrl, setBaseUrl] = useState(d.baseUrl)
-  const [recognitionEnabled, setRecognitionEnabled] = useState(d.recognitionEnabled)
-  const [saving, setSaving] = useState(false)
-  const components = useLocalAiComponents()
-
   const [userName, setUserName] = useState(settings.userName)
 
-  // The name applies with or without diarization, so it saves on its own
-  // rather than waiting for this section's Save button.
   const saveUserName = async (): Promise<void> => {
     const trimmed = userName.trim()
     if (trimmed === settings.userName) return
@@ -683,38 +669,15 @@ function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Elemen
     toast(strings.common.saved)
   }
 
-  const save = async (): Promise<void> => {
-    setSaving(true)
-    try {
-      await window.api.saveDiarizationSettings({
-        enabled,
-        backend,
-        baseUrl,
-        recognitionEnabled
-      })
-      patchSettings({
-        diarization: {
-          enabled,
-          backend,
-          baseUrl,
-          recognitionEnabled
-        }
-      })
-      toast(strings.common.saved)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <Section
-      title={strings.settings.diarization.title}
-      description={strings.settings.diarization.description}
+      title={strings.settings.microphoneName.title}
+      description={strings.settings.microphoneName.description}
     >
       <Input
-        label={strings.settings.diarization.userName}
-        hint={strings.settings.diarization.userNameHint}
-        placeholder={strings.settings.diarization.userNamePlaceholder}
+        label={strings.settings.microphoneName.userName}
+        hint={strings.settings.microphoneName.userNameHint}
+        placeholder={strings.settings.microphoneName.userNamePlaceholder}
         value={userName}
         onChange={(e) => setUserName(e.target.value)}
         onBlur={() => void saveUserName()}
@@ -722,157 +685,7 @@ function DiarizationSection({ settings }: { settings: AppSettings }): JSX.Elemen
           if (e.key === 'Enter') void saveUserName()
         }}
       />
-      <Toggle
-        id="diarization-enable"
-        checked={enabled}
-        onChange={setEnabled}
-        label={strings.settings.diarization.enable}
-        description={strings.settings.diarization.enableHint}
-      />
-      {enabled && (
-        <Select
-          label={strings.settings.diarization.backend}
-          value={backend}
-          onChange={(e) => setBackend(e.target.value as typeof backend)}
-        >
-          <option value="built-in">{strings.settings.diarization.builtIn}</option>
-          <option value="server">{strings.settings.diarization.server}</option>
-        </Select>
-      )}
-      {enabled && (
-        <Toggle
-          id="diarization-recognition"
-          checked={recognitionEnabled}
-          onChange={setRecognitionEnabled}
-          label={strings.settings.diarization.recognition.enable}
-          description={strings.settings.diarization.recognition.enableHint}
-        />
-      )}
-      {enabled && backend === 'built-in' ? (
-        <div className="rounded-xl border border-border bg-surface-2 p-4 flex flex-col gap-4">
-          <div>
-            <h3 className="text-sm font-semibold text-fg">
-              {strings.settings.diarization.setupTitle}
-            </h3>
-            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
-              {strings.settings.diarization.setupDescription}
-            </p>
-          </div>
-          <ComponentInstallCard
-            component="diarization-cpu"
-            title={strings.settings.diarization.cpuTitle}
-            description={strings.settings.diarization.cpuDescription}
-            manager={components}
-          />
-          <ComponentInstallCard
-            component="diarization-gpu"
-            title={strings.settings.diarization.gpuTitle}
-            description={strings.settings.diarization.gpuDescription}
-            manager={components}
-          />
-        </div>
-      ) : enabled && backend === 'server' ? (
-        <Input
-          label={strings.settings.diarization.baseUrl}
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder="http://…"
-          hint={strings.settings.diarization.baseUrlHint}
-        />
-      ) : null}
-      <SaveRow onSave={save} saving={saving} />
-      <div className="pt-4 border-t border-border">
-        <ConnectionTest
-          run={async () => {
-            await save()
-            return window.api.testDiarizationConnection()
-          }}
-        />
-      </div>
-      {enabled && recognitionEnabled && <SpeakerProfilesBlock />}
     </Section>
-  )
-}
-
-/** List of locally saved voice profiles, with per-profile and bulk removal. */
-function SpeakerProfilesBlock(): JSX.Element {
-  const r = strings.settings.diarization.recognition
-  const [profiles, setProfiles] = useState<SpeakerProfile[]>([])
-  const [confirmOpen, setConfirmOpen] = useState(false)
-
-  const refresh = useCallback(async (): Promise<void> => {
-    try {
-      setProfiles(await window.api.listSpeakerProfiles())
-    } catch {
-      setProfiles([])
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    window.api
-      .listSpeakerProfiles()
-      .then((p) => {
-        if (!cancelled) setProfiles(p)
-      })
-      .catch(() => {
-        if (!cancelled) setProfiles([])
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const forget = async (id: string): Promise<void> => {
-    await window.api.deleteSpeakerProfile(id)
-    await refresh()
-  }
-
-  const forgetAll = async (): Promise<void> => {
-    await window.api.deleteAllSpeakerProfiles()
-    setConfirmOpen(false)
-    await refresh()
-  }
-
-  return (
-    <div className="pt-4 border-t border-border">
-      <h3 className="text-sm font-semibold text-fg mb-2">{r.profilesTitle}</h3>
-      {profiles.length === 0 ? (
-        <p className="text-sm text-fg-muted">{r.profilesEmpty}</p>
-      ) : (
-        <>
-          <ul className="flex flex-col divide-y divide-border">
-            {profiles.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0 truncate">
-                  <span className="text-sm font-medium text-fg">{p.name}</span>
-                  <span className="ml-2 text-xs text-fg-muted tabular-nums">
-                    {p.sampleCount} {r.profileMeetings}
-                  </span>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => void forget(p.id)}>
-                  {r.forget}
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <div className="pt-2">
-            <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>
-              {r.forgetAll}
-            </Button>
-          </div>
-        </>
-      )}
-      <ConfirmModal
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title={r.forgetAllConfirmTitle}
-        confirmLabel={r.forgetAllConfirm}
-        onConfirm={() => void forgetAll()}
-      >
-        {r.forgetAllConfirmBody}
-      </ConfirmModal>
-    </div>
   )
 }
 

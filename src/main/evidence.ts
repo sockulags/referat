@@ -24,7 +24,7 @@ export function identify(t: Transcript, legacy = false): Transcript {
 }
 
 /** Include surrounding turns: a correction elsewhere may reverse a decision.
- * Exclude voiceprints, suggestions and unrelated meeting metadata. */
+ * Exclude unrelated meeting metadata. */
 export function revision(t: Transcript): string {
   return digest(
     JSON.stringify([

@@ -16,7 +16,7 @@ import type { LevelEnvelope } from './levels'
 // ---------- Meetings ----------
 
 export type MeetingStatus =
-  'recording' | 'recorded' | 'transcribing' | 'diarizing' | 'summarizing' | 'done' | 'error'
+  'recording' | 'recorded' | 'transcribing' | 'summarizing' | 'done' | 'error'
 
 export interface MeetingMeta {
   id: string
@@ -39,8 +39,7 @@ export interface MeetingMeta {
   /** Present when status === 'error'. Plain-language message + raw detail. */
   error?: { message: string; detail?: string; failedStep: 'transcribe' | 'summarize' }
   /**
-   * Non-fatal problem from the last pipeline run (e.g. speaker identification
-   * failed but the protocol still arrived). Plain-language message + raw detail.
+   * Non-fatal problem from the last pipeline run.
    */
   warning?: { message: string; detail?: string }
 }
@@ -53,7 +52,7 @@ export interface TranscriptSegment {
   startSec: number
   endSec: number
   text: string
-  /** Canonical speaker id ('S1', 'S2', …) when diarization ran. */
+  /** Audio source or preserved speaker id from an older recording. */
   speaker?: string
   /**
    * What the transcription provider actually returned, kept only on segments
@@ -76,13 +75,6 @@ export interface Transcript {
   text: string
   /** Speaker id -> display name ('S1' -> 'Talare 1' or a user-chosen name). */
   speakers?: Record<string, string>
-  /**
-   * Speaker id -> voice embedding from the diarization server. Only present
-   * when voice recognition is enabled (biometric data — see produkt.md).
-   */
-  speakerEmbeddings?: Record<string, number[]>
-  /** Speaker id -> suggested display name from voice recognition ("Anna?"). */
-  speakerSuggestions?: Record<string, string>
   /**
    * Where each recorded audio segment starts on the meeting's timeline, in
    * seconds. Absent on transcripts made before playback existed.
@@ -116,16 +108,6 @@ export interface GlossaryTerm {
    * meetings get the global terms plus their own.
    */
   projectId?: string
-}
-
-/** A locally stored voice profile (the embedding itself never crosses IPC). */
-export interface SpeakerProfile {
-  id: string
-  name: string
-  /** ISO 8601 timestamp of the last meeting that updated this profile. */
-  updatedAt: string
-  /** Number of meetings that have contributed to the voice profile. */
-  sampleCount: number
 }
 
 /**
@@ -181,8 +163,6 @@ export interface ActionItem {
 }
 
 export interface MeetingDetail extends MeetingMeta {
-  /** Speaker ids whose confirmed names can enroll a profile. No voiceprints in IPC. */
-  voiceProfileSpeakers?: string[]
   transcriptRevision?: string
   transcript?: Transcript
   /** Every summary generated for this meeting, oldest first. */
@@ -277,20 +257,6 @@ export interface SummarySettings {
   defaultTemplateId: string
 }
 
-export interface DiarizationSettings {
-  /** Off by default — speaker identification is a power feature. */
-  enabled: boolean
-  /** Built-in managed component or an externally managed server. */
-  backend: 'built-in' | 'server'
-  /** Base URL of the local diarization server, e.g. http://localhost:8300 */
-  baseUrl: string
-  /**
-   * Feature flag: recognize speakers across meetings via locally stored voice
-   * profiles. Off by default — voiceprints are biometric data (GDPR).
-   */
-  recognitionEnabled: boolean
-}
-
 /**
  * Dictation: hold a key anywhere in Windows, speak, and the text is typed
  * where the cursor is. Run by the dictation engine in dictation-engine/
@@ -366,14 +332,12 @@ export interface AppSettings {
   transcription: TranscriptionSettings
   speechModel: SpeechModel
   summary: SummarySettings
-  diarization: DiarizationSettings
   dictation: DictationSettings
   /** Set once Viska's settings and replacement rules have been moved over. */
   viskaImport: { at: string; terms: number } | null
   /**
    * What to call the person at the microphone in transcripts and minutes.
-   * Empty falls back to 'Jag'; a real name is also what lets the user's own
-   * voice be enrolled as a profile without naming a speaker by hand.
+   * Empty falls back to 'Jag'.
    */
   userName: string
   /** Preferred input device id ('' = system default). */
@@ -404,19 +368,9 @@ export interface SaveTranscriptionSettings extends Omit<
 export interface SaveSummarySettings extends Omit<SummarySettings, 'hasApiKey' | 'agendaRoute'> {
   apiKey?: string
 }
-/**
- * The diarization server is local-only and unauthenticated, and the model
- * ships inside the component — there is nothing secret to handle.
- */
-export type SaveDiarizationSettings = DiarizationSettings
 
 export type LocalAiComponent =
-  | 'transcription-cpu'
-  | 'transcription-gpu'
-  | 'diarization-cpu'
-  | 'diarization-gpu'
-  | 'dictation-cpu'
-  | 'dictation-gpu'
+  'transcription-cpu' | 'transcription-gpu' | 'dictation-cpu' | 'dictation-gpu'
 export type LocalAiComponentState =
   'not-installed' | 'downloading' | 'installing' | 'installed' | 'starting' | 'running' | 'error'
 
@@ -742,21 +696,7 @@ export interface RendererApi {
   exportActionItems(meetingId: string, format: 'list' | 'csv'): Promise<{ savedTo: string | null }>
 
   // Speakers
-  /**
-   * Rename a diarized speaker; persisted to transcript.json. With voice
-   * recognition enabled this also saves/updates the local voice profile.
-   */
-  renameSpeaker(
-    meetingId: string,
-    speakerId: string,
-    name: string,
-    expectedRevision: string
-  ): Promise<void>
-  /** Reject a recognition suggestion; removed from transcript.json. */
-  dismissSpeakerSuggestion(meetingId: string, speakerId: string): Promise<void>
-  listSpeakerProfiles(): Promise<SpeakerProfile[]>
-  deleteSpeakerProfile(id: string): Promise<void>
-  deleteAllSpeakerProfiles(): Promise<void>
+  renameSpeaker(meetingId: string, speakerId: string, name: string): Promise<void>
 
   // Glossary: one global list of misheard terms, shared by every meeting.
   listGlossaryTerms(): Promise<GlossaryTerm[]>
@@ -836,7 +776,6 @@ export interface RendererApi {
   getSettings(): Promise<AppSettings>
   saveTranscriptionSettings(s: SaveTranscriptionSettings): Promise<void>
   saveSummarySettings(s: SaveSummarySettings): Promise<void>
-  saveDiarizationSettings(s: SaveDiarizationSettings): Promise<void>
   saveGeneralSettings(s: SaveGeneralSettings): Promise<void>
   /**
    * Save the dictation settings and apply them: start, reconfigure or stop
@@ -863,7 +802,6 @@ export interface RendererApi {
   /** A console window with Claude Code, to log in with /login. */
   openClaudeLogin(): Promise<void>
   detectAgents(): Promise<DetectedAgents>
-  testDiarizationConnection(): Promise<ConnectionTestResult>
   listLocalAiComponents(): Promise<LocalAiComponentStatus[]>
   installLocalAiComponent(component: LocalAiComponent): Promise<LocalAiComponentStatus>
   removeLocalAiComponent(component: LocalAiComponent): Promise<void>

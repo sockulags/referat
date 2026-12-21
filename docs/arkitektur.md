@@ -115,8 +115,7 @@ Skicka webm som default. Chunka långa möten (>ca 20 MB) i segment vid transkri
 - Första avkodade ljudprovet är nollpunkten. Delar bryts vid första ljudblocket
   efter cirka tio minuter. Uppmätta gränser sparas i `recordingStartsSec` och
   används vid såväl transkribering som uppspelning. Större hopp i tidslinjen
-  avbryter importen. Talaridentifiering skickar ljuddelarna i samma anrop med
-  filbaserade blobbar så att huvudprocessen slipper läsa allt till minnet.
+  avbryter importen.
 - `main/mediaImport.ts` skriver under `meetings/.import-<id>`. Huvudprocessen
   validerar projekt, mall och mottagare före och efter konvertering. Först
   när alla delar finns skrivs `meta.json` med status `recorded`. Ett namnbyte
@@ -124,60 +123,18 @@ Skicka webm som default. Chunka långa möten (>ca 20 MB) i segment vid transkri
   och nästa start. En saknad del spärrar uppspelning och ny transkribering
   så att senare tal aldrig kopplas till fel fil.
 - Under den första bearbetningen jämförs en kontrollsumma av mottagarna
-  med aktuella inställningar, även efter omstart. Om en tjänst eller valet
-  av röstigenkänning ändras krävs ett nytt aktivt val vid **Försök igen**.
+  med aktuella inställningar, även efter omstart. Om en tjänst ändras krävs ett nytt aktivt val vid **Försök igen**.
   Kontrollsumman tas bort när jobbet är klart. Redan startade anrop kan
   slutföras hos den tidigare valda tjänsten.
 
-## Talardiarisering ("vem sa vad")
+## Mikrofon och systemljud
 
-Diarisering är en **valfri provider** vid sidan av transkriberingen, avstängd som
-default. Den körs av en lokal följeslagarserver (`diarization-server/`, Python +
-pyannote.audio via uv, GPU med CPU-fallback) som appen pratar med över HTTP —
-samma modell som speaches/Ollama: användaren (eller IT) startar servern, appen
-konfigureras med en bas-URL och en "Testa anslutning"-knapp.
+Inspelaren sparar separata ljudnivåer i `levels.json`. När transkriptet är klart
+jämför `src/main/sourceAttribution.ts` ljudkällorna lokalt. Vid osäkerhet kan
+texten sakna etikett. Sammanfattningen använder de sparade visningsnamnen.
 
-- **HTTP-kontrakt**: `GET /health` (status/modell/enhet) och `POST /diarize` med
-  ljudfilerna som multipart (`files`, i inspelningsordning). Servern avkodar och
-  konkatenerar segmenten till en gemensam tidslinje och svarar med
-  `{ turns: [{ start, end, speaker: "S1" }] }` — talaretiketter är globalt
-  konsekventa över alla filer och normaliserade till `S1`, `S2`, … i
-  förstagångsordning. Att skicka alla segmentfiler i EN request är det som gör
-  etiketterna konsekventa; klientvis per-fil-diarisering hade gett olika
-  talarrymder per fil.
-- **Pipeline-steg**: `transcribing → diarizing → summarizing`. Diarisering körs
-  bara när den är påslagen i inställningarna. Ett fel i steget degraderar mjukt:
-  mötet får en `warning` i meta.json (klarspråk + rå detalj) och pipelinen går
-  vidare till sammanfattningen — protokollet kommer alltid fram. Avbrutna
-  `diarizing`-jobb återupptas vid appstart (transkript finns → kör om
-  diarisering + sammanfattning).
-- **Merge-logik** (`src/main/diarize.ts`, ren och enhetstestad): varje
-  transkriptsegment tilldelas talaren med störst tidsöverlapp; segment utan
-  överlapp faller tillbaka på närmaste tur. Transkript-typen utökas additivt:
-  segment får valfritt `speaker`-id och `Transcript` får en valfri
-  `speakers`-karta (id → visningsnamn, default "Talare N"). Möten utan
-  diarisering är byte-identiska i beteende.
-- **Namnbyten**: klick på en talaretikett i transkriptfliken byter visningsnamn;
-  det persisteras i transcript.json och används i protokollmallen vid
-  omsammanfattning (transkripttexten blir talarattribuerad: "Anna: …").
-- Transkribering av nya inspelningar använder uppmätta filgränser när de
-  stämmer med antalet ljudfiler. Äldre inspelningar använder som tidigare
-  serverns längd, sista replikens sluttid eller en uppskattad längd per fil.
-  Diarisering utgår från avkodat ljud. Små skillnader vid filgränser kan
-  fortfarande uppstå och hanteras med överlappsmatchning.
-- **Röstigenkänning mellan möten** (featureflagga, av som default —
-  röstavtryck är biometriska uppgifter): när flaggan är på skickar klienten
-  `embeddings=true` i `/diarize`-anropet och servern svarar även med en
-  embedding-vektor per talare (`embeddings: { "S1": [...] }`). Utan flaggan
-  beräknas inga röstavtryck alls. Namnger användaren en talare sparas/uppdateras
-  en lokal röstprofil (`userData/speaker-profiles.json`, centroid +
-  sampleCount). Vid nästa diarisering matchas mötets talare mot profilerna
-  (cosinuslikhet, tröskel + unik tilldelning via bäst-först) och träffar blir
-  **förslag** (`speakerSuggestions`, visas som "Anna?" i transkriptet) — aldrig
-  tysta namnsättningar; användaren bekräftar eller avfärdar. Profiler kan
-  raderas enskilt eller alla på en gång från inställningarna ("glöm rösten").
-  Embeddings persisteras per möte i transcript.json endast när flaggan är på;
-  dimensionsmismatch (t.ex. efter modellbyte på servern) ignoreras defensivt.
+Äldre möten behåller sina etiketter och namn. Om en äldre version avbröts
+under talaruppdelningen fortsätter appen med sammanfattningen när transkriptet finns.
 
 ## Dagens möten och schemalagda inspelningar
 
@@ -226,26 +183,6 @@ Sökning och export läser aldrig själva inbjudan. En försenad läsning
 skriver aldrig över rubrik, projekt eller mall. Radering av inbjudningsuppgifter
 eller möte förhindrar att svaret återskapar dem. Rubriken som används som
 mötesnamn och projektets vanliga bakgrund följer sina tidigare dataflöden.
-
-### Talarnamn från kalendern
-
-`useInvitation` läser den lokala inbjudan en gång för mötesvyn. Bara namnlistan
-skickas vidare till transkriptfliken. `speakerChoices` i `src/shared/speakerNames.ts`
-tar fram val för diariserade talare med standardnamn. Den kopplar aldrig en
-person till en röst utifrån ordning, förnamn eller hur många namn som återstår.
-Den jämför hela namn efter normalisering av Unicode, blanksteg och skiftläge.
-Dubbletter och redan använda namn utelämnas. En unik träff för ett befintligt
-röstförslag visas först med röstprofilens stavning.
-
-`getMeeting` tar bort röstavtryck från svaret. Vid aktiv röstigenkänning
-får vyn id:n för de talare som har röstavtryck och bara förslag med en kvarvarande
-profil. Inbjudan skapar inga nya avtryck. Den ger inga extra modellanrop.
-
-`SpeakerNameEditor` håller förslaget lokalt tills användaren bekräftar.
-`renameSpeaker` kontrollerar transkriptets revision före skrivning. Först då
-kan kopplingen mellan namn och röst sparas lokalt. Samma revisionskontroll
-för källor gäller som vid manuell namngivning. Att radera inbjudan påverkar
-inga bekräftade namn, röstprofiler eller befintliga protokoll.
 
 ### Dagordning i sammanfattningen
 

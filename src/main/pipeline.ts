@@ -1,6 +1,3 @@
-// Sequential pipeline: transcribe -> (diarize) -> summarize, one meeting at a
-// time. Status transitions are persisted to meta.json and broadcast to renderers.
-
 import { BrowserWindow } from 'electron'
 import type { MeetingSummary, PipelineProgressEvent } from '../shared/types'
 import { summaryRoute } from './agenda'
@@ -22,32 +19,17 @@ import {
   writeTranscript
 } from './storage'
 import {
-  getDiarizationConfig,
   getSummaryConfig,
   getSummaryTemplate,
   getTranscriptionConfig,
   getUserName,
-  type DiarizationConfig,
   type TranscriptionConfig
 } from './settings'
 import { applyGlossary, glossaryPromptBlock, termsForProject } from './glossary'
 import { getProject, projectPromptBlock } from './projects'
 import { transcribe } from './providers/transcription'
 import { summarize } from './providers/summary'
-import { diarize, type DiarizationResult } from './providers/diarization'
-import {
-  isDefaultSpeakerName,
-  matchSpeakerProfiles,
-  mergeDiarization,
-  RECOGNITION_THRESHOLD
-} from './diarize'
-import { profilesWithEmbeddings, upsertProfile } from './speakerProfiles'
-import {
-  attributeBySource,
-  identifyMicSpeaker,
-  MIC_FALLBACK_NAME,
-  nameMicSpeaker
-} from './sourceAttribution'
+import { attributeBySource, MIC_FALLBACK_NAME } from './sourceAttribution'
 import { classifyError, UserFacingError } from './providers/shared'
 import type { ProjectOverviewResult, SummaryTemplate, Transcript } from '../shared/types'
 import { liveTranscriptionDefault } from '../shared/live'
@@ -60,11 +42,10 @@ import type { Evidence } from '../shared/evidence'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
- * 'diarize' = re-run diarization on the existing transcript, then summarize.
  * 'summarize' = redo the summaries the meeting already has.
  * 'add-summary' = generate one more summary from `request`, keeping the rest.
  */
-type JobMode = 'full' | 'diarize' | 'summarize' | 'add-summary'
+type JobMode = 'full' | 'summarize' | 'add-summary'
 
 /** What an 'add-summary' job should produce. */
 interface SummaryRequest {
@@ -149,116 +130,13 @@ function fail(meetingId: string, step: 'transcribe' | 'summarize', err: unknown)
   emit({ meetingId, status: 'error' })
 }
 
-interface StartedDiarization {
-  config: DiarizationConfig
-  result: Promise<DiarizationResult>
-}
-
-/**
- * Send the meeting's audio for diarization without waiting for the answer.
- * Diarization needs only the audio, never the transcript, so a full run starts
- * it alongside transcription and the two overlap instead of queueing. Returns
- * null when diarization is off or there is no audio.
- */
-function startDiarization(meetingId: string): StartedDiarization | null {
-  const config = getDiarizationConfig()
-  if (!config.enabled) return null
-  const audioPaths = audioSegmentPaths(meetingId)
-  if (audioPaths.length === 0) return null
-  const result = diarize(audioPaths, config)
-  // Awaited in runDiarization, which turns a failure into a warning. When
-  // transcription fails first nobody awaits it, so keep that rejection from
-  // surfacing as unhandled.
-  result.catch(() => undefined)
-  return { config, result }
-}
-
-/**
- * Optional diarization step. Failures degrade gracefully: the meeting gets a
- * warning in meta.json and the pipeline continues to the summary — a
- * diarization failure must never set status 'error'.
- */
-async function runDiarization(
-  meetingId: string,
-  started: StartedDiarization | null
-): Promise<void> {
-  if (!started) return
-  const { config, result: pending } = started
-  const transcript = readTranscript(meetingId)
-  if (!transcript) return
-
-  updateMeta(meetingId, { status: 'diarizing' })
-  emit({ meetingId, status: 'diarizing' })
-  try {
-    const result = await pending
-    let merged = mergeDiarization(transcript, result.turns)
-
-    // Diarization clusters voices but cannot say which cluster is the person
-    // running the meeting. The level envelope can: whoever spoke through the
-    // microphone is the user. Naming that speaker also keeps recognition from
-    // suggesting somebody else's name for them, since the name is no longer
-    // the default 'Talare N'.
-    const envelope = readLevelEnvelope(meetingId)
-    const userName = getUserName()
-    const micSpeaker = envelope ? identifyMicSpeaker(merged, envelope) : undefined
-    if (micSpeaker) {
-      merged = nameMicSpeaker(merged, micSpeaker, userName || MIC_FALLBACK_NAME)
-    }
-
-    if (config.recognitionEnabled && result.embeddings) {
-      merged = applyRecognition(merged, result.embeddings)
-      // Knowing which cluster is the user is enough to enroll their voice
-      // without them naming a speaker — but only under a name they actually
-      // gave. A voiceprint filed under 'Jag' would match strangers later.
-      const embedding = micSpeaker ? merged.speakerEmbeddings?.[micSpeaker] : undefined
-      if (embedding && userName) upsertProfile(userName, embedding)
-    }
-    writeTranscript(meetingId, merged)
-  } catch (err) {
-    const { detail } = classifyError(err)
-    updateMeta(meetingId, {
-      warning: { message: 'Talarna kunde inte identifieras — protokollet skapas ändå', detail }
-    })
-  }
-}
-
-/**
- * Voice recognition (flag on only — with the flag off nothing biometric is
- * ever stored): keep the embeddings on the transcript so a later rename can
- * enroll a profile, and turn profile matches into SUGGESTIONS ("Anna?").
- * Suggestions are only made for speakers still on their default 'Talare N'
- * name — a name the user chose is never fought over.
- */
-function applyRecognition(
-  transcript: Transcript,
-  embeddings: Record<string, number[]>
-): Transcript {
-  const next: Transcript = { ...transcript, speakerEmbeddings: embeddings }
-  // A re-run replaces last run's recognition output; stale suggestions must
-  // not survive a fresh diarization.
-  delete next.speakerSuggestions
-  const matches = matchSpeakerProfiles(embeddings, profilesWithEmbeddings(), RECOGNITION_THRESHOLD)
-  const names = next.speakers ?? {}
-  const suggestions: Record<string, string> = {}
-  for (const [speakerId, profileName] of Object.entries(matches)) {
-    const display = names[speakerId]
-    if (display && isDefaultSpeakerName(display)) suggestions[speakerId] = profileName
-  }
-  if (Object.keys(suggestions).length > 0) next.speakerSuggestions = suggestions
-  return next
-}
-
-/**
- * Tell the microphone apart from the system audio, so a meeting recorded
- * without diarization still says who spoke — the user, or everyone else.
- * Diarization knows more when it ran, and attributeBySource stands down in
- * that case, so this is safe to call unconditionally.
- */
 function applySourceAttribution(meetingId: string): void {
   const transcript = readTranscript(meetingId)
+  if (!transcript) return
   const envelope = readLevelEnvelope(meetingId)
-  if (!transcript || !envelope) return
-  const next = attributeBySource(transcript, envelope, getUserName() || MIC_FALLBACK_NAME)
+  const next = envelope
+    ? attributeBySource(transcript, envelope, getUserName() || MIC_FALLBACK_NAME)
+    : transcript
   if (next !== transcript) writeTranscript(meetingId, next)
 }
 
@@ -316,7 +194,6 @@ async function runCorrection(meetingId: string): Promise<void> {
       updateMeta(meetingId, { warning: undefined })
     }
   } catch (err) {
-    // Another warning (diarization) says more about the meeting; keep it.
     const warning = readMeta(meetingId)?.warning
     if (warning && !warning.message.startsWith(CORRECTION_SKIPPED)) return
     const { message, detail } = classifyError(err)
@@ -464,8 +341,7 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
 }
 
 /**
- * Take the action items from a new transcript. Later runs (a re-summarize, a
- * re-diarization) keep the ones there are, because the user edits them by
+ * Take the action items from a new transcript. Later summaries keep the ones there are, because the user edits them by
  * hand. A failure is a warning: the protocol is there, and the meeting view
  * offers to try again.
  */
@@ -474,7 +350,6 @@ async function runActionItems(meetingId: string): Promise<void> {
   try {
     await extractActionItems(meetingId)
   } catch (err) {
-    // An earlier warning (diarization) says more about the meeting; keep it.
     if (readMeta(meetingId)?.warning) return
     const { message, detail } = classifyError(err)
     updateMeta(meetingId, {
@@ -522,18 +397,9 @@ async function runJob(job: Job): Promise<void> {
     return
   }
 
-  if (mode === 'full' || mode === 'diarize') {
-    // A fresh run must not show last run's warning next to the new result.
-    updateMeta(meetingId, { warning: undefined })
-  }
-
-  // Started before transcription so the two run at the same time; on a CPU
-  // this cut a three-segment meeting from 191 s to 164 s, and with the GPU
-  // component diarization hides almost entirely behind transcription.
-  const diarization = mode === 'full' || mode === 'diarize' ? startDiarization(meetingId) : null
-
   if (mode === 'full') {
-    updateMeta(meetingId, { status: 'transcribing' })
+    // A fresh run must not show last run's warning next to the new result.
+    updateMeta(meetingId, { warning: undefined, status: 'transcribing' })
     emit({ meetingId, status: 'transcribing' })
     try {
       const meta = readMeta(meetingId)
@@ -553,8 +419,6 @@ async function runJob(job: Job): Promise<void> {
       return
     }
   }
-
-  await runDiarization(meetingId, diarization)
 
   applySourceAttribution(meetingId)
 
@@ -637,9 +501,6 @@ export function recoverPipeline(): void {
       case 'recorded':
       case 'transcribing':
         enqueue(meta.id, 'full')
-        break
-      case 'diarizing':
-        enqueue(meta.id, hasTranscript(meta.id) ? 'diarize' : 'full')
         break
       case 'summarizing':
         enqueue(meta.id, hasTranscript(meta.id) ? 'summarize' : 'full')

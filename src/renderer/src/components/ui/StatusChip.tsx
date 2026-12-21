@@ -17,7 +17,6 @@ const config: Record<MeetingStatus, { label: string; tone: Tone; icon: ReactNode
     icon: <IconCheck size={ICON_SIZE} />
   },
   transcribing: { label: strings.status.transcribing, tone: 'accent', icon: working },
-  diarizing: { label: strings.status.diarizing, tone: 'accent', icon: working },
   summarizing: { label: strings.status.summarizing, tone: 'accent', icon: working },
   done: { label: strings.status.done, tone: 'success', icon: <IconCheck size={ICON_SIZE} /> },
   error: { label: strings.status.error, tone: 'danger', icon: <IconAlert size={ICON_SIZE} /> }

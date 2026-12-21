@@ -1,6 +1,5 @@
 // Mock OpenAI-compatible server for local development and pipeline testing.
-// Serves /v1/audio/transcriptions, /v1/chat/completions and /v1/models, plus
-// the diarization server contract at the root path: /health and /diarize.
+// Serves /v1/audio/transcriptions, /v1/chat/completions and /v1/models.
 // Usage: node scripts/mock-ai-server.mjs [port]
 import http from 'node:http'
 
@@ -28,24 +27,6 @@ Mötet gick igenom kvartalets rekryteringar och planeringen inför introduktions
 ## Öppna frågor
 
 - Policyn för distansarbete bordlades till nästa möte. [[uppgift|referat|ok|4]]`
-
-// Matches the mock transcript segments, so merged speakers become S1/S2 alternating.
-// Embeddings are constant across requests so recognition can be exercised
-// end-to-end: name S1 in one meeting, get the suggestion in the next. The app
-// ignores them entirely when voice recognition is off.
-const diarization = {
-  turns: [
-    { start: 0, end: 6, speaker: 'S1' },
-    { start: 6, end: 12, speaker: 'S2' },
-    { start: 12, end: 18, speaker: 'S1' },
-    { start: 18, end: 24, speaker: 'S2' }
-  ],
-  speakers: 2,
-  embeddings: {
-    S1: [1, 0, 0, 0, 0, 0, 0, 0],
-    S2: [0, 1, 0, 0, 0, 0, 0, 0]
-  }
-}
 
 // What the model answers when asked for action items (see src/main/actionItems.ts).
 const actionItems = [{ text: 'Ta fram en ny annonsmall', owner: 'Anna', due: '', sources: [2] }]
@@ -111,10 +92,6 @@ const server = http.createServer((req, res) => {
   }
   const delay = req.url?.includes('transcriptions')
     ? 3000
-    : req.url?.startsWith('/diarize')
-      ? 1000
-      : req.url?.startsWith('/health')
-        ? 0
         : 2000
   console.log(`${new Date().toISOString()} ${req.method} ${req.url}`)
 
@@ -162,10 +139,6 @@ const server = http.createServer((req, res) => {
             ]
           })
         )
-      } else if (req.url?.startsWith('/health')) {
-        res.end(JSON.stringify({ status: 'ok', model: 'mock-diarization', device: 'cpu' }))
-      } else if (req.url?.startsWith('/diarize')) {
-        res.end(JSON.stringify(diarization))
       } else {
         res.statusCode = 404
         res.end(JSON.stringify({ error: 'not found' }))

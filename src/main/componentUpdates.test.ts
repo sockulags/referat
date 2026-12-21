@@ -12,7 +12,6 @@ describe('updateDecision', () => {
 
   it('updates a component that was rebuilt for this release', () => {
     expect(updateDecision('dictation-gpu', A, B)).toBe('update')
-    expect(updateDecision('diarization-cpu', A, B)).toBe('update')
   })
 
   it('updates a dictation engine installed before installs were recorded', () => {
@@ -20,9 +19,8 @@ describe('updateDecision', () => {
     expect(updateDecision('dictation-gpu', null, A)).toBe('update')
   })
 
-  it('keeps transcription and diarization installed before installs were recorded', () => {
+  it('keeps transcription installed before installs were recorded', () => {
     expect(updateDecision('transcription-cpu', null, A)).toBe('adopt')
-    expect(updateDecision('diarization-gpu', null, A)).toBe('adopt')
   })
 })
 
