@@ -45,15 +45,7 @@ vi.mock('./invitations', () => ({ summaryAgenda, waitForAutomaticAgenda }))
 
 let templateId = 't'
 
-const diarizationConfig = {
-  enabled: true,
-  backend: 'built-in',
-  baseUrl: '',
-  recognitionEnabled: false
-}
-
 vi.mock('./settings', () => ({
-  getDiarizationConfig: () => diarizationConfig,
   getSummaryConfig: () => ({}),
   getSummaryTemplate: () => ({ id: templateId, name: 'Mall', promptTemplate: '{{transkript}}' }),
   getTranscriptionConfig: () => ({}),
@@ -67,7 +59,6 @@ vi.mock('./glossary', () => ({
 }))
 
 vi.mock('./projects', () => ({ getProject: () => undefined, projectPromptBlock: () => '' }))
-vi.mock('./speakerProfiles', () => ({ profilesWithEmbeddings: () => [], upsertProfile: vi.fn() }))
 vi.mock('./projectSummary', () => ({
   addProjectSummary: vi.fn(),
   buildProjectInput: vi.fn(),
@@ -75,9 +66,7 @@ vi.mock('./projectSummary', () => ({
 }))
 
 const transcribe = vi.fn()
-const diarize = vi.fn()
 vi.mock('./providers/transcription', () => ({ transcribe: (...a: unknown[]) => transcribe(...a) }))
-vi.mock('./providers/diarization', () => ({ diarize: (...a: unknown[]) => diarize(...a) }))
 let summaryAnswer = '# Protokoll'
 /** How the model answers the correction: by default every line, capitalized. */
 let correctionAnswer = (lines: string): string =>
@@ -110,20 +99,6 @@ const fresh: Transcript = {
   ]
 }
 
-function deferred<T>(): {
-  promise: Promise<T>
-  resolve: (v: T) => void
-  reject: (e: unknown) => void
-} {
-  let resolve!: (v: T) => void
-  let reject!: (e: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
 const finalStatus = (): unknown =>
   [...metaUpdates].reverse().find((patch) => patch.status === 'done' || patch.status === 'error')
 
@@ -131,9 +106,7 @@ beforeEach(() => {
   meta.status = 'recorded'
   transcript = undefined
   metaUpdates.length = 0
-  diarizationConfig.enabled = true
   transcribe.mockReset()
-  diarize.mockReset()
   extractActionItems.mockReset()
   extractActionItems.mockResolvedValue([])
   actionItemsStored = false
@@ -153,7 +126,6 @@ beforeEach(() => {
 
 describe('agenda in summary jobs', () => {
   it('only supplies approved background to the first summary, never to correction or actions', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     summaryAgenda.mockReturnValue('Planering i maj')
     enqueue('m1')
@@ -168,7 +140,6 @@ describe('agenda in summary jobs', () => {
   })
   it('never replays calendar consent on a full retry', async () => {
     meta.status = 'error'
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     enqueue('m1')
     await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
@@ -215,51 +186,8 @@ describe('agenda in summary jobs', () => {
   })
 })
 
-describe('pipeline diarization', () => {
-  it('starts diarization while transcription is still running', async () => {
-    const transcription = deferred<Transcript>()
-    transcribe.mockReturnValue(transcription.promise)
-    diarize.mockResolvedValue({
-      turns: [
-        { startSec: 0, endSec: 2, speaker: 'S1' },
-        { startSec: 2, endSec: 4, speaker: 'S2' }
-      ]
-    })
-
-    enqueue('m1')
-    await vi.waitFor(() => expect(transcribe).toHaveBeenCalled())
-    expect(diarize).toHaveBeenCalledWith(['a.webm', 'b.webm'], diarizationConfig)
-
-    transcription.resolve(fresh)
-    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
-    expect(transcript?.segments.map((s) => s.speaker)).toEqual(['S1', 'S2'])
-  })
-
-  it('reports the transcription failure and swallows the abandoned diarization', async () => {
-    transcribe.mockRejectedValue(new Error('transcriber down'))
-    const diarization = deferred<never>()
-    diarize.mockReturnValue(diarization.promise)
-
-    enqueue('m1')
-    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'error' }))
-    // Rejecting after the job ended must not surface as an unhandled rejection,
-    // which vitest would report as a failure.
-    diarization.reject(new Error('diarizer down'))
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(finalStatus()).toMatchObject({ error: { failedStep: 'transcribe' } })
-  })
-
-  it('turns a diarization failure into a warning and still finishes', async () => {
-    transcribe.mockResolvedValue(fresh)
-    diarize.mockRejectedValue(new Error('diarizer down'))
-
-    enqueue('m1')
-    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
-    expect(metaUpdates.some((patch) => patch.warning)).toBe(true)
-  })
-
+describe('recording pipeline', () => {
   it('corrects a new transcript before the summary is written', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
 
     enqueue('m1')
@@ -274,7 +202,6 @@ describe('pipeline diarization', () => {
   })
 
   it('summarizes the uncorrected transcript, with a warning, when the correction does not fit', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     correctionAnswer = () => '[1] Hej då'
 
@@ -288,7 +215,6 @@ describe('pipeline diarization', () => {
   })
 
   it('clears a skipped-correction warning once a later correction works', async () => {
-    diarizationConfig.enabled = false
     transcript = { ...fresh }
     meta.warning = { message: 'Rättningen hoppades över: modellen gav ett tomt svar' }
 
@@ -299,7 +225,6 @@ describe('pipeline diarization', () => {
   })
 
   it('does not correct a transcript again when the summary is redone', async () => {
-    diarizationConfig.enabled = false
     transcript = { ...fresh, corrected: true }
 
     enqueue('m1', 'summarize')
@@ -308,7 +233,6 @@ describe('pipeline diarization', () => {
   })
 
   it('leaves an answer saved from Fråga as it is when the summaries are redone', async () => {
-    diarizationConfig.enabled = false
     transcript = { ...fresh, corrected: true }
     summaries = [
       { id: 's1', templateId: 't', focus: '' },
@@ -322,7 +246,6 @@ describe('pipeline diarization', () => {
   })
 
   it('makes a summary when the only ones left are saved answers', async () => {
-    diarizationConfig.enabled = false
     transcript = { ...fresh, corrected: true }
     summaries = [{ id: 'a1', templateId: 'fraga', focus: '' }]
 
@@ -333,7 +256,6 @@ describe('pipeline diarization', () => {
   })
 
   it('takes the action items from a new transcript', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
 
     enqueue('m1')
@@ -342,7 +264,6 @@ describe('pipeline diarization', () => {
   })
 
   it('stores the kind Automatisk names on the summary, not in its text', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     templateId = 'automatisk'
     summaryAnswer = 'Typ: Föreläsning\n\n## Ämne\nFotosyntes'
@@ -356,7 +277,6 @@ describe('pipeline diarization', () => {
   })
 
   it('leaves a Typ: line from another template in the text', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     summaryAnswer = 'Typ: Kundmöte\n\nText'
 
@@ -369,7 +289,6 @@ describe('pipeline diarization', () => {
   })
 
   it('keeps the action items there are when the summary is redone', async () => {
-    diarizationConfig.enabled = false
     transcript = fresh
     actionItemsStored = true
 
@@ -379,7 +298,6 @@ describe('pipeline diarization', () => {
   })
 
   it('turns an action item failure into a warning and still finishes', async () => {
-    diarizationConfig.enabled = false
     transcribe.mockResolvedValue(fresh)
     extractActionItems.mockRejectedValue(new Error('model confused'))
 
@@ -388,14 +306,5 @@ describe('pipeline diarization', () => {
     expect(metaUpdates).toContainEqual({
       warning: expect.objectContaining({ message: expect.stringContaining('Actionpunkterna') })
     })
-  })
-
-  it('does not call the diarizer when diarization is off', async () => {
-    diarizationConfig.enabled = false
-    transcribe.mockResolvedValue(fresh)
-
-    enqueue('m1')
-    await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
-    expect(diarize).not.toHaveBeenCalled()
   })
 })

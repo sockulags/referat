@@ -9,14 +9,13 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { Transcript } from '../shared/types'
 import {
+  getMeeting,
   addQuestion,
   addSummary,
   clearProject,
   createMeeting,
   deleteMeeting,
   deleteSummary,
-  dismissSpeakerSuggestion,
-  getMeeting,
   listMeetings,
   listSummaries,
   markQuestionSaved,
@@ -31,17 +30,7 @@ import {
   writeActionItems,
   writeTranscript
 } from './storage'
-import { saveDiarizationSettings } from './settings'
-import {
-  deleteAllSpeakerProfiles,
-  listSpeakerProfiles,
-  profilesWithEmbeddings,
-  upsertProfile
-} from './speakerProfiles'
 
-// storage/settings/speakerProfiles all resolve their files via
-// app.getPath('userData'); point that at a temp dir. safeStorage is imported
-// by settings but never touched by these tests.
 vi.mock('electron', async () => {
   const { mkdtempSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -69,30 +58,39 @@ function baseTranscript(): Transcript {
       { id: 'first', startSec: 0, endSec: 5, text: 'A', speaker: 'S1' },
       { id: 'second', startSec: 5, endSec: 10, text: 'B', speaker: 'S2' }
     ],
-    speakers: { S1: 'Talare 1', S2: 'Talare 2' },
-    speakerEmbeddings: { S1: [1, 0], S2: [0, 1] },
-    speakerSuggestions: { S1: 'Anna', S2: 'Bertil' }
+    speakers: { S1: 'Talare 1', S2: 'Talare 2' }
   }
-}
-
-function setRecognition(recognitionEnabled: boolean): void {
-  saveDiarizationSettings({
-    enabled: true,
-    backend: 'server',
-    baseUrl: 'http://localhost:8300',
-    recognitionEnabled
-  })
 }
 
 beforeEach(() => {
   rmSync(join(userData, 'meetings', MEETING_ID), { recursive: true, force: true })
-  rmSync(join(userData, 'speaker-profiles.json'), { force: true })
   mkdirSync(join(userData, 'meetings', MEETING_ID), { recursive: true })
   writeTranscript(MEETING_ID, baseTranscript())
 })
 
 afterAll(() => {
   rmSync(userData, { recursive: true, force: true })
+})
+
+it('keeps saved names but omits legacy voice data from the meeting view', () => {
+  const legacy = {
+    ...baseTranscript(),
+    speakers: { S1: 'Anna', S2: 'Talare 2' },
+    speakerEmbeddings: { S1: [1, 0] },
+    speakerSuggestions: { S2: 'Bertil' }
+  }
+  writeTranscript(MEETING_ID, legacy)
+  writeFileSync(
+    join(userData, 'meetings', MEETING_ID, 'meta.json'),
+    JSON.stringify({ id: MEETING_ID, status: 'diarizing' })
+  )
+  const detail = getMeeting(MEETING_ID)
+  expect(detail?.status).toBe('summarizing')
+  expect(detail?.transcript?.speakers).toEqual(legacy.speakers)
+  expect(detail?.transcript).not.toHaveProperty('speakerEmbeddings')
+  expect(detail?.transcript).not.toHaveProperty('speakerSuggestions')
+  expect(readTranscript(MEETING_ID)).toEqual(legacy)
+  deleteMeeting(MEETING_ID)
 })
 
 describe('action items', () => {
@@ -143,135 +141,24 @@ describe('questions', () => {
   })
 })
 
-describe('speaker confirmation', () => {
-  it('exposes active matches and enrollment hints without sending voice vectors or changing the transcript', () => {
-    const { id } = createMeeting('Test')
-    setRecognition(true)
-    upsertProfile('Anna', [1, 0])
-    writeTranscript(id, baseTranscript())
-    const detail = getMeeting(id)!
-    expect(detail.transcript?.speakerSuggestions).toEqual({ S1: 'Anna' })
-    expect(detail.voiceProfileSpeakers).toEqual(['S1', 'S2'])
-    expect(detail.transcript).not.toHaveProperty('speakerEmbeddings')
-    expect(detail.transcriptRevision).toEqual(revision(baseTranscript()))
-    setRecognition(false)
-    expect(getMeeting(id)?.transcript?.speakerSuggestions).toBeUndefined()
-    expect(getMeeting(id)?.voiceProfileSpeakers).toBeUndefined()
-    expect(getMeeting(id)?.transcript).not.toHaveProperty('speakerEmbeddings')
-    setRecognition(true)
-    deleteAllSpeakerProfiles()
-    expect(getMeeting(id)?.transcript?.speakerSuggestions).toBeUndefined()
-    expect(readTranscript(id)).toEqual(baseTranscript())
-    deleteMeeting(id)
-  })
-  it('checks the revision before replacing a newer name or updating a voice profile', () => {
-    setRecognition(true)
-    const previous = revision(baseTranscript())
-    renameSpeaker(MEETING_ID, 'S1', 'Linnea Öst', previous)
-    expect(() => renameSpeaker(MEETING_ID, 'S1', 'Linnea Ås', previous)).toThrow()
-    expect(readTranscript(MEETING_ID)?.speakers?.S1).toBe('Linnea Öst')
-    expect(listSpeakerProfiles().map((p) => p.name)).toEqual(['Linnea Öst'])
-  })
-  it('does not enroll an old embedding when speaker identification has been switched off', () => {
-    saveDiarizationSettings({
-      enabled: false,
-      recognitionEnabled: true,
-      backend: 'server',
-      baseUrl: 'http://localhost:8300'
-    })
-    renameSpeaker(MEETING_ID, 'S1', 'Anna', revision(baseTranscript()))
-    expect(listSpeakerProfiles()).toEqual([])
-    expect(readTranscript(MEETING_ID)?.speakers?.S1).toBe('Anna')
-  })
-})
-
 describe('renameSpeaker', () => {
-  it('clears the suggestion for the renamed speaker and keeps the rest', () => {
-    setRecognition(false)
+  it('renames saved speakers locally', () => {
     renameSpeaker(MEETING_ID, 'S1', 'Anna')
     const t = readTranscript(MEETING_ID)!
     expect(t.speakers).toEqual({ S1: 'Anna', S2: 'Talare 2' })
-    expect(t.speakerSuggestions).toEqual({ S2: 'Bertil' })
   })
 
-  it('enrolls a voice profile when recognition is enabled and an embedding exists', () => {
-    setRecognition(true)
-    renameSpeaker(MEETING_ID, 'S1', '  Anna  ')
-    const profiles = listSpeakerProfiles()
-    expect(profiles).toHaveLength(1)
-    expect(profiles[0].name).toBe('Anna')
-    expect(profiles[0].sampleCount).toBe(1)
-    expect(profilesWithEmbeddings()[0].embedding).toEqual([1, 0])
-  })
-
-  it('does not enroll a profile when recognition is disabled', () => {
-    setRecognition(false)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    expect(listSpeakerProfiles()).toEqual([])
-  })
-
-  it('does not enroll a profile when the speaker has no embedding', () => {
-    setRecognition(true)
-    const t = baseTranscript()
-    delete t.speakerEmbeddings
-    writeTranscript(MEETING_ID, t)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    expect(listSpeakerProfiles()).toEqual([])
-    expect(readTranscript(MEETING_ID)!.speakers).toEqual({ S1: 'Anna', S2: 'Talare 2' })
-  })
-
-  it('reverting to the default name keeps the suggestion and enrolls nothing', () => {
-    setRecognition(true)
+  it('reverts to the default name', () => {
     renameSpeaker(MEETING_ID, 'S1', '   ')
     const t = readTranscript(MEETING_ID)!
     expect(t.speakers).toEqual({ S1: 'Talare 1', S2: 'Talare 2' })
-    expect(t.speakerSuggestions).toEqual({ S1: 'Anna', S2: 'Bertil' })
-    expect(listSpeakerProfiles()).toEqual([])
   })
 
   it('is a no-op for an unknown speaker id', () => {
-    setRecognition(true)
     renameSpeaker(MEETING_ID, 'S9', 'Anna')
     expect(readTranscript(MEETING_ID)).toEqual(baseTranscript())
-    expect(listSpeakerProfiles()).toEqual([])
-  })
-
-  it('updates the same profile when the name is confirmed in a second meeting', () => {
-    setRecognition(true)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    // Same name renamed again (e.g. next meeting): running average, count 2.
-    writeTranscript(MEETING_ID, baseTranscript())
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    const profiles = listSpeakerProfiles()
-    expect(profiles).toHaveLength(1)
-    expect(profiles[0].sampleCount).toBe(2)
   })
 })
-
-describe('dismissSpeakerSuggestion', () => {
-  it('removes only the dismissed suggestion from transcript.json', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S1')
-    const t = readTranscript(MEETING_ID)!
-    expect(t.speakerSuggestions).toEqual({ S2: 'Bertil' })
-    // Everything else is untouched.
-    expect(t.speakers).toEqual({ S1: 'Talare 1', S2: 'Talare 2' })
-    expect(t.speakerEmbeddings).toEqual({ S1: [1, 0], S2: [0, 1] })
-  })
-
-  it('drops the suggestions map entirely when the last one is dismissed', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S1')
-    dismissSpeakerSuggestion(MEETING_ID, 'S2')
-    expect(readTranscript(MEETING_ID)!).not.toHaveProperty('speakerSuggestions')
-  })
-
-  it('is a no-op when the suggestion or transcript is absent', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S9')
-    expect(readTranscript(MEETING_ID)).toEqual(baseTranscript())
-    // Missing meeting: must not throw.
-    expect(() => dismissSpeakerSuggestion('20260101120000-none', 'S1')).not.toThrow()
-  })
-})
-
 describe('summaries', () => {
   function add(templateName: string, focus = '', markdown = '# Text'): string {
     return addSummary(MEETING_ID, {

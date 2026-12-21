@@ -10,7 +10,7 @@ Actionpunkter har motsvarande utdrag under fälten.
 
 Ett utdrag visar vad transkriptet innehåller. AI kan ha valt fel rad, missat en
 invändning eller tolkat ett förslag som ett beslut. Även transkribering och
-talaridentifiering kan vara fel. Kontrollera särskilt vad som sades **efter**
+ljudkällor kan vara fel. Kontrollera särskilt vad som sades **efter**
 det första beskedet. En varning är ett skäl att granska, och frånvaro av
 varning är ingen garanti.
 
@@ -116,7 +116,7 @@ nya datagränser utan att garantera stöd. Vi använder de befintliga filerna.
   reserv-id. Nästa skrivning sparar det. Om någon ändrar ordningen externt
   dessförinnan kan kopplingen gå förlorad. En ny transkribering får nya id:n.
 - `evidence.ts` i main numrerar varje segment i just det underlag som skickas.
-  Namn kommer från talarkartan. Röstprofiler, förslag till namn och beständiga id:n
+  Namn kommer från talarkartan. Beständiga id:n
   ingår inte. Källor kräver inget extra anrop. OpenAI-kompatibel HTTP och Anthropic
   får ett textanrop per uppgift. Codex och Claude kan behålla en session för
   följdfrågor. HTTP får historiken på nytt. Äldre svar är aldrig källmaterial.
@@ -152,9 +152,7 @@ nya datagränser utan att garantera stöd. Vi använder de befintliga filerna.
 
 ### Ändringar, återställning och framtida arbete
 
-Diarisering väljer normalt störst överlapp, annars närmaste talartur.
-Nivådata kan skilja mikrofon från systemljud. Röstigenkänning ger förslag.
-Dessa steg och ordlistan bevarar segmentens id:n. AI-rättning och ordlista
+Nivådata kan skilja mikrofon från systemljud. Detta steg och ordlistan bevarar segmentens id:n. AI-rättning och ordlista
 behåller tidigare text i `originalText` och vid behov `correctedText`.
 
 Transkriptversionen är en SHA-256-kontrollsumma över ordnade segment, textlager,

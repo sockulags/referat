@@ -9,10 +9,7 @@ import type {
 import { useApp } from '../store'
 import { summaryDestination } from '../../../shared/mediaImport'
 import { Toggle } from '../components/ui/Toggle'
-import { speakerChoices } from '../../../shared/speakerNames'
-import { SpeakerNameEditor } from '../components/SpeakerNameEditor'
 import { Invitation } from '../components/MeetingInvitation'
-import { useInvitation } from '../components/useInvitation'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
 import { RecordingNotes } from '../components/RecordingNotes'
@@ -39,7 +36,6 @@ import {
   IconRetry,
   IconClock,
   IconTrash,
-  IconX,
   IconExternal
 } from '../components/icons'
 import { FOLLOW_UP_TEMPLATE_ID } from '../../../shared/templates'
@@ -63,7 +59,6 @@ export function Meeting(): JSX.Element {
   const toast = useApp((s) => s.toast)
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null)
   const [loading, setLoading] = useState(true)
-  const invitation = useInvitation(meeting?.id)
   const [privateNotes, setPrivateNotes] = useState<{ id: string; items: RecordingNote[] }>()
   useEffect(() => {
     if (!meetingId) return
@@ -172,7 +167,7 @@ export function Meeting(): JSX.Element {
   return (
     <div className="mx-auto max-w-3xl px-5 py-8">
       <MeetingHeader meeting={meeting} onRenamed={load} />
-      <Invitation key={meeting.id} {...invitation} />
+      <Invitation key={meeting.id} meetingId={meeting.id} />
 
       {inProgress && <PipelinePanel meeting={meeting} />}
       {isError && <ErrorPanel meeting={meeting} onRetried={load} />}
@@ -218,13 +213,7 @@ export function Meeting(): JSX.Element {
           )}
           {tab === 'notes' && notePanel}
           {tab === 'transcript' && (
-            <TranscriptTab
-              key={meeting.id}
-              meeting={meeting}
-              participants={invitation.data?.participants}
-              onChanged={load}
-              onPlayFrom={playFrom}
-            />
+            <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
           )}
           {/* Mounted once opened, then kept while hidden, so an answer still streaming is there to come back to. */}
           {questionsOpened && (
@@ -318,24 +307,6 @@ function MeetingHeader({
 }
 
 function PipelinePanel({ meeting }: { meeting: MeetingDetail }): JSX.Element {
-  // The diarizing step is only relevant when speaker identification is enabled.
-  const [showDiarizing, setShowDiarizing] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    window.api
-      .getSettings()
-      .then((s) => {
-        if (!cancelled) setShowDiarizing(s.diarization.enabled)
-      })
-      .catch(() => {
-        /* fall back to the base steps */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   return (
     <Card className="mt-6 px-6 py-8 animate-fade-in">
       <div className="text-center mb-8">
@@ -345,7 +316,7 @@ function PipelinePanel({ meeting }: { meeting: MeetingDetail }): JSX.Element {
         </div>
         <p className="text-sm text-fg-muted max-w-sm mx-auto">{strings.meeting.pipelineBody}</p>
       </div>
-      <ProgressSteps status={meeting.status} showDiarizing={showDiarizing} />
+      <ProgressSteps status={meeting.status} />
     </Card>
   )
 }
@@ -940,11 +911,9 @@ function useTranscriptSelection(
 
 function TranscriptTab({
   meeting,
-  participants,
   onChanged,
   onPlayFrom
 }: {
-  participants?: string[]
   meeting: MeetingDetail
   onChanged: () => Promise<void>
   onPlayFrom?: (sec: number) => void
@@ -959,17 +928,6 @@ function TranscriptTab({
   const [selection, clearSelection] = useTranscriptSelection(listRef)
   const segments = useMemo(() => meeting.transcript?.segments ?? [], [meeting.transcript])
   const speakers = meeting.transcript?.speakers
-  const [editing, setEditing] = useState<TranscriptSegment>()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const closeEditor = (): void => {
-    setEditing(undefined)
-    trigger.current?.focus({ preventScroll: true })
-  }
-  const choices = useMemo(
-    () => speakerChoices(meeting.transcript, participants),
-    [meeting.transcript, participants]
-  )
-  const hasChoices = Array.from(choices.values()).some((c) => c.names.length || c.ambiguous)
 
   const [projectName, setProjectName] = useState<string | undefined>(undefined)
   const projectId = meeting.projectId
@@ -1014,19 +972,8 @@ function TranscriptTab({
   }, [segments, query])
 
   const renameSpeaker = async (speakerId: string, name: string): Promise<void> => {
-    try {
-      await window.api.renameSpeaker(meeting.id, speakerId, name, meeting.transcriptRevision ?? '')
-      setRenamed(true)
-    } catch {
-      toast(strings.meeting.speakerSaveFailed, 'error')
-    }
-    closeEditor()
-    await onChanged()
-  }
-
-  const dismissSuggestion = async (speakerId: string): Promise<void> => {
-    setEditing(undefined)
-    await window.api.dismissSpeakerSuggestion(meeting.id, speakerId)
+    await window.api.renameSpeaker(meeting.id, speakerId, name)
+    setRenamed(true)
     await onChanged()
   }
 
@@ -1062,18 +1009,12 @@ function TranscriptTab({
       <div className="py-4">
         <Input
           value={query}
-          onChange={(e) => {
-            setEditing(undefined)
-            setQuery(e.target.value)
-          }}
+          onChange={(e) => setQuery(e.target.value)}
           placeholder={strings.meeting.searchTranscript}
           iconLeft={<IconSearch size={17} />}
         />
       </div>
 
-      {hasChoices && !renamed && (
-        <p className="text-xs text-fg-muted mb-3">{strings.meeting.speakerInviteHint}</p>
-      )}
       {renamed && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-2 px-4 py-2.5 animate-fade-in">
           <p className="text-sm text-fg-muted">{strings.meeting.speakersChangedHint}</p>
@@ -1099,32 +1040,15 @@ function TranscriptTab({
           <Card className="divide-y divide-border">
             {filtered.map((seg, i) => {
               const name = seg.speaker ? (speakers?.[seg.speaker] ?? seg.speaker) : undefined
-              const speakerId = seg.speaker
-              const options = speakerId ? choices.get(speakerId) : undefined
               return (
                 <SegmentRow
                   key={`${seg.startSec}-${i}`}
                   segment={seg}
                   query={query}
                   speakerName={name}
-                  suggestedName={options?.voice}
-                  onEdit={(button) => {
-                    trigger.current = button
-                    setEditing(editing === seg ? undefined : seg)
-                  }}
-                  onDismissSuggestion={dismissSuggestion}
+                  onRenameSpeaker={renameSpeaker}
                   onPlayFrom={onPlayFrom}
-                >
-                  {editing === seg && speakerId && name ? (
-                    <SpeakerNameEditor
-                      label={name}
-                      choices={options}
-                      savesVoice={!!meeting.voiceProfileSpeakers?.includes(speakerId)}
-                      onCancel={closeEditor}
-                      onConfirm={(next) => renameSpeaker(speakerId, next)}
-                    />
-                  ) : null}
-                </SegmentRow>
+                />
               )
             })}
           </Card>
@@ -1256,21 +1180,26 @@ function SegmentRow({
   segment,
   query,
   speakerName,
-  suggestedName,
-  onEdit,
-  onDismissSuggestion,
-  onPlayFrom,
-  children
+  onRenameSpeaker,
+  onPlayFrom
 }: {
   segment: TranscriptSegment
   query: string
   speakerName?: string
-  suggestedName?: string
-  onEdit: (button: HTMLButtonElement) => void
-  onDismissSuggestion: (speakerId: string) => Promise<void>
+  onRenameSpeaker?: (speakerId: string, name: string) => Promise<void>
   onPlayFrom?: (sec: number) => void
-  children?: JSX.Element | null
 }): JSX.Element {
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+
+  const save = async (): Promise<void> => {
+    const next = value.trim()
+    setEditing(false)
+    if (next && next !== speakerName && segment.speaker && onRenameSpeaker) {
+      await onRenameSpeaker(segment.speaker, next)
+    }
+  }
+
   return (
     <div id={segmentDomId(segment.startSec)} className="flex gap-4 px-4 py-3">
       {onPlayFrom ? (
@@ -1289,34 +1218,33 @@ function SegmentRow({
       )}
       <div className="flex-1 min-w-0">
         {segment.speaker && speakerName && (
-          <div className="mb-0.5 flex items-center gap-1">
-            <button
-              type="button"
-              onClick={(event) => onEdit(event.currentTarget)}
-              aria-expanded={!!children}
-              title={
-                suggestedName
-                  ? strings.meeting.speakerSuggestionHint
-                  : strings.meeting.speakerRenameHint
-              }
-              className={cn(
-                'text-xs text-left wrap-anywhere font-medium text-accent hover:text-accent-hover transition-colors rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                suggestedName && 'underline decoration-dashed decoration-1 underline-offset-2'
-              )}
-            >
-              {suggestedName ? `${suggestedName}?` : speakerName}
-            </button>
-            {suggestedName && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (segment.speaker) void onDismissSuggestion(segment.speaker)
+          <div className="mb-0.5">
+            {editing ? (
+              <input
+                value={value}
+                autoFocus
+                placeholder={strings.meeting.speakerNamePlaceholder}
+                onChange={(e) => setValue(e.target.value)}
+                onBlur={() => void save()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void save()
+                  if (e.key === 'Escape') {
+                    setValue(speakerName)
+                    setEditing(false)
+                  }
                 }}
-                title={strings.meeting.speakerSuggestionDismiss}
-                aria-label={strings.meeting.speakerSuggestionDismiss}
-                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-fg-subtle hover:text-fg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className="h-6 w-44 rounded-md border border-border-strong bg-surface px-1.5 text-xs font-medium text-fg placeholder:text-fg-subtle focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring"
+              />
+            ) : (
+              <button
+                onClick={() => {
+                  setValue(speakerName)
+                  setEditing(true)
+                }}
+                title={strings.meeting.speakerRenameHint}
+                className="text-xs font-medium text-accent hover:text-accent-hover transition-colors rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                <IconX size={12} />
+                {speakerName}
               </button>
             )}
           </div>
@@ -1328,7 +1256,6 @@ function SegmentRow({
               ? markChanges(segment.originalText, segment.text)
               : segment.text}
         </p>
-        {children}
       </div>
     </div>
   )

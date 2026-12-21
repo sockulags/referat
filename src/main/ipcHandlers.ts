@@ -20,7 +20,6 @@ import {
 } from './mediaImport'
 import * as storage from './storage'
 import * as settings from './settings'
-import * as speakerProfiles from './speakerProfiles'
 import * as glossary from './glossary'
 import * as dictationHistory from './dictationHistory'
 import * as projects from './projects'
@@ -58,7 +57,6 @@ import { updateCodex } from './providers/codexStatus'
 import { resolveCodexExecutable } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
-import { testDiarizationConnection } from './providers/diarization'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
 import { captureInvitation, getInvitation, getAgendaPreview, removeInvitation } from './invitations'
@@ -165,15 +163,9 @@ export function registerIpcHandlers(): void {
   handle('exportActionItems', (meetingId, format) => exportActionItems(meetingId, format))
 
   // ---- Speakers ----
-  handle('renameSpeaker', (meetingId, speakerId, name, expectedRevision) =>
-    storage.renameSpeaker(meetingId, speakerId, name, expectedRevision)
+  handle('renameSpeaker', (meetingId, speakerId, name) =>
+    storage.renameSpeaker(meetingId, speakerId, name)
   )
-  handle('dismissSpeakerSuggestion', (meetingId, speakerId) =>
-    storage.dismissSpeakerSuggestion(meetingId, speakerId)
-  )
-  handle('listSpeakerProfiles', () => speakerProfiles.listSpeakerProfiles())
-  handle('deleteSpeakerProfile', (id) => speakerProfiles.deleteSpeakerProfile(id))
-  handle('deleteAllSpeakerProfiles', () => speakerProfiles.deleteAllSpeakerProfiles())
 
   // ---- Glossary ----
   handle('listGlossaryTerms', () => glossary.listGlossaryTerms())
@@ -267,7 +259,6 @@ export function registerIpcHandlers(): void {
   handle('getSettings', () => settings.getSettings())
   handle('saveTranscriptionSettings', (s) => settings.saveTranscriptionSettings(s))
   handle('saveSummarySettings', (s) => settings.saveSummarySettings(s))
-  handle('saveDiarizationSettings', (s) => settings.saveDiarizationSettings(s))
   handle('saveGeneralSettings', async (s) => {
     settings.saveGeneralSettings(s)
     if (s.openAtLogin !== undefined) applyOpenAtLogin(s.openAtLogin)
@@ -296,9 +287,6 @@ export function registerIpcHandlers(): void {
     // user who skips the test would meet the missing program at the first meeting.
     claude: hasClaudeLogin() && isClaudeRuntimeInstalled()
   }))
-  handle('testDiarizationConnection', () =>
-    testDiarizationConnection(settings.getDiarizationConfig())
-  )
   handle('listLocalAiComponents', () => listLocalAiComponents())
   handle('installLocalAiComponent', (component) => installLocalAiComponent(component))
   handle('removeLocalAiComponent', (component) => removeLocalAiComponent(component))

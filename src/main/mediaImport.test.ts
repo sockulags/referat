@@ -38,7 +38,6 @@ vi.mock('electron', async () => {
 
 const mocks = vi.hoisted(() => ({ transcribe: vi.fn(), summarize: vi.fn() }))
 vi.mock('./providers/transcription', () => ({ transcribe: mocks.transcribe }))
-vi.mock('./providers/diarization', () => ({ diarize: vi.fn() }))
 vi.mock('./providers/summary', () => ({ summarize: mocks.summarize }))
 
 const root = app.getPath('userData')
@@ -206,13 +205,9 @@ describe('local audio import', () => {
   it('describes the effective destinations without URL secrets or unused servers', () => {
     const config = getSettings()
     config.transcription.preset = 'built-in'
-    config.diarization.enabled = true
-    config.diarization.backend = 'server'
-    config.diarization.baseUrl = 'http://127.0.0.1:8300'
     config.summary.baseUrl = 'https://user:token@private.example/secret?secret=42'
     const labels = importDestinations(config).flat().join(' ')
     expect(labels).toContain('På den här datorn')
-    expect(labels).toContain('127.0.0.1:8300')
     expect(labels).toContain('private.example')
     expect(labels).not.toMatch(/token|secret|8310/)
     config.summary.backend = 'claude'

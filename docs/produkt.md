@@ -127,7 +127,7 @@ deadlines. Det valda projektets standardmall föreslås vid projektbyte.
 Projekt, mall och datum kan ändras före start.
 
 Granska vart ljud och text går innan du väljer **Importera och bearbeta**.
-Samma inställningar för talare, transkribering och sammanfattning gäller som
+Samma inställningar för transkribering och sammanfattning gäller som
 för en ny inspelning. Referat förbereder en lokal ljudkopia. **Avbryt** under
 kopieringen lämnar inga möten i listan. Om du stänger appen i det steget
 väljer du filen på nytt. När mötet syns i listan kan bearbetningen återupptas
@@ -157,8 +157,7 @@ Inspelningen ska börja utan att användaren behöver komma ihåg det. referat k
 när ett samtal i Teams, Zoom eller Google Meet börjar och frågar om det ska spelas in,
 med en påminnelse om att berätta för deltagarna. Kopplat till kalendern hämtar referat
 titel, deltagare och dagordning, sätter projekt och mall utifrån mötesserien och kan
-spela in valda möten automatiskt. Deltagarna blir förslag på talarnamn, aldrig tysta
-beslut, och dagordningen blir underlag för sammanfattningen.
+spela in valda möten automatiskt. En godkänd dagordning kan användas som underlag för sammanfattningen.
 
 Kalendern läses på datorn. För att använda dagordningen hos den valda
 AI-tjänsten krävs ett separat val.
@@ -215,64 +214,11 @@ varje transkriptsegment märks upp efter vilken sida som faktiskt hördes — **
 för mikrofonen, **Övriga** för systemljudet. Namnen byts som vilka talarnamn som
 helst och följer med in i protokollet.
 
-Det kostar ingenting vid transkriberingen: ingen extra modell, inget extra anrop,
-fungerar likadant lokalt som i molnet. Det är också den enda identitet i kedjan som
-är känd i stället för gissad — mikrofonen är användaren.
-
-Fyller användaren i sitt namn under **Inställningar → Talare** används det i stället
-för "Jag", vilket läser sig bättre i ett protokoll. Fältet gäller oavsett om
-talaridentifieringen är på.
-
-Uppskattningen vägrar gissa. Ligger sidorna för nära varandra, vilket händer med
-öppna högtalare trots ekosläckningen, lämnas segmentet omärkt. Ett saknat namn är
-ärligt, ett felaktigt namn i ett protokoll är det inte. Spelades inget systemljud in
-— ett fysiskt möte i ett rum — görs ingen uppmärkning alls, eftersom allt då vore
-"Jag". Körs talardiarisering står uppmärkningen tillbaka — men mikrofonsignalen används
-ändå, se nedan.
-
-## Talardiarisering (tillval)
-
-"Vem sa vad" — transkriptet kan märkas upp per talare ("Talare 1", "Talare 2") och
-namnen kan bytas i efterhand ("Anna"), vilket följer med in i protokollet. Diariseringen
-delar upp röster men kan inte veta vilken klunga som är användaren; det kan
-mikrofonkurvan. Den talare som mest kom från mikrofonen får därför användarens namn
-direkt, och övriga numreras om — man slipper lista ut vilken av "Talare 1–4" som är en
-själv. Kräver en
-lokal talarserver (guide finns i wikin) och är avstängt som default — en
-kraftanvändarfunktion som inte rör onboardingen.
-
-### Välj ett namn från inbjudan
-
-Har du sparat **Namn på inbjudna** i kalendern kan du använda listan även
-utan röstigenkänning. Öppna **Transkript** och välj till exempel **Talare 2**.
-Lyssna gärna på repliken med tidsknappen. En inbjudan visar vem som bjöds
-in och säger inget säkert om vem som deltog eller talade.
-
-Välj ett namn eller skriv i fältet för att filtrera listan. Du kan också skriva
-ett eget namn. Namn som redan används utelämnas. Om flera inbjudna har
-identiska namn behöver du skriva ett särskiljande namn. Om en röstprofil
-ger ett förslag och samma namn finns i inbjudan visas det först. **Jag** och
-**Övriga** från ljudkanalerna får inga förslag från inbjudan.
-
-Bekräfta med **Bekräfta namn** eller Enter i fältet. **Avbryt** eller Escape
-lämnar talaren oförändrad. Ett bekräftat namn gäller alla repliker med samma
-talar-id. Namnet blir en del av transkriptet och kan följa med till din valda
-AI-tjänst, exempelvis när du väljer **Uppdatera protokollet**. Tidigare
-protokoll ändras inte vid namnbytet. Tar du bort inbjudan försvinner
-namnlistan. Bekräftade namn och sparade röstprofiler finns kvar.
-
-### Röstigenkänning mellan möten (tillval i tillvalet)
-
-Egen featureflagga, av som default. När den är på sparas ett lokalt röstavtryck när
-användaren namnger en talare — och, om namnfältet är ifyllt, även för användarens egen
-röst automatiskt, eftersom appen då vet med säkerhet vilken talare det är. Utan ifyllt
-namn sparas inget eget avtryck: ett avtryck arkiverat under "Jag" skulle matcha
-främlingar i senare möten; nästa möte där rösten hörs föreslås namnet som
-"Anna?" — alltid ett förslag som användaren bekräftar, aldrig ett tyst beslut (ett
-felaktigt "Anna sa X" i ett HR-protokoll är värre än ett anonymt "Talare 2").
-Röstavtryck är biometriska personuppgifter (GDPR art. 9): allt lagras lokalt,
-avtryck kan raderas enskilt eller alla på en gång, och inställningstexten uppmanar
-till att informera deltagarna. Wikin dokumenterar ansvaret för IT/DPO.
+Under **Inställningar → Möten → Namn i transkriptet** kan användaren ersätta
+”Jag” med sitt namn. ”Övriga” omfattar alla som hörs via systemljudet.
+Märkningen bygger på ljudnivåerna och kräver ingen separat modell.
+Om källorna har liknande nivåer kan texten sakna etikett. När bara mikrofonen
+spelas in lämnas transkriptet omärkt. Sparade namn i äldre möten finns kvar.
 
 ## Utanför scope
 

@@ -31,9 +31,7 @@ import type {
   Transcript
 } from '../shared/types'
 import type { LevelEnvelope } from '../shared/levels'
-import { dismissSuggestionInTranscript, renameSpeakerInTranscript } from './diarize'
-import { getDiarizationConfig } from './settings'
-import { listSpeakerProfiles, upsertProfile } from './speakerProfiles'
+import { renameSpeakerInTranscript } from './transcriptSpeakers'
 import { readJsonArray, writeJsonAtomic } from './jsonFile'
 
 export function meetingsDir(): string {
@@ -157,6 +155,7 @@ export function readMeta(id: string): MeetingMeta | null {
   if (cached) return structuredClone(cached)
   try {
     const meta = JSON.parse(readFileSync(metaPath(id), 'utf-8')) as MeetingMeta
+    if (String(meta.status) === 'diarizing') meta.status = 'summarizing'
     metaCache.set(id, meta)
     return structuredClone(meta)
   } catch {
@@ -299,40 +298,12 @@ export function writeLevelEnvelope(id: string, envelope: LevelEnvelope): void {
   writeJsonAtomic(levelsPath(id), envelope, true)
 }
 
-/**
- * Set a diarized speaker's display name. No-op when transcript/speaker is
- * missing. A successful non-empty rename settles any recognition suggestion
- * for that speaker, and — with voice recognition enabled and an embedding on
- * the transcript — enrolls/updates the local voice profile for the name.
- */
-export function renameSpeaker(
-  id: string,
-  speakerId: string,
-  name: string,
-  expectedRevision?: string
-): void {
+export function renameSpeaker(id: string, speakerId: string, name: string): void {
   const transcript = readTranscript(id)
-  if (expectedRevision !== undefined && (!transcript || revision(transcript) !== expectedRevision))
-    throw new Error('Transcript changed before speaker confirmation')
   if (!transcript) return
-  let next = renameSpeakerInTranscript(transcript, speakerId, name)
+  const next = renameSpeakerInTranscript(transcript, speakerId, name)
   if (next === transcript) return
-
-  const trimmed = name.trim()
-  if (trimmed) next = dismissSuggestionInTranscript(next, speakerId)
   writeTranscript(id, next)
-
-  // A failed transcript write must not enroll a voice under an unsaved name.
-  const embedding = next.speakerEmbeddings?.[speakerId]
-  if (trimmed && embedding && recognitionEnabled()) upsertProfile(trimmed, embedding)
-}
-
-/** Reject a recognition suggestion. No-op when the suggestion is absent. */
-export function dismissSpeakerSuggestion(id: string, speakerId: string): void {
-  const transcript = readTranscript(id)
-  if (!transcript) return
-  const next = dismissSuggestionInTranscript(transcript, speakerId)
-  if (next !== transcript) writeTranscript(id, next)
 }
 
 // ---- Summaries ----
@@ -593,34 +564,16 @@ export function deleteSummary(id: string, summaryId: string): void {
   )
 }
 
-function recognitionEnabled(): boolean {
-  const config = getDiarizationConfig()
-  return config.enabled && config.recognitionEnabled
-}
-
 export function getMeeting(id: string): MeetingDetail | null {
   const meta = readMeta(id)
   if (!meta) return null
   const transcript = readTranscript(id)
-  // Only expose active suggestions and the ids that need an enrollment notice.
-  // Never send the voice vectors to the renderer or rewrite the stored transcript.
-  let voiceProfileSpeakers: string[] | undefined
   if (transcript) {
-    const { speakerEmbeddings, speakerSuggestions } = transcript
-    delete transcript.speakerEmbeddings
-    delete transcript.speakerSuggestions
-    if ((speakerSuggestions || speakerEmbeddings) && recognitionEnabled()) {
-      if (speakerEmbeddings) voiceProfileSpeakers = Object.keys(speakerEmbeddings)
-      if (speakerSuggestions) {
-        const saved = new Set(listSpeakerProfiles().map((p) => p.name))
-        const active = Object.entries(speakerSuggestions).filter(([, name]) => saved.has(name))
-        if (active.length) transcript.speakerSuggestions = Object.fromEntries(active)
-      }
-    }
+    Reflect.deleteProperty(transcript, 'speakerEmbeddings')
+    Reflect.deleteProperty(transcript, 'speakerSuggestions')
   }
   return {
     ...meta,
-    ...(voiceProfileSpeakers ? { voiceProfileSpeakers } : {}),
     transcript,
     transcriptRevision: transcript && revision(transcript),
     summaries: listSummaries(id),

@@ -3,12 +3,10 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import {
-  getDiarizationConfig,
   getSettings,
   saveGeneralSettings,
   getSummaryConfig,
   getTranscriptionConfig,
-  saveDiarizationSettings,
   saveDictationSettings,
   mergeImportedDictation,
   recordViskaImport,
@@ -43,6 +41,7 @@ describe('summary backend settings', () => {
     writeFileSync(
       join(userData, 'settings.json'),
       JSON.stringify({
+        diarization: { enabled: true, recognitionEnabled: true },
         summary: {
           preset: 'openai',
           apiFlavor: 'openai-compatible',
@@ -176,23 +175,10 @@ describe('summary backend settings', () => {
     saveGeneralSettings({ runInBackground: false, openAtLogin: false })
   })
 
-  it('migrates diarization defaults and carries no Hugging Face token forward', () => {
-    // 0.8 and earlier stored an encrypted token here so the user could download
-    // the gated model. It ships inside the component now, so the field is gone
-    // and a save must not write it back.
-    expect(getSettings().diarization).toMatchObject({ backend: 'built-in' })
-    expect(getSettings().diarization).not.toHaveProperty('hasHfToken')
-
-    saveDiarizationSettings({
-      enabled: true,
-      backend: 'built-in',
-      baseUrl: 'http://127.0.0.1:8300',
-      recognitionEnabled: false
-    })
-
-    expect(getDiarizationConfig()).toMatchObject({ enabled: true, backend: 'built-in' })
-    expect(getDiarizationConfig()).not.toHaveProperty('hfToken')
-    expect(readFileSync(join(userData, 'settings.json'), 'utf8')).not.toContain('hfTokenEnc')
+  it('drops retired settings on save', () => {
+    saveGeneralSettings({ userName: 'Lucas' })
+    expect(getSettings()).not.toHaveProperty('diarization')
+    expect(readFileSync(join(userData, 'settings.json'), 'utf8')).not.toContain('diarization')
   })
 })
 

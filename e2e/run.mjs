@@ -138,6 +138,10 @@ async function main() {
       REFERAT_USER_DATA: userData,
       REFERAT_CALENDAR_FIXTURE: calendarFixture,
       REFERAT_CALL_FIXTURE: callFixture,
+      // Installed speech components live under LOCALAPPDATA, outside userData.
+      // Keep onboarding independent from the developer's installed engines.
+      LOCALAPPDATA: userData,
+      REFERAT_DICTATION_ENGINE: '',
       // A stand-in Codex, so the Codex card can be tested end to end.
       REFERAT_CODEX_PATH: path.join(HERE, 'fixtures', 'codex.cmd')
     }
@@ -223,7 +227,6 @@ async function main() {
   )
   await initialImport.getByRole('button', { name: 'Avbryt' }).click()
 
-  // --- Settings: enable speaker identification against the mock server
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
   await shot('settings')
@@ -265,7 +268,15 @@ async function main() {
   await page.waitForTimeout(500)
 
   await settingsTab('Möten')
-  assert(await seen('Identifiera talare'), 'the meetings tab shows the speaker section')
+  assert(await seen('Namn i transkriptet'), 'meeting settings explain microphone and system labels')
+  assert(
+    (await page.getByText('Identifiera talare', { exact: true }).count()) === 0,
+    'no retired speaker controls'
+  )
+  await page.getByLabel('Ditt namn', { exact: true }).fill('Anna')
+  await page.getByLabel('Ditt namn', { exact: true }).press('Enter')
+  await page.waitForFunction(async () => (await window.api.getSettings()).userName === 'Anna')
+  await shot('settings-microphone-name')
   const transcriptionCard = page
     .getByRole('heading', { name: 'Transkribering', exact: true })
     .locator('../..')
@@ -320,23 +331,6 @@ async function main() {
   await summaryCard.getByLabel('Bas-URL').fill('http://localhost:8000/v1')
   await summaryCard.getByRole('button', { name: 'Spara', exact: true }).click()
 
-  await settingsTab('Möten')
-  await page.getByLabel('Identifiera talare').click()
-  await page.waitForTimeout(300)
-  // Voice recognition across meetings (renaming a speaker saves a profile).
-  assert(await seen('Känn igen talare mellan möten'), 'settings shows the voice recognition toggle')
-  await page.getByLabel('Känn igen talare mellan möten').click()
-  await page.waitForTimeout(300)
-  await page.getByLabel('Kör talaridentifiering').selectOption('server')
-  await page.getByLabel('Serveradress').fill('http://localhost:8000')
-  await page
-    .getByRole('heading', { name: 'Talare', exact: true })
-    .locator('../..')
-    .getByRole('button', { name: 'Spara', exact: true })
-    .click()
-  await page.waitForTimeout(1000)
-  await shot('settings-diarization')
-
   // Dictation: it cannot be switched on before its component is installed,
   // which this walkthrough does not download.
   await settingsTab('Diktering')
@@ -358,7 +352,7 @@ async function main() {
   )
   await page.getByRole('button', { name: 'Hem', exact: true }).click()
   await page.waitForTimeout(1000)
-  assert(await seen('Starta inspelning'), 'back home after enabling speaker identification')
+  assert(await seen('Starta inspelning'), 'back home after settings')
 
   const title = page.getByPlaceholder(/titel/i)
   // The template picker decides what the automatic summary becomes.
@@ -868,25 +862,6 @@ async function main() {
       'a search hit opens the meeting at that moment'
     )
 
-    // Speaker labels from diarization (mock server: S1/S2 -> Talare 1/Talare 2).
-    assert(await seen('Talare 1', 8000), 'transcript tab shows speaker label "Talare 1"')
-    assert(await seen('Talare 2', 5000), 'transcript tab shows speaker label "Talare 2"')
-    await shot('transcript-speakers')
-
-    // Rename flow: click a "Talare 1" label, type a name, Enter -> renamed everywhere.
-    await page.getByText('Talare 1', { exact: true }).first().click()
-    await page.waitForTimeout(400)
-    const speakerInput = page.getByPlaceholder('Namn, t.ex. Anna')
-    await speakerInput.fill('Anna')
-    await speakerInput.press('Enter')
-    await page.waitForTimeout(1500)
-    assert(await seen('Anna', 5000), 'renamed speaker label "Anna" is visible')
-    assert(
-      (await page.getByText('Talare 1', { exact: true }).count()) === 0,
-      'old label "Talare 1" is gone after the rename'
-    )
-    await shot('transcript-renamed')
-
     // Glossary: select a misheard word in the transcript, give it the correct
     // spelling, and the transcript is rewritten in place.
     const selected = await page.evaluate(() => {
@@ -974,7 +949,7 @@ async function main() {
   )
   assert(
     await seen('Transkriptet har ändrats. Välj utdraget på nytt.', 3000),
-    'speaker or glossary changes invalidate a previously selected private excerpt'
+    'glossary changes invalidate a previously selected private excerpt'
   )
   await shot('notes-without-audio')
   await privatePanel.getByRole('button', { name: 'Ta bort markering' }).last().click()
@@ -1075,7 +1050,6 @@ async function main() {
   await page.waitForTimeout(400)
   assert(await seen('Veckomöte HR', 3000), 'the project lists the moved meeting')
 
-  // --- Second meeting: the voice enrolled as "Anna" is recognized again
   const title2 = page.getByPlaceholder(/titel/i)
   if (await title2.count()) await title2.fill('Uppföljning HR')
   await page.getByText('Starta inspelning', { exact: true }).first().click()
@@ -1108,31 +1082,10 @@ async function main() {
 
   await page.getByText('Transkript', { exact: true }).first().click()
   await page.waitForTimeout(600)
-  assert(await seen('Anna?', 8000), 'second meeting transcript shows the "Anna?" voice suggestion')
-  await shot('transcript-suggestion')
-
-  // Confirm the suggestion: click the label, keep the prefilled name, Enter.
-  await page.getByText('Anna?', { exact: true }).first().click()
-  await page.waitForTimeout(400)
-  const suggestionInput = page.getByPlaceholder('Namn, t.ex. Anna')
   assert(
-    (await suggestionInput.inputValue()) === 'Anna',
-    'rename input is prefilled with the suggested name "Anna"'
+    await seen('Annonsmall CMS', 8000),
+    'second transcript is available without a speaker server'
   )
-  await suggestionInput.blur()
-  assert(
-    (await page.getByText('Anna?', { exact: true }).count()) > 0 &&
-      (await suggestionInput.isVisible()),
-    'leaving the voice suggestion field never confirms it'
-  )
-  await suggestionInput.press('Enter')
-  await page.waitForTimeout(1500)
-  assert(await seen('Anna', 5000), 'confirmed speaker label "Anna" is visible')
-  assert(
-    (await page.getByText('Anna?', { exact: true }).count()) === 0,
-    'suggestion label "Anna?" is gone after confirming'
-  )
-  await shot('transcript-suggestion-confirmed')
 
   // --- Project glossary: in a project's meeting a new term defaults to that
   // project only.
@@ -1168,15 +1121,8 @@ async function main() {
     assert(await seen('Introdagen', 5000), 'the project term corrects the project meeting')
   }
 
-  // --- Settings: the saved voice is listed under "Sparade röster"
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
-  await page.getByRole('tab', { name: 'Möten', exact: true }).click()
-  await page.waitForTimeout(300)
-  assert(await seen('Sparade röster', 8000), 'settings shows the saved voices list')
-  assert(await seen('Anna', 5000), 'saved voice "Anna" is listed under "Sparade röster"')
-  await shot('settings-voices')
-
   // --- Settings: the glossary term added from the transcript is listed
   await page.getByRole('tab', { name: 'Ordlista', exact: true }).click()
   await page.waitForTimeout(300)
@@ -1288,9 +1234,8 @@ async function main() {
     assert(
       destinations.includes('localhost:8000') &&
         destinations.includes('Ljud för transkribering') &&
-        destinations.includes('Text för rättning') &&
-        destinations.includes('Ljud för talare'),
-      'the import preview identifies the audio, voice recognition and text destinations'
+        destinations.includes('Text för rättning'),
+      'the import preview identifies the audio and text destinations'
     )
     assert(
       (await modal.locator('audio').evaluate(async (a) => {
@@ -1381,7 +1326,7 @@ async function main() {
       id: 'early',
       subject: 'Tidigt videosamtal',
       recurring: true,
-      participants: ['Linnea Öst', 'Linnea Ås', 'Adam', 'Anna'],
+      participants: ['Linnea Öst', 'Linnea Ås'],
       agenda: 'Budget för Österby. <b>Enbart lokalt</b>',
       start: new Date(start + 120000).toISOString(),
       end: new Date(start + 3600000).toISOString(),
@@ -1561,89 +1506,10 @@ async function main() {
       'one approval does not carry over'
     )
     await dialog.getByText('Avbryt').click()
-    // The calendar is only a list of possible names. Only the enrolled
-    // voice from the first meeting can point at a particular speaker.
-    await invitation.click()
-    await page.getByRole('button', { name: 'Transkript', exact: true }).click()
-    const editor = page.getByRole('form', { name: /Namn för Talare/ })
-    const speaker = page.getByRole('button', { name: 'Talare 2', exact: true }).first()
-    const recognized = page.getByRole('button', { name: 'Anna?', exact: true }).first()
-    const input = editor.getByPlaceholder('Namn, t.ex. Anna')
-    const pick = (name) => editor.getByRole('button', { name, exact: true })
-    const view = () => page.evaluate((id) => window.api.getMeeting(id), saved.id)
-    const profiles = () => page.evaluate(() => window.api.listSpeakerProfiles())
-    const beforeProfiles = await profiles()
-    await recognized.click()
-    assert(
-      (await input.inputValue()) === 'Anna' &&
-        (await pick('Anna').getAttribute('aria-pressed')) === 'true' &&
-        (await pick('Adam').getAttribute('aria-pressed')) === 'false' &&
-        (await editor.getByRole('group').getByRole('button').first().textContent()) === 'Anna' &&
-        !detail.transcript.speakerEmbeddings,
-      'a matching local voice is highlighted without exposing voiceprints'
-    )
-    await shot('invited-voice')
-    await input.press('Escape')
-    assert(
-      (await recognized.evaluate((el) => el === document.activeElement)) && !(await editor.count()),
-      'Escape closes the editor and returns keyboard focus to the speaker'
-    )
-    await speaker.click()
-    assert(
-      !(await input.inputValue()) && (await pick('Bekräfta namn').isDisabled()),
-      'an unidentified speaker has no name preselected from the roster'
-    )
-    await input.fill('öst')
-    assert(
-      (await pick('Linnea Ås').count()) === 0,
-      'typing filters invitees while preserving Swedish letters'
-    )
-    await pick('Linnea Öst').click()
-    await input.focus()
-    await input.blur()
-    assert(
-      (await input.inputValue()) === 'Linnea Öst' &&
-        (await view()).transcriptRevision === detail.transcriptRevision &&
-        JSON.stringify(await profiles()) === JSON.stringify(beforeProfiles),
-      'choosing a participant and blurring the input affects neither names nor voice profiles'
-    )
-    await shot('participant-choice')
-    await pick('Avbryt').click()
-    await speaker.click()
-    await pick('Linnea Ås').click()
-    await pick('Bekräfta namn').click()
-    await editor.waitFor({ state: 'hidden' })
-    await page.getByRole('button', { name: 'Linnea Ås', exact: true }).first().waitFor()
-    const after = await view()
-    assert(
-      after.transcript.speakers.S2 === 'Linnea Ås' &&
-        after.transcript.speakers.S1 === 'Talare 1' &&
-        after.transcriptRevision !== detail.transcriptRevision &&
-        !JSON.stringify(after).includes('Linnea Öst') &&
-        (await profiles()).some((p) => p.name === 'Linnea Ås' && p.sampleCount === 1) &&
-        JSON.stringify(after.summaries) ===
-          JSON.stringify(detail.summaries.concat(version.summary)),
-      'explicit confirmation names one speaker, enrolls once and preserves existing minutes'
-    )
-    await recognized.click()
-    assert(
-      !(await pick('Linnea Ås').count()),
-      'assigned participants are no longer suggested to another speaker'
-    )
-    await pick('Linnea Öst').click()
-    await invitation.click()
     const forget = 'Ta bort inbjudningsuppgifter'
     await page.getByRole('button', { name: forget }).click()
     await page.getByRole('dialog').getByRole('button', { name: forget }).click()
     await invitation.waitFor({ state: 'hidden' })
-    assert(
-      !(await pick('Linnea Öst').count()) &&
-        (await input.inputValue()) !== 'Linnea Öst' &&
-        (await view()).transcript.speakers.S2 === 'Linnea Ås',
-      'forgetting the invitation clears the pending participant choice and keeps confirmed names'
-    )
-    await page.getByRole('button', { name: 'Protokoll', exact: true }).click()
-    await page.getByRole('button', { name: /Protokoll · Dagordning/ }).click()
     await newSummary.click()
     assert(
       !(await once.count()) && (await note.isVisible()),
