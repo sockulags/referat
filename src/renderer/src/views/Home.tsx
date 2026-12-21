@@ -204,7 +204,7 @@ export function Home(): JSX.Element {
         onStart={() => start()}
       />
 
-      <TodayMeetings calendar={calendar} />
+      <TodayMeetings calendar={calendar} projects={projects} />
 
       <section className="mt-7">
         <div className="flex items-center justify-between mb-3">

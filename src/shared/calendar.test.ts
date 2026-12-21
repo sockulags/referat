@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { CalendarEvent, CalendarSelection, Project } from './types'
 import {
   EMPTY_SELECTION,
+  DEFAULT_CALENDAR_FIELDS,
+  calendarDefaults,
+  withCalendarDefaults,
+  calendarProject,
   calendarCallApp,
   calendarTiming,
   START_GRACE_MS,
@@ -356,5 +360,66 @@ describe('calendar timing choices', () => {
     expect(remindersDue([single], calls, now - 30000, new Set())).toEqual([])
     expect(nextRecording([single], calls, now + START_GRACE_MS)).toBe(single)
     expect(nextRecording([single], calls, Date.parse(single.end))).toBeUndefined()
+  })
+})
+
+describe('calendar defaults', () => {
+  const hidden = { ...DEFAULT_CALENDAR_FIELDS, title: false, templateId: 'protokoll' }
+  const projects: Project[] = [
+    { id: 'known', name: mon.subject, defaultTemplateId: '', description: '', createdAt: '' }
+  ]
+  it('uses the previous title and automatic series filing for existing calendars', () => {
+    expect(calendarDefaults(mon, EMPTY_SELECTION)).toEqual({
+      title: true,
+      participants: false,
+      agenda: false
+    })
+    expect(calendarProject(projects, mon, EMPTY_SELECTION, DEFAULT_CALENDAR_FIELDS)).toEqual({
+      id: 'known'
+    })
+    expect(calendarProject([], mon, EMPTY_SELECTION, DEFAULT_CALENDAR_FIELDS)).toEqual({
+      create: mon.subject
+    })
+    expect(calendarProject(projects, single, EMPTY_SELECTION, DEFAULT_CALENDAR_FIELDS)).toEqual({
+      id: ''
+    })
+  })
+  it('never redirects explicit or hidden choices to a namesake', () => {
+    for (const projectId of ['', 'deleted']) {
+      expect(
+        calendarProject(projects, mon, EMPTY_SELECTION, { ...DEFAULT_CALENDAR_FIELDS, projectId })
+      ).toEqual({ id: '' })
+    }
+    expect(calendarProject(projects, mon, EMPTY_SELECTION, hidden)).toEqual({ id: '' })
+    expect(
+      calendarProject(projects, mon, EMPTY_SELECTION, { ...hidden, projectId: 'known' })
+    ).toEqual({ id: 'known' })
+    expect(
+      calendarProject(projects, mon, { ...EMPTY_SELECTION, seriesProjects: { S: 'known' } }, hidden)
+    ).toEqual({ id: 'known' })
+  })
+  it('keeps individual exceptions across changes to the series, timing and skips until reset', () => {
+    const selection = withSeriesRecorded(EMPTY_SELECTION, mon.seriesId, true, 'call')
+    const exception = withCalendarDefaults(selection, mon, 'occurrence', hidden)
+    const series = {
+      ...DEFAULT_CALENDAR_FIELDS,
+      participants: true,
+      agenda: true,
+      projectId: 'known'
+    }
+    const saved = withCalendarDefaults(exception, mon, 'series', series)
+    const skipped = withMeetingRecorded(saved, mon, false)
+    const changed = withSeriesRecorded(skipped, mon.seriesId, true, 'clock')
+    expect(isRecorded(mon, changed)).toBe(false)
+    expect(calendarDefaults(mon, changed)).toEqual(hidden)
+    expect(calendarDefaults(mon, changed, true)).toEqual(series)
+    expect(calendarDefaults(tue, changed)).toEqual(series)
+    expect(calendarDefaults(single, changed)).toEqual(DEFAULT_CALENDAR_FIELDS)
+    expect(calendarDefaults(mon, withCalendarDefaults(changed, mon, 'occurrence', null))).toEqual(
+      series
+    )
+    const pruned = pruneSelection(changed, Date.parse(mon.start) + 4 * 86400000)
+    expect(pruned.occurrenceDefaults).toEqual({})
+    expect(pruned.seriesDefaults).toEqual({ S: series })
   })
 })

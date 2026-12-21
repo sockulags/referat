@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react'
-import type { CalendarEvent } from '../../../shared/types'
+import { CalendarDefaultsButton } from './CalendarDefaults'
+import type { CalendarEvent, Project } from '../../../shared/types'
 import {
   calendarTiming,
   calendarCallApp,
@@ -19,7 +20,13 @@ import { Toggle } from './ui/Toggle'
 const VISIBLE_MEETINGS = 3
 
 /** Every row here controls one occurrence. Series rules stay in Calendar. */
-export function TodayMeetings({ calendar }: { calendar: CalendarState }): JSX.Element {
+export function TodayMeetings({
+  calendar,
+  projects
+}: {
+  calendar: CalendarState
+  projects: Project[]
+}): JSX.Element {
   const { snapshot, now, refreshing, refresh, setMeeting } = calendar
   const [expanded, setExpanded] = useState(false)
   const { earlier, remaining } = todayMeetings(snapshot?.events ?? [], now)
@@ -28,7 +35,7 @@ export function TodayMeetings({ calendar }: { calendar: CalendarState }): JSX.El
   const visible = expanded ? remaining : remaining.slice(0, VISIBLE_MEETINGS)
 
   const row = (event: CalendarEvent): JSX.Element => {
-    const title = event.subject || strings.recording.untitled
+    const title = event.subject || t.untitled
     const time = clock(event.start)
     const start = Date.parse(event.start)
     const finished = Date.parse(event.end) <= now.getTime()
@@ -61,6 +68,9 @@ export function TodayMeetings({ calendar }: { calendar: CalendarState }): JSX.El
           </div>
           {meta && <p className="mt-0.5 truncate text-xs text-fg-muted">{meta}</p>}
         </div>
+        {!finished && snapshot && (
+          <CalendarDefaultsButton event={event} projects={projects} snapshot={snapshot} compact />
+        )}
         {!finished && (app || timing === 'call') ? (
           <TimingChoice
             event={event}

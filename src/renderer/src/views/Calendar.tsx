@@ -1,8 +1,15 @@
 import type { JSX, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import type { Project, CalendarTiming } from '../../../shared/types'
+import type { Project, CalendarTiming, CalendarSnapshot } from '../../../shared/types'
 import type { CalendarRow } from '../../../shared/calendar'
-import { calendarRows, calendarCallApp, calendarTiming } from '../../../shared/calendar'
+import { CalendarDefaultsButton } from '../components/CalendarDefaults'
+import {
+  calendarDefaults,
+  calendarProject,
+  calendarRows,
+  calendarCallApp,
+  calendarTiming
+} from '../../../shared/calendar'
 import { clock, when } from '../calendarTime'
 import { TimingChoice, TimingHelp, CallConfirmation } from '../components/CalendarCall'
 import { useCalendar } from '../useCalendar'
@@ -118,7 +125,7 @@ export function Calendar(): JSX.Element {
       ) : (
         <Lists
           rows={calendarRows(snapshot.events, snapshot.selection, now.getTime())}
-          seriesProjects={snapshot.selection.seriesProjects}
+          snapshot={snapshot}
           projects={projects}
           now={now}
           actions={actions}
@@ -131,14 +138,14 @@ export function Calendar(): JSX.Element {
 
 function Lists({
   rows,
-  seriesProjects,
+  snapshot,
   projects,
   now,
   actions,
   showHint
 }: {
   rows: { recorded: CalendarRow[]; other: CalendarRow[] }
-  seriesProjects: Record<string, string>
+  snapshot: CalendarSnapshot
   projects: Project[]
   now: Date
   actions: RowActions
@@ -152,7 +159,8 @@ function Lists({
     <Row
       key={`${r.kind}:${r.event.key}`}
       row={r}
-      projectName={projects.find((p) => p.id === seriesProjects[r.event.seriesId])?.name}
+      projects={projects}
+      snapshot={snapshot}
       now={now}
       actions={actions}
     />
@@ -191,25 +199,34 @@ function Lists({
 
 function Row({
   row,
-  projectName,
+  projects,
+  snapshot,
   now,
   actions
 }: {
   row: CalendarRow
-  projectName: string | undefined
+  projects: Project[]
+  snapshot: CalendarSnapshot
   now: Date
   actions: RowActions
 }): JSX.Element {
   const t = strings.calendar
   const { event, recorded, kind } = row
   const series = kind === 'series'
+  const defaults = calendarDefaults(event, snapshot.selection)
+  const target = calendarProject(projects, event, snapshot.selection, defaults)
+  const projectName = 'id' in target && projects.find((p) => p.id === target.id)?.name
+  const template = useApp((s) =>
+    s.settings?.summary.templates.find((item) => item.id === defaults.templateId)
+  )
+  const destination = projectName || ('create' in target ? t.newProject : strings.search.noProject)
+  const details = [destination, template?.name].filter(Boolean).join(' · ')
   const app = calendarCallApp(event)
   const timing = actions.timing(row)
   const allSkipped = series && row.skipped.includes(event.key)
   const meta = [
     series ? t.next(when(event.start, now)) : `${when(event.start, now)}–${clock(event.end)}`,
-    app === 'zoom' ? t.zoom : app === 'teams' ? t.teams : event.location,
-    series && recorded ? (projectName ? t.project(projectName) : t.newProject) : ''
+    app === 'zoom' ? t.zoom : app === 'teams' ? t.teams : event.location
   ].filter(Boolean)
 
   return (
@@ -225,12 +242,23 @@ function Row({
         {series ? <IconRepeat size={18} /> : <IconCalendarEvent size={18} />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-fg">
-          {event.subject || strings.recording.untitled}
-        </p>
+        <p className="truncate text-sm font-medium text-fg">{event.subject || t.untitled}</p>
         <p className="mt-0.5 truncate text-xs text-fg-muted">
           {allSkipped ? t.allSkipped : meta.join(' · ')}
         </p>
+        <div className="flex items-baseline gap-2">
+          <CalendarDefaultsButton
+            event={event}
+            projects={projects}
+            snapshot={snapshot}
+            series={series}
+          />
+          {recorded && (
+            <span className="truncate text-xs text-fg-muted" title={details}>
+              {details}
+            </span>
+          )}
+        </div>
         {recorded && row.skipped.length > 0 && (
           <p className="mt-0.5 text-xs text-fg-subtle">
             {t.skipped(row.skipped.length)} ·{' '}

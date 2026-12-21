@@ -521,6 +521,22 @@ export interface CallEvent {
 
 // ---------- Calendar ----------
 
+export interface CalendarDefaults {
+  /** Absent uses automatic filing, an empty id explicitly means no project. */
+  projectId?: string
+  templateId?: string
+  title: boolean
+  participants: boolean
+  agenda: boolean
+}
+
+/** Available only via the local invitation API, separate from meeting metadata. */
+export interface MeetingInvitation {
+  participants?: string[]
+  agenda?: string
+  truncated?: boolean
+}
+
 export type CalendarTiming = 'clock' | 'call'
 export type NextCalendarRecording = CalendarEvent & {
   timing: CalendarTiming
@@ -556,6 +572,9 @@ export interface CalendarEvent {
  * every occurrence except the ones the user unticked (skipped).
  */
 export interface CalendarSelection {
+  /** Overrides are independent of whether the meeting is selected to record. */
+  seriesDefaults?: Record<string, CalendarDefaults>
+  occurrenceDefaults?: Record<string, CalendarDefaults>
   occurrences: string[]
   series: string[]
   skipped: string[]
@@ -591,6 +610,7 @@ export type CalendarRecordingEnd = { meetingId: string } & (
 )
 
 export interface CalendarRecordingEvent {
+  templateId?: string
   requestId: string
   timing: CalendarTiming
   title: string
@@ -870,6 +890,13 @@ export interface RendererApi {
   refreshCalendar(mode: 'manual' | 'background'): Promise<void>
   /** Returns the same meetings and selection the scheduler uses, without reading Outlook. */
   getCalendarSnapshot(): Promise<CalendarSnapshot | null>
+  setCalendarDefaults(
+    key: string,
+    scope: 'series' | 'occurrence',
+    defaults: CalendarDefaults | null
+  ): Promise<void>
+  getInvitation(meetingId: string): Promise<MeetingInvitation | null>
+  removeInvitation(meetingId: string): Promise<void>
   /** Tick or untick one meeting for recording. */
   setCalendarMeetingRecorded(
     event: CalendarEvent,

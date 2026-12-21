@@ -1374,6 +1374,9 @@ async function main() {
     const event = {
       id: 'early',
       subject: 'Tidigt videosamtal',
+      recurring: true,
+      participants: ['Linnea Öst', 'Linnea Ås'],
+      agenda: 'Budget för Österby. <b>Enbart lokalt</b>',
       start: new Date(start + 120000).toISOString(),
       end: new Date(start + 3600000).toISOString(),
       teamsUrl: 'https://teams.microsoft.com/l/meetup-join/test'
@@ -1381,7 +1384,7 @@ async function main() {
     fs.writeFileSync(calendarFixture, JSON.stringify([event]))
     await page.evaluate(() => window.api.refreshCalendar('manual'))
     await page.getByRole('button', { name: 'Kalender', exact: true }).click()
-    const choice = page.getByRole('combobox', { name: /Inspelning för Tidigt videosamtal/ })
+    const choice = page.getByRole('combobox', { name: /Inspelning för serien Tidigt videosamtal/ })
     assert(
       await choice.locator('option[value="call"]').isDisabled(),
       'call timing respects disabled detection'
@@ -1390,6 +1393,38 @@ async function main() {
     await settingsTab('Allmänt')
     await page.getByLabel('Fråga när ett möte börjar', { exact: true }).click()
     await page.getByRole('button', { name: 'Kalender', exact: true }).click()
+    const options = page.getByRole('button', { name: /Serieval för Tidigt videosamtal/ })
+    await options.click()
+    const rules = page.getByRole('dialog', { name: 'Serieval' })
+    const project = rules.getByLabel('Projekt', { exact: true })
+    const template = rules.getByLabel('Protokollmall')
+    const names = rules.getByRole('switch', { name: 'Namn på inbjudna' })
+    const agenda = rules.getByRole('switch', { name: 'Dagordning' })
+    assert(
+      (await names.getAttribute('aria-checked')) === 'false' &&
+        (await agenda.getAttribute('aria-checked')) === 'false',
+      'protected invitation fields are off by default'
+    )
+    await project.selectOption({ label: 'Styrgrupp' })
+    const selectedProject = await project.inputValue()
+    await template.selectOption('protokoll')
+    await names.click()
+    await agenda.click()
+    await shot('series-defaults')
+    await rules.getByRole('button', { name: 'Spara' }).click()
+    await options.click()
+    assert(
+      (await project.inputValue()) === selectedProject &&
+        (await template.inputValue()) === 'protokoll' &&
+        (await agenda.getAttribute('aria-checked')) === 'true',
+      'saved series choices reopen with the selected project, template and fields'
+    )
+    await rules.getByRole('button', { name: 'Avbryt' }).click()
+    const cached = JSON.stringify(await page.evaluate(() => window.api.getCalendarSnapshot()))
+    assert(
+      !cached.includes(event.agenda) && !cached.includes(event.participants[0]),
+      'agenda and invitees stay out of calendar snapshots'
+    )
     await choice.selectOption('call')
     assert(await seen('Väntar på samtal'), 'Calendar waits for an early call instead of the clock')
     const stamp = ((BigInt(start) + 11644473600000n) * 10000n).toString(16)
@@ -1429,6 +1464,52 @@ async function main() {
       (await recordings()).length === 1,
       'ending the early call saves exactly one named recording'
     )
+    const [saved] = await recordings()
+    assert(
+      saved.projectId === selectedProject && saved.templateId === 'protokoll',
+      'the series template overrides the project template on a confirmed call'
+    )
+    const invitation = page.getByText('Från inbjudan', { exact: true })
+    await invitation.click()
+    assert(
+      (await seen(event.participants.join(', '))) && (await seen(event.agenda)),
+      'the meeting shows invitees and invitation text as plain text'
+    )
+    const detail = await page.evaluate((id) => window.api.getMeeting(id), saved.id)
+    assert(
+      !JSON.stringify([saved, detail]).includes('Linnea Öst') &&
+        !JSON.stringify([saved, detail]).includes('Österby'),
+      'private fields stay outside metadata, transcript and minutes'
+    )
+    const prompt = await fetch('http://localhost:8000/__last-prompt').then((r) => r.text())
+    assert(
+      prompt.includes('Bakgrund om projektet "Styrgrupp"') &&
+        !prompt.includes('Linnea Öst') &&
+        !prompt.includes('Österby'),
+      'the model receives the intended project background without invitation fields'
+    )
+    assert(
+      (
+        await page.evaluate(() =>
+          window.api.searchMeetings('Österby', { projectId: 'all', sinceDays: null })
+        )
+      ).length === 0,
+      'invitation text is not part of meeting search'
+    )
+    await shot('meeting-invitation')
+    const forget = 'Ta bort inbjudningsuppgifter'
+    await page.getByRole('button', { name: forget }).click()
+    await page.getByRole('dialog').getByRole('button', { name: forget }).click()
+    await invitation.waitFor({ state: 'hidden' })
+    assert(
+      await page.evaluate(
+        async (id) =>
+          (await window.api.getInvitation(id)) === null &&
+          (await window.api.getMeeting(id)).title === 'Tidigt videosamtal',
+        saved.id
+      ),
+      'the invitation can be removed without deleting or renaming the meeting'
+    )
   }
 
   // Calendar fixtures stay far in the future for the real scheduler. Only
@@ -1466,6 +1547,25 @@ async function main() {
     await button('Hoppa över nästa').waitFor()
     await button('Hem').click()
     await today.getByRole('switch', { checked: true }).waitFor()
+    await today.getByRole('button', { name: /Mötesval för Veckoråd/ }).click()
+    await page.getByRole('switch', { name: 'Mötesrubrik' }).click()
+    await button('Spara').click()
+    const hidden = today.getByRole('button', { name: /Mötesval för Möte från kalendern/ })
+    await hidden.waitFor()
+    const calendar = await page.evaluate(() => window.api.getCalendarSnapshot())
+    assert(
+      calendar.events.find((e) => e.start === first.start)?.subject === '' &&
+        calendar.events.find((e) => e.start === next.start)?.subject === 'Veckoråd',
+      'hiding one title keeps the rest of the series visible'
+    )
+    await hidden.click()
+    await button('Följ serien').click()
+    await button('Spara').click()
+    await toggle.waitFor()
+    assert(
+      (await toggle.getAttribute('aria-checked')) === 'true',
+      'reset restores the title without unticking the meeting'
+    )
     await toggle.click()
     await today.getByRole('switch', { checked: true }).waitFor({ state: 'detached' })
     await button('Kalender').click()

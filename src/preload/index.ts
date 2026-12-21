@@ -132,6 +132,9 @@ const api: RendererApi = {
   // Calendar
   refreshCalendar: invoke('refreshCalendar'),
   getCalendarSnapshot: invoke('getCalendarSnapshot'),
+  setCalendarDefaults: invoke('setCalendarDefaults'),
+  getInvitation: invoke('getInvitation'),
+  removeInvitation: invoke('removeInvitation'),
   setCalendarMeetingRecorded: invoke('setCalendarMeetingRecorded'),
   setCalendarSeriesRecorded: invoke('setCalendarSeriesRecorded'),
   getNextCalendarRecording: invoke('getNextCalendarRecording'),

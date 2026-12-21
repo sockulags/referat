@@ -7,6 +7,7 @@ import type {
   TranscriptSegment
 } from '../../../shared/types'
 import { useApp } from '../store'
+import { Invitation } from '../components/MeetingInvitation'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
 import { RecordingNotes } from '../components/RecordingNotes'
@@ -165,6 +166,7 @@ export function Meeting(): JSX.Element {
   return (
     <div className="mx-auto max-w-3xl px-5 py-8">
       <MeetingHeader meeting={meeting} onRenamed={load} />
+      <Invitation key={meeting.id} meetingId={meeting.id} />
 
       {inProgress && <PipelinePanel meeting={meeting} />}
       {isError && <ErrorPanel meeting={meeting} onRetried={load} />}

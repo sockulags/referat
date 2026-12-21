@@ -11,6 +11,7 @@ export async function beginCalendarRecording(e: CalendarRecordingEvent): Promise
   const projects = await window.api.listProjects()
   const project = projects.find((p) => p.id === e.projectId)
   const templateId = resolveStartTemplateId(settings.summary.templates, {
+    picked: e.templateId,
     project,
     lastUsed: settings.summary.defaultTemplateId
   })

@@ -6,6 +6,7 @@
 // recurring series, that series' project.
 
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { CalendarCalls, FollowedCall, callCandidate, type CallSignal } from './calendarCalls'
 import { app, BrowserWindow } from 'electron'
 import { existsSync, readFileSync } from 'fs'
@@ -14,6 +15,7 @@ import type {
   CalendarCallOffer,
   NextCalendarRecording,
   CalendarTiming,
+  CalendarDefaults,
   CalendarEvent,
   CalendarFetch,
   CalendarSnapshot,
@@ -25,6 +27,8 @@ import {
   EMPTY_SELECTION,
   END_STOP_GRACE_MS,
   calendarTiming,
+  calendarDefaults,
+  withCalendarDefaults,
   isRecorded,
   dueEvent,
   endOfMeetingStep,
@@ -32,7 +36,7 @@ import {
   nextRecording,
   localDay,
   pruneSelection,
-  seriesProject,
+  calendarProject,
   withMeetingRecorded,
   withSeriesRecorded
 } from '../shared/calendar'
@@ -54,6 +58,36 @@ function selectionPath(): string {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
 
+function parseDefaults(value: unknown): CalendarDefaults | null {
+  if (!value || typeof value !== 'object') return null
+  const rule = value as Partial<CalendarDefaults>
+  if (
+    typeof rule.title !== 'boolean' ||
+    typeof rule.participants !== 'boolean' ||
+    typeof rule.agenda !== 'boolean'
+  )
+    return null
+  return {
+    title: rule.title,
+    participants: rule.participants,
+    agenda: rule.agenda,
+    ...(typeof rule.projectId === 'string' ? { projectId: rule.projectId } : {}),
+    ...(typeof rule.templateId === 'string' && rule.templateId
+      ? { templateId: rule.templateId }
+      : {})
+  }
+}
+
+function readRules(value: unknown): Record<string, CalendarDefaults> {
+  if (!value || typeof value !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, raw]) => {
+      const rule = parseDefaults(raw)
+      return rule ? [[key, rule]] : []
+    })
+  )
+}
+
 /** The saved ticks; a missing or broken file is no ticks at all. */
 export function getCalendarSelection(): CalendarSelection {
   try {
@@ -63,6 +97,8 @@ export function getCalendarSelection(): CalendarSelection {
       raw.seriesProjects && typeof raw.seriesProjects === 'object' ? raw.seriesProjects : {}
     return {
       occurrences: strings(raw.occurrences),
+      occurrenceDefaults: readRules(raw.occurrenceDefaults),
+      seriesDefaults: readRules(raw.seriesDefaults),
       series: strings(raw.series),
       callSeries: strings(raw.callSeries),
       occurrenceTiming: Object.fromEntries(
@@ -111,6 +147,41 @@ export function setCalendarSeriesRecorded(
   return saveSelection(withSeriesRecorded(getCalendarSelection(), seriesId, recorded, timing))
 }
 
+/** The renderer chooses the scope, but main derives the series from the
+ * current event and accepts only the fields we support. */
+export function setCalendarDefaults(
+  key: string,
+  scope: 'series' | 'occurrence',
+  value: CalendarDefaults | null
+): void {
+  const event = known.find((e) => e.key === key)
+  const rule = parseDefaults(value)
+  if (
+    !event ||
+    !(scope === 'occurrence' || (scope === 'series' && event.recurring)) ||
+    (value !== null && !rule)
+  )
+    throw new Error('Invalid calendar selection')
+  const before = getCalendarSelection()
+  const after = withCalendarDefaults(before, event, scope, rule)
+  const unhide = known.some(
+    (e) => !calendarDefaults(e, before).title && calendarDefaults(e, after).title
+  )
+  saveSelection(after)
+  known = visibleEvents(known, after)
+  if (latest?.status === 'ok') latest = { status: 'ok', events: known }
+  if (unhide) {
+    // Replace a pending read made with the old title policy.
+    pending = undefined
+    lastRead = 0
+    void refreshCalendar('background')
+  }
+}
+
+function visibleEvents(events: CalendarEvent[], selection: CalendarSelection): CalendarEvent[] {
+  return events.map((e) => (calendarDefaults(e, selection).title ? e : { ...e, subject: '' }))
+}
+
 /** The last meetings read from Outlook; the timer works from these between reads. */
 let known: CalendarEvent[] = []
 
@@ -148,14 +219,17 @@ export function refreshCalendar(mode: 'manual' | 'background'): Promise<void> {
     return Promise.resolve()
   }
 
-  const done = readOutlookCalendar(manual)
+  const done = readOutlookCalendar(manual, getCalendarSelection())
     .catch((error): CalendarFetch => ({ status: 'error', message: String(error) }))
     .then((result) => {
       if (pending?.done !== done) return
       pending = undefined
       lastRead = now.getTime()
-      latest = result
-      if (result.status === 'ok') known = result.events
+      // A user may opt out while a COM query is still running.
+      if (result.status === 'ok') {
+        known = visibleEvents(result.events, getCalendarSelection())
+        latest = { status: 'ok', events: known }
+      } else latest = result
       announceChange()
     })
   pending = { manual, done }
@@ -176,6 +250,7 @@ export function getNextCalendarRecording(): NextCalendarRecording | null {
 }
 
 interface CalendarSession {
+  defaults: CalendarDefaults
   event: CalendarEvent
   request: CalendarRecordingEvent
   dueAt: number
@@ -183,6 +258,7 @@ interface CalendarSession {
   askedAt: number | null
   kept: boolean
   call?: FollowedCall
+  invitationRequested?: boolean
   callEnded?: boolean
 }
 
@@ -247,17 +323,20 @@ export function observeCalendarCalls(
 }
 
 function prepareRecording(event: CalendarEvent, call?: FollowedCall): CalendarRecordingEvent {
-  const title = event.subject || UNTITLED
+  const selection = getCalendarSelection()
+  const defaults = calendarDefaults(event, selection)
+  const title = (defaults.title && event.subject) || UNTITLED
   const request: CalendarRecordingEvent = {
+    templateId: defaults.templateId,
     requestId: randomUUID(),
     timing: call ? 'call' : 'clock',
     title,
-    projectId: projectFor(event, title)
+    projectId: projectFor(event, selection, defaults)
   }
   // A failed attempt at confirming a call may be retried after the request
   // expires. The timer, on the other hand, must never retry automatically.
   if (!call) handled.add(event.key)
-  session = { event, request, dueAt: Date.now(), askedAt: null, kept: false, call }
+  session = { defaults, event, request, dueAt: Date.now(), askedAt: null, kept: false, call }
   return request
 }
 
@@ -282,6 +361,8 @@ export function validCalendarStart(requestId: string, detectCalls: boolean): boo
   if (
     !event ||
     now - session.dueAt > START_WAIT_MS ||
+    event.subject !== session.event.subject ||
+    !isDeepStrictEqual(calendarDefaults(event, selection), session.defaults) ||
     !isRecorded(event, selection) ||
     calendarTiming(event, selection) !== session.request.timing ||
     Date.parse(event.end) <= now
@@ -292,7 +373,6 @@ export function validCalendarStart(requestId: string, detectCalls: boolean): boo
   return (
     detectCalls &&
     !pending &&
-    event.subject === session.event.subject &&
     event.teamsUrl === session.event.teamsUrl &&
     event.location === session.event.location &&
     latest?.status === 'ok' &&
@@ -310,6 +390,23 @@ export function bindCalendarRecording(requestId: string, meetingId: string): voi
   handled.add(session.event.key)
 }
 
+/** Wait for the first successful audio write. A denied microphone should
+ * never trigger a request for protected Outlook data. */
+export function takeCalendarInvitation(
+  meetingId: string
+): { event: CalendarEvent; defaults: CalendarDefaults } | undefined {
+  if (!session || session.meetingId !== meetingId || session.invitationRequested) return
+  session.invitationRequested = true
+  const current = calendarDefaults(session.event, getCalendarSelection())
+  const defaults = {
+    ...session.defaults,
+    participants: session.defaults.participants && current.participants,
+    agenda: session.defaults.agenda && current.agenda
+  }
+  if (!defaults.participants && !defaults.agenda) return
+  return { event: session.event, defaults }
+}
+
 export function keepCalendarRecording(meetingId: string): void {
   if (session && session.meetingId === meetingId) session.kept = true
 }
@@ -319,12 +416,19 @@ function hasTicks(selection: CalendarSelection): boolean {
 }
 
 /** The project a recurring series records into, made at its first recording. */
-function projectFor(event: CalendarEvent, title: string): string {
-  if (!event.recurring) return ''
-  const selection = getCalendarSelection()
-  const target = seriesProject(listProjects(), selection.seriesProjects[event.seriesId], title)
+function projectFor(
+  event: CalendarEvent,
+  selection: CalendarSelection,
+  defaults: CalendarDefaults
+): string {
+  const target = calendarProject(listProjects(), event, selection, defaults)
   const id = 'id' in target ? target.id : createProject(target.create).id
-  if (selection.seriesProjects[event.seriesId] !== id) {
+  if (
+    id &&
+    event.recurring &&
+    defaults.projectId === undefined &&
+    selection.seriesProjects[event.seriesId] !== id
+  ) {
     saveSelection({
       ...selection,
       seriesProjects: { ...selection.seriesProjects, [event.seriesId]: id }
