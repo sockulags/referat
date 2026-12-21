@@ -158,7 +158,7 @@ export function listLocalAiComponents(): LocalAiComponentStatus[] {
 function releaseUrl(asset: string): string {
   const override = trimBaseUrl(process.env.REFERAT_COMPONENT_BASE_URL ?? '')
   if (override) return `${override}/${asset}`
-  return `https://github.com/sockulags/referat/releases/download/v${app.getVersion()}/${asset}`
+  return `https://github.com/sockulags/referat/releases/download/v0.14.0/${asset}`
 }
 
 async function download(
