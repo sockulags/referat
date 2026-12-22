@@ -14,11 +14,11 @@ import { pipeline } from 'node:stream/promises'
 import { componentsRoot, extractZip } from './localAiComponents'
 
 /** Must equal the installed @anthropic-ai/claude-agent-sdk (a test checks it). */
-export const CLAUDE_RUNTIME_VERSION = '0.3.316'
+export const CLAUDE_RUNTIME_VERSION = '0.3.353'
 export const CLAUDE_RUNTIME_PACKAGE = '@anthropic-ai/claude-agent-sdk-win32-x64'
 /** npm's integrity for the package tarball, from package-lock.json. */
 export const CLAUDE_RUNTIME_INTEGRITY =
-  'sha512-FzQA1zHbYJTtLR9nn1McwkGYeiEmroTmYjIg7xZqo5eweJ8U/DESZKR/QdfF04MXe2DF23oLL8WHjEa+WxbGQw=='
+  'sha512-7+i/KMr108ITvmdzM/+lSqwkvkorcXYPsL001VAxZkkIH6v+7x2H3eHJ3O5mUgm7vGPKt8DB64ARl+Tp8xev8Q=='
 const REGISTRY = 'https://registry.npmjs.org'
 /** A download that receives nothing for this long is given up. */
 const STALL_MS = 60_000

@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../claudeRuntime', () => ({
   isClaudeRuntimeInstalled: mocks.installed,
-  claudeExecutablePath: (): string => 'C:\\local-ai\\claude-0.3.316\\claude.exe'
+  claudeExecutablePath: (): string => 'C:\\local-ai\\claude-0.3.353\\claude.exe'
 }))
 vi.mock('node:fs/promises', () => ({ mkdtemp: mocks.mkdtemp, rm: mocks.rm }))
 
@@ -99,7 +99,7 @@ describe('openClaudeSession', () => {
     expect(deltas).toEqual(['# Proto', 'koll'])
     expect(fake.options()).toMatchObject({
       cwd: 'C:\\Temp\\referat-claude-test',
-      pathToClaudeCodeExecutable: 'C:\\local-ai\\claude-0.3.316\\claude.exe',
+      pathToClaudeCodeExecutable: 'C:\\local-ai\\claude-0.3.353\\claude.exe',
       model: 'sonnet',
       systemPrompt: 'Bara text.',
       tools: [],
