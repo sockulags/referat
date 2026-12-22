@@ -35,6 +35,10 @@ import {
   IconSettings
 } from '../components/icons'
 import { cn } from '../components/ui/cn'
+import { ImportRecording } from '../components/ImportRecording'
+import { useCalendar } from '../useCalendar'
+import { CallConfirmation } from '../components/CalendarCall'
+import { TodayMeetings } from '../components/TodayMeetings'
 import { ConsentButton } from '../components/ConsentButton'
 
 export function Home(): JSX.Element {
@@ -48,6 +52,8 @@ export function Home(): JSX.Element {
   const setPendingStart = useApp((s) => s.setPendingStart)
   const projectFilter = useApp((s) => s.projectFilter)
   const setProjectFilter = useApp((s) => s.setProjectFilter)
+  const calendar = useCalendar('home')
+  const offer = calendar.snapshot?.offer
   const call = useApp((s) => s.call)
   const setCall = useApp((s) => s.setCall)
 
@@ -61,7 +67,6 @@ export function Home(): JSX.Element {
   const [loading, setLoading] = useState(true)
   const [renameTarget, setRenameTarget] = useState<MeetingMeta | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<MeetingMeta | null>(null)
-  const headingRef = useAutofocusHeading<HTMLHeadingElement>()
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -163,11 +168,11 @@ export function Home(): JSX.Element {
 
   const doRetry = async (id: string): Promise<void> => {
     await window.api.retryPipeline(id)
-    setMeetings((prev) => prev.map((m) => (m.id === id ? { ...m, status: 'transcribing' } : m)))
+    await load()
   }
 
   return (
-    <div className="mx-auto max-w-3xl px-5 py-10">
+    <div className="mx-auto max-w-3xl px-5 py-8">
       <ProjectBar
         projects={projects}
         filter={filter}
@@ -177,12 +182,16 @@ export function Home(): JSX.Element {
         onOverview={project ? () => setOverviewProject(project) : undefined}
       />
 
-      {call && (
-        <CallBanner
-          call={call}
-          onRecord={() => start(title.trim() || strings.home.call.meetingTitle[call])}
-          onDismiss={() => setCall(undefined)}
-        />
+      {offer ? (
+        <CallConfirmation offer={offer} />
+      ) : (
+        call && (
+          <CallBanner
+            call={call}
+            onRecord={() => start(title.trim() || strings.home.call.meetingTitle[call])}
+            onDismiss={() => setCall(undefined)}
+          />
+        )
       )}
 
       <Hero
@@ -195,14 +204,22 @@ export function Home(): JSX.Element {
         onStart={() => start()}
       />
 
-      <section className="mt-12">
-        <h2
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-sm font-semibold text-fg-muted uppercase tracking-wide mb-3"
-        >
-          {strings.home.previousMeetings}
-        </h2>
+      <TodayMeetings calendar={calendar} projects={projects} />
+
+      <section className="mt-7">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold text-fg-muted uppercase tracking-wide">
+            {strings.home.previousMeetings}
+          </h2>
+          {settings && !loading && (
+            <ImportRecording
+              project={project}
+              projects={projects}
+              templateId={templateId}
+              settings={settings}
+            />
+          )}
+        </div>
 
         {loading ? (
           <MeetingSkeletons />
@@ -391,8 +408,9 @@ function Hero({
   projectName?: string
   onStart: () => void
 }): JSX.Element {
+  const headingRef = useAutofocusHeading<HTMLHeadingElement>()
   return (
-    <Card className="relative overflow-hidden px-8 py-10 text-center">
+    <Card className="relative overflow-hidden px-8 py-8 text-center">
       {/* Subtle mic-wave motif */}
       <div className="pointer-events-none absolute inset-x-0 -bottom-6 flex justify-center opacity-[0.06] text-accent">
         <svg width="520" height="120" viewBox="0 0 520 120" fill="none" aria-hidden="true">
@@ -413,9 +431,9 @@ function Hero({
         </svg>
       </div>
 
-      <p className="text-sm font-medium text-accent mb-4">
+      <h1 ref={headingRef} tabIndex={-1} className="text-sm font-medium text-accent mb-4">
         {projectName ? strings.projects.recordingInto(projectName) : strings.home.heroKicker}
-      </p>
+      </h1>
 
       <Button
         variant="primary"

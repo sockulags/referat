@@ -2,9 +2,10 @@ import type { JSX, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { useApp } from '../store'
 import { strings } from '../strings'
-import type { CalendarEvent } from '../../../shared/types'
+import type { NextCalendarRecording } from '../../../shared/types'
 import { Wordmark, IconHome, IconSettings, IconSearch, IconMic, IconCalendar } from './icons'
 import { cn } from './ui/cn'
+import { calendarCallApp } from '../../../shared/calendar'
 import { when } from '../calendarTime'
 
 /**
@@ -74,11 +75,12 @@ export function SideMenu(): JSX.Element {
 }
 
 /**
- * The calendar meeting referat records next, so it is always in view what
- * will start by itself. Nothing when nothing is ticked.
+ * Show a call awaiting confirmation first, otherwise the next selection.
  */
 function NextRecording({ onOpen }: { onOpen: () => void }): JSX.Element | null {
-  const [next, setNext] = useState<CalendarEvent | null>(null)
+  const [next, setNext] = useState<NextCalendarRecording | null>(null)
+  const enabled = useApp((s) => s.settings?.detectCalls)
+  const dismissed = useApp((s) => s.dismissedCallOffer)
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
@@ -99,6 +101,13 @@ function NextRecording({ onOpen }: { onOpen: () => void }): JSX.Element | null {
 
   if (!next) return null
   const started = Date.parse(next.start) <= now.getTime()
+  let label: string = strings.nav.nextRecording
+  if (next.timing === 'call') {
+    label = strings.calendar.waiting
+    if (!enabled || !calendarCallApp(next)) label = strings.calendar.manualOnly
+    else if (next.offerId)
+      label = next.offerId === dismissed ? strings.calendar.manualOnly : strings.calendar.call
+  }
   return (
     <button
       type="button"
@@ -111,13 +120,13 @@ function NextRecording({ onOpen }: { onOpen: () => void }): JSX.Element | null {
     >
       <span className="flex items-center gap-1.5 text-[11px] font-medium text-fg-subtle">
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rec" />
-        {strings.nav.nextRecording}
+        {label}
       </span>
       <span className="truncate text-[13px] font-medium text-fg">
-        {next.subject || strings.recording.untitled}
+        {next.subject || strings.calendar.untitled}
       </span>
       <span className="text-xs text-fg-muted">
-        {started ? strings.nav.startsNow : when(next.start, now)}
+        {started && next.timing !== 'call' ? strings.nav.startsNow : when(next.start, now)}
       </span>
     </button>
   )

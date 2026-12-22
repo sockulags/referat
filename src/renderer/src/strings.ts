@@ -1,11 +1,132 @@
 // All user-facing UI copy, centralized (Swedish now, prepares for i18n later).
 // Tone: warm klarspråk — plain, friendly, no jargon. See docs/produkt.md.
 
+import { AGENDA_NOTICE } from '../../shared/agenda'
+
 export const strings = {
   app: {
     name: 'referat'
   },
 
+  importRecording: {
+    open: 'Importera inspelning',
+    choose: 'Välj WAV, MP3 eller MP4',
+    change: 'Byt fil',
+    checking: 'Kontrollerar ljudspåret…',
+    invalid: 'Filen går inte att läsa. Välj en hel inspelning i WAV, MP3 eller MP4.',
+    silent: 'Filen saknar ljudspår. Välj en inspelning med ljud.',
+    unsupported: 'Ljudformatet stöds inte. Prova att spara ljudet som WAV eller MP3.',
+    listen: 'Förhandslyssna på inspelningen',
+    title: 'Mötets titel',
+    date: 'Mötets datum och tid',
+    invalidDate: 'Ange ett giltigt datum och klockslag.',
+    project: 'Projekt',
+    start: 'Importera och bearbeta',
+    preparing: 'Förbereder…',
+    local: 'Kopierar ljudet lokalt',
+    hint: 'Kontrollera mötestiden som föreslagits från filens ändringsdatum. Referat sparar en kopia av ljudspåret. Originalfilen lämnas orörd.',
+    failed:
+      'Importen misslyckades. Kontrollera filen, ledigt utrymme och inställningarna och försök igen.',
+    imported: 'Importerad'
+  },
+  notes: {
+    title: 'Mina anteckningar',
+    private: 'Privata anteckningar',
+    mark: 'Bokmärke',
+    write: 'Anteckna',
+    input: 'Privat anteckning',
+    placeholder: 'Skriv en kort anteckning',
+    saved: (count: number, time: string): string =>
+      'Sparat vid ' + time + ' · ' + count + ' totalt',
+    fallback: 'Anteckningen kunde inte sparas. Kontrollera ledigt utrymme.',
+    privacy: 'Bara på den här datorn. Välj själv vad du vill infoga när du redigerar protokollet.',
+    loadFailed: 'Kunde inte läsa de privata anteckningarna.',
+    context: 'Lägg till utdrag',
+    change: 'Byt utdrag',
+    remove: 'Ta bort utdrag',
+    selected: 'Valt utdrag',
+    nearby: 'Välj vad du vill spara från samtalet nära markeringen.',
+    choose: 'Välj utdrag',
+    empty: 'Inget tidsatt tal nära markeringen.',
+    stale: 'Transkriptet har ändrats. Välj utdraget på nytt.',
+    unavailable: 'Ljudet är inte tillgängligt här.',
+    delete: 'Ta bort markering',
+    confirmDelete:
+      'Ta bort markeringen och eventuellt utdrag? Text som du redan har infogat i protokollet finns kvar där.',
+    insert: 'Infoga anteckning',
+    insertText: 'Infoga text',
+    insertExcerpt: 'Infoga utdrag',
+    insertHint:
+      'Välj en text att lägga sist i avsnittet. Det du infogar blir en del av protokollet och kan följa med vid delning och i AI-anrop.',
+    editError: 'Kunde inte uppdatera anteckningen. Öppna mötet igen.'
+  },
+  minutes: {
+    edit: 'Redigera',
+    title: 'Redigera protokoll',
+    section: 'Avsnitt',
+    text: 'Avsnittets text',
+    up: 'Flytta upp',
+    down: 'Flytta ned',
+    split: 'Dela vid markören',
+    splitHint: 'Placera markören mellan de två delar du vill skapa.',
+    merge: 'Slå ihop med nästa',
+    lock: 'Lås text',
+    unlock: 'Lås upp',
+    unlockHint: 'Spara upplåsningen innan du ändrar texten.',
+    locked: 'Låst',
+    undo: 'Ångra',
+    comment: 'Privat kommentar',
+    privacy: 'Sparas lokalt i historiken. Delas inte vid export eller med AI.',
+    history: 'Historik',
+    version: 'Tidigare version',
+    restore: 'Återställ som utkast',
+    restoreHint: 'Du kan granska och ångra ändringarna innan du sparar.',
+    restoreLocked: 'Den här versionen ändrar låst text. Lås upp avsnittet och spara först.',
+    unsaved: 'Osparade ändringar',
+    discard: 'Kasta ändringar',
+    keep: 'Fortsätt redigera',
+    discardHint: 'Vill du kasta dina osparade ändringar?',
+    done: 'Klar',
+    openError: 'Kunde inte öppna protokollet för redigering.',
+    saveError:
+      'Kunde inte spara. Kontrollera om protokollet har ändrats eller om en kommentar är för lång.',
+    rewrite: 'Skriv om med AI',
+    saveFirst: 'Spara först för att använda AI eller öppna historiken.',
+    markHint: 'Markera text för att skriva om en del. Utan markering används hela avsnittet.',
+    send: (provider: string): string =>
+      'Markeringen, instruktionen och hela transkriptet skickas till ' + provider + '.',
+    instruction: 'Instruktion',
+    suggest: 'Hämta förslag',
+    before: 'Markerad text',
+    after: 'Förslag',
+    apply: 'Använd förslaget',
+    rewriteError:
+      'Kunde inte hämta förslaget. Kontrollera AI-inställningarna och att protokollet är aktuellt.',
+    preview: 'Förhandsgranska',
+    shareNote:
+      'Privata kommentarer ingår aldrig. Den sparade listan ersätter avsnittet Actionpunkter när en sådan lista finns.',
+    approveCopy: 'Godkänn och kopiera',
+    approveSave: 'Godkänn och spara',
+    exportError: 'Kunde inte dela protokollet. Förhandsgranska den aktuella versionen igen.'
+  },
+  evidence: {
+    show: 'Granska källor',
+    hide: 'Dölj källor',
+    check: 'Vissa uppgifter behöver granskas',
+    stale: 'Underlaget har ändrats',
+    edited: 'Redigerad',
+    changed: 'Texten har ändrats. Tidigare hänvisningar visas inte.',
+    compare: 'Jämför med dagens transkript. Hänvisningen gäller en tidigare version.',
+    note: 'Öppna ett utdrag för att jämföra. AI har tolkat samtalet och kan ha valt fel källa.',
+    unknown: 'Okänd talare',
+    count: (n: number): string => n + ' utdrag',
+    noAudio: 'Ljudfil saknas',
+    unavailable: 'Uppspelning inte tillgänglig',
+    noSource: 'Källa saknas',
+    original: 'Före rättning',
+    legacy: 'Inga källhänvisningar sparade',
+    approximate: 'Ungefärlig tid'
+  },
   common: {
     save: 'Spara',
     saved: 'Sparat',
@@ -37,15 +158,97 @@ export const strings = {
 
   calendar: {
     title: 'Kalender',
+    options: 'Mötesval',
+    seriesOptions: 'Serieval',
+    untitled: 'Möte från kalendern',
+    editDefaults: (title: string, time: string, series: boolean): string =>
+      `${series ? 'Serieval' : 'Mötesval'} för ${title} kl. ${time}`,
+    applies: 'Gäller',
+    entireSeries: 'Hela serien utom egna undantag',
+    only: (when: string): string => `Bara detta tillfälle · ${when}`,
+    destination: 'Projekt',
+    autoProject: (name?: string): string =>
+      name ? `Automatiskt · ${name}` : 'Automatiskt från serien',
+    template: 'Protokollmall',
+    defaultTemplate: (name?: string): string => (name ? `Standard · ${name}` : 'Standard'),
+    missingProject: 'Borttaget projekt',
+    missingTemplate: 'Borttagen mall',
+    missingFallback:
+      'Om projektet saknas hamnar mötet i Utan projekt. Om mallen saknas används standardmallen.',
+    fields: 'Från inbjudan',
+    titleField: 'Mötesrubrik',
+    titleOff: 'Visas och sparas som ”Möte från kalendern”.',
+    participants: 'Namn på inbjudna',
+    agenda: 'Dagordning',
+    agendaNotice: AGENDA_NOTICE,
+    agendaInfo: 'Hela inbjudningstexten sparas, även länkar och känsliga uppgifter.',
+    useAgenda: 'Använd i första sammanfattningen',
+    useAgendaOnce: 'Använd dagordningen den här gången',
+    agendaDestination: (to: string): string =>
+      `Mottagare · ${to}. Upp till 4 000 tecken delas. Texten kan innehålla känsliga uppgifter.`,
+    agendaChanged:
+      'AI-tjänsten eller modellen har ändrats. Välj på nytt för att använda dagordningen här.',
+    agendaPreview: 'Text som skickas',
+    privateFields:
+      'Namn och text hämtas först när inspelningen pågår. Outlook kan fråga om lov. Namnlistan sparas bara lokalt. Dagordningen delas bara om du väljer det.',
+    reset: 'Återställ',
+    inherit: 'Följ serien',
+    invitation: 'Från inbjudan',
+    invitationNote:
+      'Sparat lokalt. Inbjudan visar vilka som bjöds in. Närvaro och talare är inte bekräftade.',
+    unavailableField: 'Saknas eller kunde inte läsas i Outlook.',
+    truncated: 'Endast en del av den långa inbjudan har sparats.',
+    forget: 'Ta bort inbjudningsuppgifter',
+    forgetTitle: 'Ta bort inbjudningsuppgifterna?',
+    forgetBody:
+      'Sparade namn och inbjudningstext tas bort från det här mötet. Rubriken, redan skapade sammanfattningar och originalet i Outlook finns kvar.',
+    invitationError: 'Det gick inte att hantera inbjudningsuppgifterna',
     description:
-      'Dina möten i Outlook den kommande veckan. Välj vilka referat ska spela in, så startar inspelningen när mötet börjar och får mötets namn.',
+      'Dina möten i Outlook den kommande veckan. Välj vad referat ska spela in. Med kalendertid startar inspelningen automatiskt vid utsatt tid.',
+    choice: (title: string, time: string, series: boolean): string =>
+      `Inspelning för ${series ? 'serien ' : ''}${title} kl. ${time}`,
+    off: 'Spela inte in',
+    clock: 'Vid kalendertid',
+    call: 'Bekräfta samtal',
+    seriesOff: 'Spela inte in serien',
+    seriesClock: 'Serie · kalendertid',
+    seriesCall: 'Serie · bekräfta samtal',
+    manualOnly: 'Starta manuellt',
+    zoom: 'Zoom-möte',
+    timingHelp:
+      '”Bekräfta samtal” väntar på Teams eller Zoom i datorn. Du bekräftar mötet innan inspelningen börjar. Vid osäker träff eller utebliven fråga kan du starta manuellt på Hem.',
+    detectionOff:
+      'För att bekräfta samtal behöver du slå på ”Fråga när ett möte börjar” i Inställningar. Annars behöver dessa möten startas manuellt.',
+    waiting: 'Väntar på samtal',
+    confirmHeading: 'Bekräfta kalendermöte',
+    confirm: (app: 'teams' | 'zoom', title: string, time: string): string =>
+      `Är samtalet i ${app === 'teams' ? 'Teams' : 'Zoom'} ”${title}” kl. ${time}?`,
+    confirmBody:
+      'Kontrollera att det är rätt möte och berätta för deltagarna att du spelar in. Inspelningen följer samtalet och stoppas när appen slutar använda mikrofonen.',
+    confirmRecord: 'Ja, spela in',
+    noLongerAvailable:
+      'Mötet eller samtalet har ändrats. Kontrollera kalendern eller starta manuellt.',
     refresh: 'Läs in igen',
+    todayHeading: 'Dagens möten',
+    todayEmpty: 'Inga möten i kalendern idag.',
+    todayDone: 'Inga fler möten idag.',
+    todayUnavailable: 'Öppna klassiska Outlook för att se dagens möten.',
+    stale: 'Kalendern kunde inte uppdateras. Visar senast inlästa möten.',
+    earlier: (count: number): string => `Tidigare idag (${count})`,
+    more: (count: number): string =>
+      count === 1 ? 'Visa ett möte till' : `Visa ${count} möten till`,
+    fewer: 'Visa färre',
+    ongoing: 'Pågår',
+    automatic: 'Spela in automatiskt',
+    selected: 'Spelas in automatiskt',
+    toggle: (name: string, time: string): string => `Spela in automatiskt – ${name} kl. ${time}`,
+    todayHint: 'Ha referat igång när mötet börjar. Valet gäller bara det här tillfället.',
     today: 'idag',
     tomorrow: 'imorgon',
-    recordedHeading: 'Spelas in',
-    recordedEmpty: 'Inget spelas in än. Välj möten nedan.',
+    recordedHeading: 'Valda möten',
+    recordedEmpty: 'Inga möten valda än. Välj möten nedan.',
     otherHeading: 'Övriga möten',
-    otherEmpty: 'Alla möten den kommande veckan spelas in.',
+    otherEmpty: 'Alla möten den kommande veckan är valda.',
     record: 'Spela in',
     recordSeries: 'Spela in serien',
     stop: 'Sluta',
@@ -55,7 +258,6 @@ export const strings = {
     teams: 'Teams-möte',
     /** "nästa: idag 09:00" for a recurring series. */
     next: (when: string): string => `nästa: ${when}`,
-    project: (name: string): string => `projekt ${name}`,
     newProject: 'eget projekt vid första inspelningen',
     skipped: (count: number): string =>
       count === 1 ? '1 tillfälle hoppas över' : `${count} tillfällen hoppas över`,
@@ -213,7 +415,8 @@ export const strings = {
     stop: 'Stoppa och spara',
     cancel: 'Avbryt inspelning',
     cancelTitle: 'Avbryt inspelningen?',
-    cancelBody: 'Ljudet slängs och inget protokoll skapas. Det går inte att ångra.',
+    cancelBody:
+      'Ljudet och privata anteckningar slängs. Inget protokoll skapas. Det går inte att ångra.',
     cancelConfirm: 'Ja, avbryt',
     cancelKeep: 'Nej, fortsätt spela in',
     systemAudioMissing: 'Systemljud kunde inte fångas — mötet spelas in via mikrofonen.',
@@ -232,7 +435,14 @@ export const strings = {
     /** When a calendar recording stops by itself, "10:05". */
     calendarEndBody: (time: string): string => `Inspelningen stoppas av sig själv kl. ${time}.`,
     calendarStop: 'Stoppa',
-    calendarKeep: 'Fortsätt'
+    calendarKeep: 'Fortsätt',
+    followingCall: 'Inspelningen följer samtalets mikrofonaktivitet.',
+    callContinues: 'Inspelningen fortsätter',
+    overtime:
+      'Kalendertiden är slut. Inspelningen följer fortfarande samtalet. Du kan ta över och stoppa manuellt.',
+    callUncertain:
+      'Det gick inte att läsa mikrofonstatus. När kontakten återkommer kan inspelningen stoppas automatiskt.',
+    keepManual: 'Ta över manuellt'
   },
 
   meeting: {
@@ -241,7 +451,7 @@ export const strings = {
     tabQuestions: 'Fråga',
     questionsList: 'Frågor och svar',
     questionsEmpty:
-      'Fråga vad du vill om inspelningen. Svaret bygger på transkriptet och säger ungefär när något sades.',
+      'Fråga vad du vill om inspelningen. Jämför svaret med utdrag ur transkriptet när det finns källor.',
     questionsLoadFailed: 'De tidigare frågorna kunde inte läsas',
     questionLabel: 'Din fråga',
     questionPlaceholder: 'T.ex. Vad sa Anna om budgeten?',
@@ -261,7 +471,7 @@ export const strings = {
     deleteSummary: 'Ta bort',
     deleteSummaryTitle: 'Ta bort sammanfattningen?',
     deleteSummaryBody: (name: string): string =>
-      `Sammanfattningen "${name}" och dess fil tas bort. Transkriptet och mötets övriga sammanfattningar påverkas inte. Det går inte att ångra.`,
+      `Sammanfattningen "${name}" tas bort tillsammans med filen, versionshistoriken och eventuella privata kommentarer. Transkriptet och mötets övriga sammanfattningar påverkas inte. Det går inte att ångra.`,
     openAsEmail: 'Öppna som mejlutkast',
     emailCopied: 'Mejlet är för långt för en länk. Texten är kopierad, klistra in den i utkastet.',
     emailFailed: 'Mejlutkastet kunde inte öppnas',
@@ -282,7 +492,6 @@ export const strings = {
     actionItemsCopied: 'Actionpunkterna är kopierade',
     actionItemsSaved: 'Actionpunkterna är sparade',
     actionItemsExportFailed: 'Actionpunkterna kunde inte exporteras',
-    actionItemAt: (time: string): string => `vid ${time}`,
     audioTitle: 'Inspelningen',
     audioPlay: 'Spela upp',
     audioPause: 'Pausa',
@@ -290,13 +499,11 @@ export const strings = {
     playFrom: (time: string): string => `Spela från ${time}`,
     newSummary: 'Ny sammanfattning',
     newSummaryTitle: 'Ny sammanfattning',
-    newSummaryIntro:
-      'Samma möte, en annan mall och en annan mottagare. Den nya sammanfattningen läggs till — de du redan har står kvar.',
+    newSummaryIntro: 'Du får en ny version. Tidigare sammanfattningar finns kvar.',
     newSummaryTemplate: 'Mall',
     newSummaryFocus: 'Fokus (valfritt)',
     newSummaryFocusPlaceholder: 'T.ex. bara upphandlingen av nytt ärendesystem',
-    newSummaryFocusHint:
-      'Ett långt möte hinner med flera saker. Skriv vad den här sammanfattningen ska handla om, så utelämnas resten. Lämna tomt för hela mötet.',
+    newSummaryFocusHint: 'Ange ett ämne eller lämna tomt för hela mötet.',
     newSummaryCreate: 'Skapa sammanfattning',
     summaryGenerating: 'Skapar sammanfattningen…',
     summaryFocusLabel: (focus: string): string => `Fokus: ${focus}`,
@@ -306,7 +513,7 @@ export const strings = {
     updatingTranscript: 'Bearbetar inspelningen …',
     retranscribeTitle: 'Transkribera om hela inspelningen?',
     retranscribeBody:
-      'Det nuvarande transkriptet ersätts och alla mallbaserade sammanfattningar görs om. Namn från äldre talaridentifiering försvinner. Sparade svar och actionpunkter behålls.',
+      'Det nuvarande transkriptet ersätts och mallbaserade sammanfattningar görs om. Redigerade protokoll, sparade svar, actionpunkter och privata anteckningar behålls, men deras kopplingar till transkriptet försvinner. Det gör även namn från äldre talaridentifiering.',
     transcriptEmpty: 'Transkriptet är inte klart än.',
     searchTranscript: 'Sök i transkriptet',
     noMatches: 'Inga träffar',

@@ -7,9 +7,17 @@ import type {
   TranscriptSegment
 } from '../../../shared/types'
 import { useApp } from '../store'
+import { summaryDestination } from '../../../shared/mediaImport'
+import { Toggle } from '../components/ui/Toggle'
+import { Invitation } from '../components/MeetingInvitation'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
+import { RecordingNotes } from '../components/RecordingNotes'
+import type { RecordingNote } from '../../../shared/recordingNotes'
+import { MinutesEditor } from '../components/MinutesEditor'
 import { Markdown } from '../components/Markdown'
+import type { MinutesVersion, ExportPreview } from '../../../shared/minutes'
+import { ReviewText } from '../components/ReviewText'
 import { ProgressSteps } from '../components/ui/ProgressSteps'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -19,6 +27,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { ErrorDetail } from '../components/ErrorDetail'
 import { Spinner } from '../components/ui/Spinner'
 import {
+  IconPencil,
   IconCopy,
   IconCheck,
   IconDownload,
@@ -38,7 +47,7 @@ import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
 import { diffWords } from '../../../shared/wordDiff'
 
-type Tab = 'protocol' | 'transcript' | 'questions'
+type Tab = 'protocol' | 'transcript' | 'questions' | 'notes'
 
 /** The DOM id of a transcript segment, so a search hit can scroll to it. */
 function segmentDomId(startSec: number): string {
@@ -50,6 +59,22 @@ export function Meeting(): JSX.Element {
   const toast = useApp((s) => s.toast)
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [privateNotes, setPrivateNotes] = useState<{ id: string; items: RecordingNote[] }>()
+  useEffect(() => {
+    if (!meetingId) return
+    let cancelled = false
+    window.api
+      .listRecordingNotes(meetingId)
+      .then((items) => {
+        if (!cancelled) setPrivateNotes({ id: meetingId, items })
+      })
+      .catch(() => {
+        if (!cancelled) toast(strings.notes.loadFailed, 'error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [meetingId, toast])
   const focus = useApp((s) => s.meetingFocus)
   const clearMeetingFocus = useApp((s) => s.clearMeetingFocus)
   // Opened from a search hit: start on its tab.
@@ -125,19 +150,42 @@ export function Meeting(): JSX.Element {
   const hasSummaries = meeting.summaries.length > 0
   const inProgress = !done && !isError && !hasSummaries
   const showResult = done || hasSummaries
+  const notes = privateNotes?.id === meeting.id ? privateNotes.items : []
+  const notePanel = (
+    <RecordingNotes
+      key={meeting.id}
+      meeting={meeting}
+      notes={notes}
+      onPlayFrom={playFrom}
+      onChanged={(items) => {
+        setPrivateNotes({ id: meeting.id, items })
+        if (!items.length) setTab('protocol')
+      }}
+    />
+  )
 
   return (
     <div className="mx-auto max-w-3xl px-5 py-8">
       <MeetingHeader meeting={meeting} onRenamed={load} />
+      <Invitation key={meeting.id} meetingId={meeting.id} />
 
       {inProgress && <PipelinePanel meeting={meeting} />}
       {isError && <ErrorPanel meeting={meeting} onRetried={load} />}
 
+      {!showResult && notes.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-fg-muted">
+            {strings.notes.title} ({notes.length})
+          </summary>
+          {notePanel}
+          {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
+        </details>
+      )}
       {showResult && (
         <>
           {meeting.warning && <WarningPanel warning={meeting.warning} />}
 
-          <div className="mt-6 flex items-center gap-1 border-b border-border">
+          <div className="mt-6 flex flex-wrap items-center gap-1 border-b border-border">
             <TabButton active={tab === 'protocol'} onClick={() => setTab('protocol')}>
               {strings.meeting.tabProtocol}
             </TabButton>
@@ -147,11 +195,23 @@ export function Meeting(): JSX.Element {
             <TabButton active={tab === 'questions'} onClick={() => setTab('questions')}>
               {strings.meeting.tabQuestions}
             </TabButton>
+            {notes.length > 0 && (
+              <TabButton active={tab === 'notes'} onClick={() => setTab('notes')}>
+                {strings.notes.title} ({notes.length})
+              </TabButton>
+            )}
           </div>
 
           {tab === 'protocol' && (
-            <ProtocolTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
+            <ProtocolTab
+              notes={notes}
+              onPause={audio.playing ? audio.toggle : undefined}
+              meeting={meeting}
+              onChanged={load}
+              onPlayFrom={playFrom}
+            />
           )}
+          {tab === 'notes' && notePanel}
           {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
           )}
@@ -159,6 +219,7 @@ export function Meeting(): JSX.Element {
           {questionsOpened && (
             <div hidden={tab !== 'questions'}>
               <QuestionsTab
+                onPlayFrom={playFrom}
                 meeting={meeting}
                 onChanged={load}
                 onSummaryStarted={async () => {
@@ -233,6 +294,7 @@ function MeetingHeader({
       )}
       <div className="mt-1.5 flex items-center gap-3 text-sm text-fg-muted">
         <span>{formatRelativeDate(meeting.createdAt)}</span>
+        {meeting.imported && <span>{strings.importRecording.imported}</span>}
         {meeting.durationSec > 0 && (
           <span className="inline-flex items-center gap-1 tabular-nums">
             <IconClock size={14} />
@@ -332,12 +394,16 @@ function ErrorPanel({
 }
 
 function ProtocolTab({
+  notes,
+  onPause,
   meeting,
   onChanged,
   onPlayFrom
 }: {
   meeting: MeetingDetail
   onChanged: () => Promise<void>
+  notes: RecordingNote[]
+  onPause?: () => void
   /** Absent when the meeting has no recording to play. */
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
@@ -361,15 +427,51 @@ function ProtocolTab({
 
   const selected = summaries.find((s) => s.id === selectedId) ?? summaries[0]
 
-  const copy = async (): Promise<void> => {
-    if (!selected) return
-    await window.api.copyProtocol(meeting.id, selected.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1800)
+  const actions = useRef<{ flush: () => Promise<boolean> }>(null)
+  const [editor, setEditor] = useState<{ id: string; versions: MinutesVersion[] }>()
+  type Format = 'md' | 'docx' | 'copy'
+  const [preview, setPreview] = useState<{ id: string; format: Format; content: ExportPreview }>()
+  const [sharing, setSharing] = useState(false)
+  const edit = async (): Promise<void> => {
+    try {
+      const versions = await window.api.openMinutes(meeting.id, selected.id)
+      setEditor({ id: selected.id, versions })
+    } catch {
+      toast(strings.minutes.openError, 'error')
+    }
+  }
+  const prepare = async (format: Format): Promise<void> => {
+    if (actions.current && !(await actions.current.flush())) return
+    try {
+      const content = await window.api.previewProtocol(meeting.id, selected.id)
+      setPreview({ id: selected.id, format, content })
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    }
+  }
+  const share = async (): Promise<void> => {
+    if (!preview || sharing) return
+    setSharing(true)
+    const { id, format, content } = preview
+    try {
+      if (format === 'copy') {
+        await window.api.copyProtocol(meeting.id, id, content)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1800)
+      } else {
+        const res = await window.api.exportProtocol(meeting.id, format, id, content)
+        if (res.savedTo) toast(strings.meeting.exported)
+      }
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    } finally {
+      setSharing(false)
+      setPreview(undefined)
+    }
   }
 
   const openEmail = async (): Promise<void> => {
-    if (!selected) return
+    if (!selected || (actions.current && !(await actions.current.flush()))) return
     try {
       const { copied } = await window.api.openFollowUpEmail(meeting.id, selected.id)
       if (copied) toast(strings.meeting.emailCopied)
@@ -378,14 +480,12 @@ function ProtocolTab({
     }
   }
 
-  const save = async (format: 'md' | 'docx'): Promise<void> => {
-    if (!selected) return
-    const res = await window.api.exportProtocol(meeting.id, format, selected.id)
-    if (res.savedTo) toast(strings.meeting.exported)
-  }
-
-  const create = async (templateId: string, focus: string): Promise<void> => {
-    await window.api.generateSummary(meeting.id, templateId, focus)
+  const create = async (
+    templateId: string,
+    focus: string,
+    agendaApproval?: string
+  ): Promise<void> => {
+    await window.api.generateSummary(meeting.id, templateId, focus, agendaApproval)
     setCreating(false)
     // Pick the new status up right away instead of waiting for the progress
     // event, so the spinner appears the moment the dialog closes.
@@ -433,9 +533,18 @@ function ProtocolTab({
         <>
           <div className="flex flex-wrap items-center gap-2 pb-4">
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={edit}
+              disabled={generating}
+              iconLeft={<IconPencil size={16} />}
+            >
+              {strings.minutes.edit}
+            </Button>
+            <Button
               variant={copied ? 'primary' : 'secondary'}
               size="sm"
-              onClick={copy}
+              onClick={() => prepare('copy')}
               iconLeft={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             >
               {copied ? strings.meeting.copied : strings.meeting.copy}
@@ -443,7 +552,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('md')}
+              onClick={() => prepare('md')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveMarkdown}
@@ -451,7 +560,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('docx')}
+              onClick={() => prepare('docx')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveWord}
@@ -477,8 +586,11 @@ function ProtocolTab({
             </Button>
           </div>
 
-          {(selected.kind || selected.focus) && (
+          {(selected.kind || selected.focus || selected.agendaUsed) && (
             <div className="flex flex-wrap gap-x-4 gap-y-1 pb-3 text-sm text-fg-muted">
+              {selected.agendaUsed && (
+                <p data-testid="summary-agenda">{strings.calendar.agendaNotice}</p>
+              )}
               {selected.kind && (
                 <p data-testid="summary-kind">{strings.meeting.summaryKindLabel(selected.kind)}</p>
               )}
@@ -488,7 +600,14 @@ function ProtocolTab({
 
           <Card className="px-8 py-9 sm:px-10">
             <article className="mx-auto max-w-[70ch] text-[15px]">
-              <Markdown source={selected.markdown} />
+              <ReviewText
+                key={selected.id}
+                source={selected.markdown}
+                meeting={meeting}
+                evidence={selected.evidence}
+                edited={selected.edited}
+                onPlayFrom={onPlayFrom}
+              />
             </article>
           </Card>
         </>
@@ -500,14 +619,77 @@ function ProtocolTab({
         )
       )}
 
+      {editor && (
+        <MinutesEditor
+          notes={notes}
+          onPlayFrom={onPlayFrom}
+          onPause={onPause}
+          meeting={meeting}
+          summaryId={editor.id}
+          initial={editor.versions}
+          onClose={() => setEditor(undefined)}
+          onChanged={onChanged}
+        />
+      )}
+      {preview && (
+        <Modal
+          open
+          title={
+            strings.minutes.preview +
+            ' · ' +
+            (preview.format === 'copy'
+              ? strings.meeting.copy
+              : preview.format === 'md'
+                ? 'Markdown'
+                : 'Word')
+          }
+          onClose={() => {
+            if (!sharing) setPreview(undefined)
+          }}
+          widthClass="max-w-3xl"
+          footer={
+            <>
+              <Button variant="secondary" disabled={sharing} onClick={() => setPreview(undefined)}>
+                {strings.common.cancel}
+              </Button>
+              <Button loading={sharing} onClick={share}>
+                {preview.format === 'copy'
+                  ? strings.minutes.approveCopy
+                  : strings.minutes.approveSave}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-3 text-sm text-fg-muted">{strings.minutes.shareNote}</p>
+          <div className="max-h-[56vh] overflow-y-auto rounded-xl bg-surface-2 p-5 text-sm text-fg break-words">
+            {preview.format === 'docx' ? (
+              <>
+                <h2 className="font-semibold text-lg">{preview.content.title}</h2>
+                <p className="italic mb-4">{preview.content.date}</p>
+                <Markdown source={preview.content.markdown} />
+              </>
+            ) : (
+              <pre className="whitespace-pre-wrap">{preview.content.markdown}</pre>
+            )}
+          </div>
+        </Modal>
+      )}
       <ActionItems
+        ref={actions}
         key={`${meeting.id}:${meeting.actionItems ? 'items' : 'none'}`}
         meeting={meeting}
         onChanged={onChanged}
         onPlayFrom={onPlayFrom}
       />
 
-      <NewSummaryModal open={creating} onClose={() => setCreating(false)} onCreate={create} />
+      {creating && (
+        <NewSummaryModal
+          key={meeting.id}
+          meetingId={meeting.id}
+          onClose={() => setCreating(false)}
+          onCreate={create}
+        />
+      )}
       <ConfirmModal
         open={deleting}
         onClose={() => setDeleting(false)}
@@ -544,6 +726,8 @@ function SummaryChip({
       )}
     >
       {summary.templateName}
+      {summary.agendaUsed && <span className="opacity-70"> · {strings.calendar.agenda}</span>}
+      {summary.manual && <span className="opacity-70"> · {strings.evidence.edited}</span>}
       {summary.focus && <span className="opacity-70"> · {summary.focus}</span>}
     </button>
   )
@@ -555,13 +739,13 @@ function SummaryChip({
  * the part this reader actually cares about.
  */
 function NewSummaryModal({
-  open,
+  meetingId,
   onClose,
   onCreate
 }: {
-  open: boolean
+  meetingId: string
   onClose: () => void
-  onCreate: (templateId: string, focus: string) => Promise<void>
+  onCreate: (templateId: string, focus: string, agendaApproval?: string) => Promise<void>
 }): JSX.Element | null {
   const settings = useApp((s) => s.settings)
   const templates = settings?.summary.templates ?? []
@@ -569,13 +753,36 @@ function NewSummaryModal({
   const [focus, setFocus] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const route = settings?.summary.agendaRoute
+  const [preview, setPreview] = useState<{ route: string; text: string; approval: string }>()
+  const [approval, setApproval] = useState<string>()
+  const excerpt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (approval) excerpt.current?.scrollIntoView({ block: 'nearest' })
+  }, [approval])
+  useEffect(() => {
+    if (!route) return
+    let current = true
+    void window.api
+      .getAgendaPreview(meetingId, route)
+      .then((value) => {
+        if (current && value) setPreview({ ...value, route })
+      })
+      .catch(() => {
+        /* An optional invitation must never prevent an ordinary summary. */
+      })
+    return () => {
+      current = false
+    }
+  }, [meetingId, route])
+  const agenda = preview?.route === route ? preview : undefined
   const chosen = templateId || templates[0]?.id || ''
 
   const submit = async (): Promise<void> => {
     if (!chosen) return
     setBusy(true)
     try {
-      await onCreate(chosen, focus.trim())
+      await onCreate(chosen, focus.trim(), approval === agenda?.approval ? approval : undefined)
       setFocus('')
     } finally {
       setBusy(false)
@@ -584,8 +791,9 @@ function NewSummaryModal({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
+      widthClass="max-w-lg"
       title={strings.meeting.newSummaryTitle}
       footer={
         <>
@@ -598,27 +806,52 @@ function NewSummaryModal({
         </>
       }
     >
-      <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
-      <div className="mt-4 flex flex-col gap-4">
-        <Select
-          label={strings.meeting.newSummaryTemplate}
-          value={chosen}
-          onChange={(e) => setTemplateId(e.target.value)}
-        >
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </Select>
-        <Textarea
-          label={strings.meeting.newSummaryFocus}
-          hint={strings.meeting.newSummaryFocusHint}
-          placeholder={strings.meeting.newSummaryFocusPlaceholder}
-          value={focus}
-          onChange={(e) => setFocus(e.target.value)}
-          rows={3}
-        />
+      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-1 -m-1">
+        <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
+        <div className="mt-4 flex flex-col gap-4">
+          <Select
+            label={strings.meeting.newSummaryTemplate}
+            value={chosen}
+            onChange={(e) => setTemplateId(e.target.value)}
+          >
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Textarea
+            label={strings.meeting.newSummaryFocus}
+            hint={strings.meeting.newSummaryFocusHint}
+            placeholder={strings.meeting.newSummaryFocusPlaceholder}
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+            rows={agenda ? 2 : 3}
+          />
+          {agenda && settings && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <Toggle
+                checked={approval === agenda.approval}
+                onChange={(on) => setApproval(on ? agenda.approval : undefined)}
+                label={strings.calendar.useAgendaOnce}
+                description={strings.calendar.agendaDestination(
+                  summaryDestination(settings.summary)
+                )}
+              />
+              {approval === agenda.approval && (
+                <div ref={excerpt} className="rounded-lg bg-surface-2 p-3 text-xs">
+                  <p className="font-medium mb-1">{strings.calendar.agendaPreview}</p>
+                  <p
+                    tabIndex={0}
+                    className="max-h-28 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  >
+                    {agenda.text}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )

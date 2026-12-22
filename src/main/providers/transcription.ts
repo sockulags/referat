@@ -1,6 +1,7 @@
 // OpenAI-compatible transcription client (multipart -> /audio/transcriptions).
 
 import { wordTimes } from '../transcriptSpeakers'
+import { validStarts } from '../../shared/recordingTime'
 import { readFile } from 'fs/promises'
 import { basename } from 'path'
 import type {
@@ -150,6 +151,7 @@ function buildTranscript(
 
   if (Array.isArray(data.segments) && data.segments.length > 0) {
     const segments: TranscriptSegment[] = data.segments.map((s) => ({
+      timed: typeof s.start === 'number' && s.start >= 0,
       startSec: typeof s.start === 'number' ? s.start : 0,
       endSec: typeof s.end === 'number' ? s.end : durationSec,
       ...wordTimes(s.word_times, s.text ?? ''),
@@ -233,6 +235,7 @@ async function transcribeBytes(
 }
 
 export interface TranscribeOptions {
+  recordingStartsSec?: number[]
   /** Awaited before each segment is sent; lets the caller hold the transcriber. */
   beforeSegment?: () => Promise<void>
 }
@@ -263,17 +266,24 @@ export async function transcribe(
   let language = ''
   let offset = 0
 
-  for (const path of audioFilePaths) {
+  // The recorder includes trailing silence and excludes pauses. A provider
+  // may only tell us when the last word of the preceding file ended.
+  const starts = validStarts(opts.recordingStartsSec, audioFilePaths.length)
+    ? opts.recordingStartsSec
+    : undefined
+  for (const [i, path] of audioFilePaths.entries()) {
+    if (starts) offset = starts[i]
     await opts.beforeSegment?.()
     segmentStartsSec.push(offset)
-    const part = await transcribeFile(path, config, fallbackPerSegment)
+    const length = starts ? (starts[i + 1] ?? durationSec) - offset : fallbackPerSegment
+    const part = await transcribeFile(path, config, Math.max(0, length))
     if (!language) language = part.language
     for (const seg of part.segments) {
       segments.push({
+        ...seg,
         startSec: seg.startSec + offset,
         endSec: seg.endSec + offset,
-        ...wordTimes(seg.wordTimes, seg.text, offset),
-        text: seg.text
+        ...wordTimes(seg.wordTimes, seg.text, offset)
       })
     }
     if (part.text) texts.push(part.text)

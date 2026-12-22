@@ -15,10 +15,27 @@
 - Fönster- och traylivscykel, IPC-registrering.
 - **Storage**: app-datamapp (`app.getPath('userData')/meetings/`). En mapp per möte:
   `<id>/meta.json`, `<id>/audio.webm`, `<id>/transcript.json`, `<id>/levels.json`,
-  `<id>/summaries.json`
+  `<id>/questions.json`, `<id>/action-items.json`, `<id>/summaries.json`
   och en `<id>/protocol-<mall>.md` per sammanfattning. Möten från 0.5 och tidigare har
   en naken `protocol.md` och visas som en sammanfattning vid namn "Protokoll".
   Index byggs genom att lista mappar — ingen databas.
+- Vid första sparade redigeringen skapar `minutes.ts` en lokal
+  `minutes-<hash av sammanfattnings-id>.json` bredvid dokumentet. Den innehåller
+  aktuell version och upp till 20 föregående, med avsnitts-id, lås, kommentarer
+  och källor. Filen läses vid redigering och tas bort tillsammans med dokumentet.
+  Markdown är fortsatt den publika lästexten. Vanliga mötesanrop, sökning,
+  projektöversikt och export läser inte versionsfilens innehåll. Filerna i
+  mötesmappen är i klartext. Den som kopierar hela mappen får med historiken.
+- Huvudprocessen jämför basversion och lås innan den sparar. Den skriver först
+  versionsfilen, sedan Markdown och sist indexet, med atomiskt filbyte per fil.
+  Om Markdown avviker öppnas den som en egen version. Historiken finns då kvar
+  för återställning. En oläsbar historik blockerar vidare redigering för att
+  skydda sparade versioner. Läsning och export av Markdown fungerar fortfarande.
+- Huvudprocessen bygger samma delningstext för förhandsgranskning och export.
+  Den jämför titel, datum och text när användaren godkänner och skriver den
+  godkända kopian även om någon redigerar mötet medan fildialogen är öppen.
+- [Källor och svenska kvalitetsprov](kallor.md) beskriver segmentidentitet, versionskontroll,
+  uppspelning och hur källhänvisningar lagras separat från lästexten.
 - **Pipeline-runner**: kö som kör transkribering → sammanfattning per möte, med
   status persisterad i meta.json (`recorded | transcribing | summarizing | done | error`).
   Överlever appomstart: oavslutade jobb återupptas vid start.
@@ -77,7 +94,7 @@ All IPC har TypeScript-typer delade via `src/shared/types.ts`.
   (`AudioContext` + `MediaStreamAudioDestinationNode`) till en ström som spelas in med
   `MediaRecorder` (webm/opus). Chunks streamas via IPC till fil (inte i minnet).
   Nivåmätare per källa via `AnalyserNode`.
-- **Vyer**: Hem (mötesliste + starta), Inspelning, Mötesdetalj (Protokoll/Transkript),
+- **Vyer**: Hem (mötesliste + starta), Inspelning, Mötesdetalj (Protokoll/Transkript/Fråga),
   Inställningar, Onboarding-wizard. Enkel egen router (zustand-state), ingen react-router.
 
 ## Ljudformat och providers
@@ -85,6 +102,31 @@ All IPC har TypeScript-typer delade via `src/shared/types.ts`.
 MediaRecorder ger webm/opus. OpenAI:s transcriptions-API accepterar webm direkt.
 Skicka webm som default. Chunka långa möten (>ca 20 MB) i segment vid transkribering
 (spela in i segment om N minuter redan från början — förenklar och gör pipelinen robust).
+
+## Import av WAV, MP3 och MP4
+
+- Filväljaren ger den isolerade renderaren en läsbar `File`. Förhandslyssning
+  använder en tillfällig blob-adress, tillåten enbart för media. Sökvägen
+  behövs aldrig i huvudprocessen. Filnamnet utan ändelse föreslås som titel.
+- `audio/importAudio.ts` laddar Mediabunny vid filval. En `BlobSource` läser
+  intervall ur filen. WebCodecs och Mediabunny avkodar huvudljudspåret och
+  skapar WebM/Opus i mono, 48 kHz och 64 kbit/s. En komprimerad del i taget
+  skickas via IPC. Inga videorutor, inbäddade taggar eller mikrofonprofiler
+  skapas vid konverteringen. En import har ingen separat nivåkurva per källa.
+- Första avkodade ljudprovet är nollpunkten. Delar bryts vid första ljudblocket
+  efter cirka tio minuter. Uppmätta gränser sparas i `recordingStartsSec` och
+  används vid såväl transkribering som uppspelning. Större hopp i tidslinjen
+  avbryter importen.
+- `main/mediaImport.ts` skriver under `meetings/.import-<id>`. Huvudprocessen
+  validerar projekt, mall och mottagare före och efter konvertering. Först
+  när alla delar finns skrivs `meta.json` med status `recorded`. Ett namnbyte
+  gör mötet synligt för den vanliga kön. Avbrutna kopior rensas vid avbrott
+  och nästa start. En saknad del spärrar uppspelning och ny transkribering
+  så att senare tal aldrig kopplas till fel fil.
+- Under den första bearbetningen jämförs en kontrollsumma av mottagarna
+  med aktuella inställningar, även efter omstart. Om en tjänst ändras krävs ett nytt aktivt val vid **Försök igen**.
+  Kontrollsumman tas bort när jobbet är klart. Redan startade anrop kan
+  slutföras hos den tidigare valda tjänsten.
 
 ## Mikrofon och systemljud
 
@@ -95,6 +137,127 @@ texten sakna etikett. Sammanfattningen använder de sparade visningsnamnen.
 
 Äldre möten behåller sina etiketter och namn. Om en äldre version avbröts
 under talaruppdelningen fortsätter appen med sammanfattningen när transkriptet finns.
+
+## Dagens möten och schemalagda inspelningar
+
+`src/main/calendar.ts` håller den senaste lyckade Outlook-läsningen i minnet.
+`getCalendarSnapshot` hämtar samma möten som timern använder, aktuell markering
+från `calendar.json` och eventuellt läsfel. Ett lyckat svar ersätter hela listan,
+även om den är tom. Vid läsfel ligger den senast kända planen kvar med en varning.
+`calendar:changed` får vyerna att läsa det lokala läget utan ett nytt Outlook-anrop.
+
+- Hem och Kalender uppdaterar klockan varje minut när vyn syns samt vid återkomst.
+  Huvudprocessen delar en tiominutersgräns för passiva läsningar med
+  inspelningstimern. Vid lokalt datumbyte hämtas en ny vecka. I bakgrunden
+  kontrollerar timern kalendern bara om inspelningar är valda.
+- Enbart öppning av Kalender och **Läs in igen** tillåter start av klassiska
+  Outlook. Manuella läsningar har företräde. Ett försenat svar får inte lägga
+  tillbaka inställda möten. Timern väntar in en pågående läsning och kontrollerar
+  sparade val igen före påminnelse och start.
+- Hem visar enskilda tillfällen som överlappar dagens lokala dygn. Kalender
+  grupperar serier. Båda använder `isRecorded` och samma nyckel av serie-id och
+  starttid i UTC. Flyttad starttid ger ett nytt tillfälle. Ett enskilt val eller
+  undantag följer därför inte med, medan ett serieval fortfarande gäller.
+
+### Projekt, mall och uppgifter från inbjudan
+
+`calendar.json` innehåller val och id:n. `occurrenceDefaults` gäller för en
+specifik starttid och har företräde framför `seriesDefaults`. Ett undantag
+sparar alla fältval så att en ändring av serien inte kan utöka läsbehörigheten
+för det tillfället. Inspelningens startval, undantag och tidigare kopplingar i
+`seriesProjects` är fristående. Äldre filer behåller rubriken och den automatiska
+projektkopplingen. Ett raderat uttryckligen valt projekt ger ”Utan projekt”.
+`resolveStartTemplateId` använder i tur och ordning vald mall, projektets
+standard, senast använda mall och första tillgängliga mall.
+
+Vid kalenderläsning får PowerShell enbart undantagen för rubrik via
+standardindata. Outlook läser varken mottagare eller brödtext under synkronisering.
+Huvudprocessen filtrerar bort dolda rubriker även om valet ändras under
+läsningen. Vid den första lyckade ljudskrivningen kontrolleras att inspelnings-id
+stämmer och att respektive fält var valt både vid start och vid skrivning.
+`readOutlookInvitation` frågar då en redan öppen Outlook-instans efter exakt
+serie-id och starttid i UTC. Avslag, avbruten läsning eller saknade fält
+blockerar inte inspelningen.
+
+`invitation.json` ligger separat i mötesmappen. Mötesvyn läser den via egen
+IPC. Varken `MeetingMeta` eller `MeetingDetail` innehåller inbjudningsuppgifterna.
+Sökning och export läser aldrig själva inbjudan. En försenad läsning
+skriver aldrig över rubrik, projekt eller mall. Radering av inbjudningsuppgifter
+eller möte förhindrar att svaret återskapar dem. Rubriken som används som
+mötesnamn och projektets vanliga bakgrund följer sina tidigare dataflöden.
+
+### Dagordning i sammanfattningen
+
+Lokal lagring och användning som bakgrund är skilda val. Ett uttryckligt val i
+kalendern sparar `agendaRoute`, ett fingeravtryck av aktiv backend, modell och
+för HTTP även API-typ och basadress. Det måste vara samma val vid inspelningsstart
+och första ljudskrivningen. Första sammanfattningen väntar bara på en pågående
+Outlook-läsning om bakgrunden valts. Saknad text, äldre regler och avvikande
+mottagare ger ett vanligt protokoll. Efter ett fel eller avbrott i bearbetningen
+används inte kalenderns val igen. Inga API-nycklar lagras i regeln.
+
+För en extra sammanfattning levererar `getAgendaPreview` den begränsade texten
+och ett fingeravtryck av text och mottagare. Bara fingeravtrycket följer med
+i kön. `summaryAgenda` läser filen igen och kontrollerar valet mot den konfiguration
+som används vid anropet. Ändring eller radering stoppar ett sådant manuellt jobb
+med en varning. `src/main/agenda.ts` tar bort vanliga länkar, e-postadresser och
+rader med möteskoder och begränsar texten till 4 000 tecken. Det är ingen
+garanti för anonymisering.
+
+Alla modeller får samma avgränsade bakgrund intill projektet, även om mallen
+saknar `{{projekt}}`. Texten citeras som data, utan egna källnummer. Bara
+transkriptet kan vara källa. Modellen kan ändå misstolka inbjudan. Varken
+namnlistan eller dagordningen hämtas till rättning, actionpunkter, frågor eller
+projektöversikter. Genererad text kan däremot återanvändas som vanligt.
+
+`agendaUsed` sparas per sammanfattning i indexet och bevaras vid redigering.
+Vyn och protokollexporten lägger till upplysningen utanför modellens Markdown
+så att radankare i källgranskningen fortsätter fungera. En omsammanfattning
+skapar eller uppdaterar en separat version utan dagordning.
+
+### När inspelningen följer ett samtal
+
+`calendarTiming` använder tillfällets val i `occurrenceTiming`, därefter
+`callSeries` och annars kalendertid. Äldre `calendar.json` fungerar oförändrat.
+Klockans påminnelse, start och stopp efter fem minuters svarstid gäller bara
+kalendertid. Ett valt samtal startas aldrig av klockan, även om länken försvinner.
+
+`callDetection.ts` läser Windows lokala mikrofonstatus var femte sekund när
+samtalsdetektering är på. Huvudprocessen använder app och `LastUsedTimeStart`
+för att skilja mikrofonsessioner åt. Signalen innehåller inget mötes-id.
+`calendarCalls.ts` kräver två färska avläsningar, en ensam Teams- eller
+Zoom-session och en entydig möteslänk i befintliga Outlook-fält. Startfönstret
+går från tio minuter före mötet till dess slut. Även andra inbjudningar som
+användaren inte valt kan göra träffen tvetydig. Vid läsfel i Outlook visas
+inga nya förslag från den sparade listan. Ingen samtalshistorik skrivs till disk.
+
+Användaren bekräftar ett bestämt tillfälle. Huvudprocessen kontrollerar valet
+och mikrofonsessionen igen efter mallvalet. Ett unikt start-id kopplar sedan
+kalendern till den skapade inspelningens id. En gammal avisering kan därför
+inte stoppa ett annat möte. Två lyckade avläsningar utan sessionen ger stopp.
+En ersättande session ger stopp direkt vid avläsning och kräver en egen
+bekräftelse. Upprepade läsfel och passerad sluttid ger en varning. Användaren
+kan överta stoppet manuellt. Vid ett samtalsbyte utan ändring i Windows
+mikrofonstatus kan referat inte upptäcka bytet.
+
+## Inspelningstid och privata markeringar
+
+`MeetingRecorder` använder en monoton klocka för timer, markeringar och
+live-text. Den står still under pauser och vid byten av ljudfil. Inspelarens
+filstarter i sekunder sparas i `meta.json` som `recordingStartsSec` vid
+avslut och används av både transkribering och spelare. En markering kräver
+ingen modellgenererad tid. Om antal filer avviker från kända gränser
+inaktiveras uppspelning från markeringar.
+
+Huvudprocessen sparar varje markering atomiskt i `private-notes.json` i
+mötesmappen. Den läses via egna IPC-anrop och ingår inte i `MeetingDetail`.
+Tom text betyder bokmärke. Ett valt utdrag lagras som segment-id och
+transkriptversion. Originaltexten skrivs aldrig över. Huvudprocessen
+kontrollerar avstånd, segment och version. I protokollredigeraren blir
+en infogad anteckning en manuell ändring. Ett infogat utdrag kan få en
+citatkälla efter kontroll mot vald replik och exakt, entydig text i
+protokollet. Det privata id:t följer inte med. Ett skadat
+anteckningsdokument blockerar skrivning till just den filen.
 
 ## Live-text under inspelning
 
@@ -121,15 +284,16 @@ får aldrig störa inspelningen.
 
 ## Export
 
-- Markdown: skriv den valda sammanfattningens fil rakt av.
-- Word: generera .docx med `docx`-paketet (ren JS).
-- Kopiera: klippbordet via Electron clipboard.
+Markdown, Word och kopiering utgår från samma godkända förhandsvisning
+med aktuella actionpunkter och eventuell upplysning om dagordningen.
+Word skapas med `docx`. Kopiering använder Electrons klippbord.
 
 ## Bygg & distribution
 
 - `npm run dev` — electron-vite dev med HMR.
-- `npm run build` + `electron-builder` → NSIS-installer (`release/`).
-- CI senare; MVP byggs lokalt.
+- `npm run build:win` bygger en osignerad NSIS-förhandsversion i `dist/`.
+- [Signering för Windows](signering.md) beskriver GitHub Actions, verifieringen av
+  installerare och installerad app, samt hur uppdateraren kontrollerar utgivaren.
 
 ## Kodstandard
 

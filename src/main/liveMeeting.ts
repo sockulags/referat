@@ -67,7 +67,13 @@ export class LiveMeeting {
       !text.trim()
     )
       return this.fail()
-    const segment = { startSec: start, endSec: end, text, ...wordTimes(e.word_times, text) }
+    const segment = {
+      startSec: start,
+      endSec: end,
+      timed: true,
+      text,
+      ...wordTimes(e.word_times, text)
+    }
     try {
       this.append(this.id, segment)
       this.segments.push(segment)

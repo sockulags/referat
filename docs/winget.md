@@ -2,10 +2,9 @@
 
 ## Varför
 
-En osignerad installer möter SmartScreen-varningen i webbläsarens nedladdningsflöde.
-`winget install` går inte den vägen, så varningen uteblir helt — utan certifikat och utan
-kostnad. Vid nuvarande volym löser det mer än kodsignering skulle göra, och det är därför
-SignPath ligger på is (se [signering.md](signering.md)).
+Winget förenklar installation och uppdatering. Manifestet innehåller en kontrollsumma
+för installeraren. Kontrollera även [signaturen och utgivaren](signering.md) före
+publicering. SmartScreen kan fortfarande visa en varning.
 
 Paketet heter `Sockulags.Referat` och har alias `referat`.
 

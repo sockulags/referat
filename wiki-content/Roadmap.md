@@ -29,6 +29,8 @@ It exists to show the direction referat is heading.
 The full plan, with one issue per step, is in the pinned
 [roadmap issue](https://github.com/sockulags/referat/issues/119).
 
+- **Windows publisher verification** — verify the installer and installed app against
+  a publicly trusted publisher. See [Installation](Installation) for the current status.
 - **Recording that follows your meetings** — referat notices when a Teams, Zoom or Meet call
   starts and offers to record it, with a reminder to tell participants. Connected to your
   calendar, it fills in title, participants and agenda and can record chosen meetings on
@@ -47,8 +49,6 @@ These aren't planned in the near term, but the architecture is meant not to bloc
 
 - Team sharing of minutes and company-managed settings.
 - English UI. The strings are already centralized to prepare for it.
-- Code signing with a CA certificate, so the SmartScreen warning on first run goes away. See
-  [Installation](Installation) for the current situation.
 - macOS and Linux builds.
 
 ## Have a request?

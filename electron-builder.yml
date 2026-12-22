@@ -27,15 +27,11 @@ win:
         - 'codex-package.json'
   executableName: referat
   icon: build/icon.ico
-  # Self-signed cert in the CurrentUser store (public thumbprint, no secret).
-  # Real SmartScreen trust requires a CA-issued cert — see wiki Roadmap.
-  # publisherName is the expected Authenticode publisher for update verification;
-  # matches the cert subject (CN=Lucas Skog) — see caveat in src/main/updater.ts.
+  # Local and preview builds have no signing identity or automatic updates.
+  # Only the protected release job enables signing and sets the publisher.
+  signExecutable: false
   signtoolOptions:
-    certificateSha1: 53873F00599680F4F610D0972683598ABBE84007
-    rfc3161TimeStampServer: http://timestamp.digicert.com
-    publisherName:
-      - Lucas Skog
+    publisherName: null
 nsis:
   # Version-less artifact name so the site's /releases/latest/download/ link
   # never rots. The version lives in the release tag and latest.yml.

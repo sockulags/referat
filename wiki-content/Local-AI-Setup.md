@@ -1,8 +1,6 @@
 # Local AI Setup
 
-referat can record first and process the saved audio later. Local transcription and speaker
-identification are installed from inside the app; Python, Docker and administrator access are not
-required.
+referat can record first and process the saved audio later. Install local transcription inside the app. It requires no separate Python or Docker installation or administrator access.
 
 ## Local transcription
 

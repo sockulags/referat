@@ -1,6 +1,7 @@
 import type { Transcript, TranscriptSegment } from '../shared/types'
+
 /** Order of first appearance of speaker ids across the segments. */
-export function speakerOrder(segments: TranscriptSegment[]): string[] {
+function speakerOrder(segments: TranscriptSegment[]): string[] {
   const order: string[] = []
   for (const seg of segments) {
     if (seg.speaker && !order.includes(seg.speaker)) order.push(seg.speaker)
@@ -27,6 +28,7 @@ export function wordTimes(
   }
   return { wordTimes: times }
 }
+
 /**
  * Set a speaker's display name (trimmed). An empty name reverts to the
  * default 'Talare N' for that speaker's first-appearance position.
@@ -52,35 +54,4 @@ export function renameSpeakerInTranscript(
   }
 
   return { ...transcript, speakers: { ...current, [speakerId]: next } }
-}
-/**
- * Transcript text with speaker attribution, for the {{transcript}} slot in
- * the prompt template. Consecutive segments by the same speaker are grouped
- * into one "Name: text" paragraph; paragraphs are separated by blank lines.
- * Transcripts without speakers return the plain text unchanged.
- */
-export function speakerAttributedText(transcript: Transcript): string {
-  if (!transcript.segments.some((seg) => seg.speaker)) return transcript.text
-
-  const names = transcript.speakers ?? {}
-  const paragraphs: string[] = []
-  let currentSpeaker: string | undefined
-  let currentTexts: string[] = []
-
-  const flush = (): void => {
-    const joined = currentTexts.join(' ').trim()
-    currentTexts = []
-    if (!joined) return
-    const name = currentSpeaker ? names[currentSpeaker] || currentSpeaker : ''
-    paragraphs.push(name ? `${name}: ${joined}` : joined)
-  }
-
-  for (const seg of transcript.segments) {
-    if (currentTexts.length > 0 && seg.speaker !== currentSpeaker) flush()
-    currentSpeaker = seg.speaker
-    currentTexts.push(seg.text)
-  }
-  flush()
-
-  return paragraphs.join('\n\n')
 }

@@ -29,6 +29,10 @@ function listen<T>(channel: string): (cb: (e: T) => void) => () => void {
 
 const api: RendererApi = {
   // Meetings
+  beginImport: invoke('beginImport'),
+  writeImportSegment: invoke('writeImportSegment'),
+  finishImport: invoke('finishImport'),
+  cancelImport: invoke('cancelImport'),
   listMeetings: invoke('listMeetings'),
   getMeeting: invoke('getMeeting'),
   deleteMeeting: invoke('deleteMeeting'),
@@ -39,6 +43,10 @@ const api: RendererApi = {
   feedMeeting: invoke('feedMeeting'),
   onMeetingLive: listen<MeetingLiveEvent>(IPC.meetingLive),
   resummarize: invoke('resummarize'),
+  openMinutes: invoke('openMinutes'),
+  saveMinutes: invoke('saveMinutes'),
+  rewriteMinutes: invoke('rewriteMinutes'),
+  previewProtocol: invoke('previewProtocol'),
   generateSummary: invoke('generateSummary'),
   deleteSummary: invoke('deleteSummary'),
   listQuestions: invoke('listQuestions'),
@@ -70,6 +78,10 @@ const api: RendererApi = {
   copyProjectSummary: invoke('copyProjectSummary'),
 
   // Recording
+  addRecordingNote: invoke('addRecordingNote'),
+  listRecordingNotes: invoke('listRecordingNotes'),
+  setNoteExcerpt: invoke('setNoteExcerpt'),
+  deleteRecordingNote: invoke('deleteRecordingNote'),
   startRecording: invoke('startRecording'),
   appendAudioChunk: invoke('appendAudioChunk'),
   saveLevelEnvelope: invoke('saveLevelEnvelope'),
@@ -117,11 +129,16 @@ const api: RendererApi = {
   onCalendarRecordingEnd: listen<CalendarRecordingEnd>(IPC.calendarRecordingEnd),
 
   // Calendar
-  listCalendarEvents: invoke('listCalendarEvents'),
-  getCalendarSelection: invoke('getCalendarSelection'),
+  refreshCalendar: invoke('refreshCalendar'),
+  getCalendarSnapshot: invoke('getCalendarSnapshot'),
+  setCalendarDefaults: invoke('setCalendarDefaults'),
+  getAgendaPreview: invoke('getAgendaPreview'),
+  getInvitation: invoke('getInvitation'),
+  removeInvitation: invoke('removeInvitation'),
   setCalendarMeetingRecorded: invoke('setCalendarMeetingRecorded'),
   setCalendarSeriesRecorded: invoke('setCalendarSeriesRecorded'),
   getNextCalendarRecording: invoke('getNextCalendarRecording'),
+  confirmCalendarCall: invoke('confirmCalendarCall'),
   keepCalendarRecording: invoke('keepCalendarRecording'),
 
   // Updates

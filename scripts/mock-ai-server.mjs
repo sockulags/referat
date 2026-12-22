@@ -18,18 +18,18 @@ const transcript = {
 
 const protocol = `## Sammanfattning
 
-Mötet gick igenom kvartalets rekryteringar och planeringen inför introduktionsdagen. Diskussionen var kort och beslutsinriktad.
+Mötet gick igenom kvartalets rekryteringar och planeringen inför introduktionsdagen. Diskussionen var kort och beslutsinriktad. [[uppgift|referat|ok|1,3]]
 
 ## Beslut
 
-- Introduktionsdagen flyttas till den 15:e.
+- Introduktionsdagen flyttas till den 15:e. [[beslut|referat|ok|3]]
 
 ## Öppna frågor
 
-- Policyn för distansarbete bordlades till nästa möte.`
+- Policyn för distansarbete bordlades till nästa möte. [[uppgift|referat|ok|4]]`
 
 // What the model answers when asked for action items (see src/main/actionItems.ts).
-const actionItems = [{ text: 'Ta fram en ny annonsmall', owner: 'Anna', due: '', at: '0:06' }]
+const actionItems = [{ text: 'Ta fram en ny annonsmall', owner: 'Anna', due: '', sources: [2] }]
 
 /** Whether a chat prompt asks for action items rather than a summary. */
 function asksForActionItems(prompt) {
@@ -38,8 +38,11 @@ function asksForActionItems(prompt) {
 
 /** Automatisk asks the model to name the kind of recording on the first line. */
 function summaryAnswer(prompt) {
+  if (prompt.startsWith('Skriv om endast det markerade'))
+    return 'Vi planerade introduktionsdagen. [[uppgift|referat|ok|3]]'
   if (asksForCorrection(prompt)) return correction(prompt)
   if (asksAQuestion(prompt)) return questionAnswer(prompt)
+  if (!prompt.includes('[[typ|form')) return protocol.replace(/ \[\[.*?\]\]/g, '')
   return prompt.includes('Skriv typen på första raden') ? `Typ: Möte med beslut\n\n${protocol}` : protocol
 }
 
@@ -64,7 +67,7 @@ function asksAQuestion(prompt) {
 function questionAnswer(prompt) {
   const question = prompt.split('Fråga: ').at(-1) ?? ''
   return question.includes('Anna')
-    ? 'Anna tar fram en ny annonsmall till fredag (runt 0:06).'
+    ? 'Anna tar fram en ny annonsmall till fredag. [[åtagande|referat|ok|2]]'
     : 'Det nämndes inte i inspelningen.'
 }
 
@@ -75,7 +78,13 @@ let lastQuestionPrompt = ''
 /** The last chat prompt of any kind. */
 let lastChatPrompt = ''
 
+let failNextTranscription = false
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/__fail-next-transcription') {
+    failNextTranscription = true
+    res.end()
+    return
+  }
   if (req.url === '/__last-prompt' || req.url === '/__last-question') {
     res.setHeader('content-type', 'text/plain; charset=utf-8')
     res.end(req.url === '/__last-prompt' ? lastPrompt : lastQuestionPrompt)
@@ -107,7 +116,11 @@ const server = http.createServer((req, res) => {
       if (req.url?.startsWith('/v1/models')) {
         res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-whisper' }, { id: 'mock-llm' }] }))
       } else if (req.url?.startsWith('/v1/audio/transcriptions')) {
-        res.end(JSON.stringify(transcript))
+        if (failNextTranscription) {
+          failNextTranscription = false
+          res.statusCode = 503
+          res.end(JSON.stringify({ error: 'Temporary interruption' }))
+        } else res.end(JSON.stringify(transcript))
       } else if (req.url?.startsWith('/v1/chat/completions')) {
         res.end(
           JSON.stringify({

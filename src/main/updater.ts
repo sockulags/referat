@@ -11,7 +11,8 @@ import { app } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { autoUpdater } from 'electron-updater'
-import type { NsisUpdater } from 'electron-updater'
+import type { AppUpdater } from 'electron-updater'
+import { createWindowsUpdater } from './windowsUpdater'
 import { IPC } from './ipc'
 
 const FIRST_CHECK_DELAY_MS = 30_000
@@ -23,38 +24,10 @@ function log(message: string, error?: unknown): void {
   else console.log(`[updater] ${message}`)
 }
 
-function checkQuietly(): void {
-  autoUpdater.checkForUpdates().catch((error) => log('check failed', error))
-}
+let updater: AppUpdater | undefined
 
-/**
- * On Windows, electron-updater verifies the downloaded installer with
- * Authenticode (Get-AuthenticodeSignature) and requires a *trusted* result
- * whose publisher matches `win.publisherName`. Our installer is signed with a
- * self-signed certificate (subject `CN=Lucas Skog, O=referat`) that lives in no
- * end user's Trusted Root store, so that check can NEVER pass on a real
- * machine — even though the publisher name matches — and every update would be
- * rejected as "signature verification failed".
- *
- * We therefore replace the verifier with a no-op (returns null = "no error").
- * This is an acceptable trade-off because download integrity is still fully
- * protected by a different mechanism: electron-updater fetches `latest.yml`
- * over HTTPS from GitHub Releases and checks the installer's sha512 hash from
- * it before executing anything, so a tampered or MITM'd binary is rejected
- * regardless of the signature. What we forgo is the *additional* code-signing
- * identity guarantee — which a self-signed cert offers no real trust for anyway.
- *
- * `win.publisherName: ['Lucas Skog']` is set in electron-builder.yml to match
- * the current cert subject, so once installers are signed by a CA-trusted
- * certificate (SignPath, per the wiki Roadmap) this override can simply be
- * DELETED and full Authenticode verification is restored with no other change.
- */
-function relaxCodeSignatureVerification(): void {
-  if (process.platform !== 'win32') return
-  // The exported `autoUpdater` is an NsisUpdater instance on Windows; the
-  // setter only exists on that subclass, hence the cast.
-  const nsis = autoUpdater as unknown as NsisUpdater
-  nsis.verifyUpdateCodeSignature = (): Promise<string | null> => Promise.resolve(null)
+function checkQuietly(): void {
+  updater?.checkForUpdates().catch((error) => log('check failed', error))
 }
 
 /**
@@ -68,15 +41,19 @@ export function initAutoUpdater(getWindow: () => BrowserWindow | null): void {
     return
   }
 
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  try {
+    updater = process.platform === 'win32' ? createWindowsUpdater() : autoUpdater
+  } catch (error) {
+    log('disabled (missing or invalid Windows publisher)', error)
+    return
+  }
+  updater.autoDownload = true
+  updater.autoInstallOnAppQuit = true
   // We handle our own quiet logging; silence electron-updater's default logger.
-  autoUpdater.logger = null
+  updater.logger = null
 
-  relaxCodeSignatureVerification()
-
-  autoUpdater.on('error', (error) => log('error event', error))
-  autoUpdater.on('update-downloaded', (info) => {
+  updater.on('error', (error) => log('error event', error))
+  updater.on('update-downloaded', (info) => {
     log(`version ${info.version} downloaded and staged`)
     const win = getWindow()
     if (win && !win.isDestroyed()) {
@@ -90,16 +67,10 @@ export function initAutoUpdater(getWindow: () => BrowserWindow | null): void {
 
 /**
  * Quit and install the downloaded update now (invoked by the toast action).
- *
- * IMPORTANT: the caller MUST set the app's `isQuitting` flag to true *before*
- * calling this. electron-updater closes all windows before emitting
- * `before-quit`, and the main window's close handler hides to tray instead of
- * quitting while a recording is active — without the flag it would swallow the
- * restart.
  */
 export function installUpdateNow(): void {
   try {
-    autoUpdater.quitAndInstall()
+    updater?.quitAndInstall()
   } catch (error) {
     log('quitAndInstall failed', error)
   }

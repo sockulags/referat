@@ -1,6 +1,6 @@
 // Registers every IPC handler in the RendererApi contract.
 
-import { ipcMain, app, clipboard, BrowserWindow } from 'electron'
+import { ipcMain, app, clipboard, BrowserWindow, dialog } from 'electron'
 import type { QuestionProgressEvent, RendererApi } from '../shared/types'
 import {
   feedMeeting,
@@ -13,6 +13,15 @@ import {
   syncDictationGlossary
 } from './dictationService'
 import { IPC, type InvokeName } from './ipc'
+import { importDestinations, importRoutes } from '../shared/mediaImport'
+import { validStarts } from '../shared/recordingTime'
+import {
+  beginImport,
+  writeImportSegment,
+  finishImport,
+  cancelImport,
+  routesHash
+} from './mediaImport'
 import * as storage from './storage'
 import * as settings from './settings'
 import * as glossary from './glossary'
@@ -27,7 +36,20 @@ import {
   retryPipeline,
   resummarize
 } from './pipeline'
-import { exportProtocol, copyProtocol, exportActionItems, openFollowUpEmail } from './export'
+import {
+  addRecordingNote,
+  listRecordingNotes,
+  setNoteExcerpt,
+  deleteRecordingNote
+} from './recordingNotes'
+import { openMinutes, saveMinutes, rewriteMinutes } from './minutes'
+import {
+  previewProtocol,
+  exportProtocol,
+  copyProtocol,
+  exportActionItems,
+  openFollowUpEmail
+} from './export'
 import { extractActionItems, saveActionItems } from './actionItems'
 import { askQuestion, closeQuestionSession, saveAnswerAsSummary } from './questions'
 import { classifyError } from './providers/shared'
@@ -42,6 +64,7 @@ import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { openExternalSafe } from './security'
 import * as calendar from './calendar'
+import { captureInvitation, getInvitation, getAgendaPreview, removeInvitation } from './invitations'
 import { applyNativeTheme, setTitleBarTheme } from './titleBar'
 import {
   installLocalAiComponent,
@@ -83,6 +106,13 @@ function sendQuestionProgress(event: QuestionProgressEvent): void {
 /** Called after app is ready. Registers all handlers exactly once. */
 export function registerIpcHandlers(): void {
   // ---- Meetings ----
+  handle('beginImport', (options) => beginImport(options))
+  handle('writeImportSegment', (id, start, data) => writeImportSegment(id, start, data))
+  handle('cancelImport', (id) => cancelImport(id))
+  handle('finishImport', (id, duration) => {
+    finishImport(id, duration)
+    enqueue(id)
+  })
   handle('listMeetings', () => storage.listMeetings())
   handle('getMeeting', (id) => storage.getMeeting(id))
   handle('deleteMeeting', (id) => {
@@ -91,7 +121,25 @@ export function registerIpcHandlers(): void {
   })
   handle('searchMeetings', (query, filter) => searchMeetings(query, filter))
   handle('renameMeeting', (id, title) => storage.renameMeeting(id, title))
-  handle('retryPipeline', (id) => retryPipeline(id))
+  handle('retryPipeline', async (id) => {
+    const approved = storage.readMeta(id)?.imported?.routesHash
+    if (approved && approved !== routesHash()) {
+      const current = settings.getSettings()
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        message: 'Inställningarna har ändrats. Använd de här tjänsterna för importen?',
+        detail: importDestinations(current)
+          .map((row) => row.join(' → '))
+          .join('\n'),
+        buttons: ['Avbryt', 'Fortsätt'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (response !== 1 || storage.readMeta(id)?.status !== 'error') return
+      storage.updateMeta(id, { imported: { routesHash: routesHash(importRoutes(current)) } })
+    }
+    retryPipeline(id)
+  })
   handle('retranscribe', (id) => {
     if (storage.readMeta(id)?.status === 'done' && storage.audioSegmentPaths(id).length) {
       closeQuestionSession(id)
@@ -99,8 +147,12 @@ export function registerIpcHandlers(): void {
     }
   })
   handle('resummarize', (id) => resummarize(id))
-  handle('generateSummary', (meetingId, templateId, focus) =>
-    generateSummary(meetingId, templateId, focus)
+  handle('openMinutes', (id, sid) => openMinutes(id, sid))
+  handle('saveMinutes', (id, sid, edit) => saveMinutes(id, sid, edit))
+  handle('rewriteMinutes', (id, sid, request) => rewriteMinutes(id, sid, request))
+  handle('previewProtocol', (id, sid) => previewProtocol(id, sid))
+  handle('generateSummary', (meetingId, templateId, focus, agendaApproval) =>
+    generateSummary(meetingId, templateId, focus, agendaApproval)
   )
   handle('deleteSummary', (meetingId, summaryId) => storage.deleteSummary(meetingId, summaryId))
   handle('listQuestions', (meetingId) => storage.readQuestions(meetingId))
@@ -166,13 +218,20 @@ export function registerIpcHandlers(): void {
 
   // ---- Recording ----
   handle('feedMeeting', feedMeeting)
-  handle('startRecording', (title, templateId, projectId) => {
+  handle('startRecording', (title, templateId, projectId, requestId) => {
+    if (
+      requestId &&
+      (storage.isRecordingActive() ||
+        !calendar.validCalendarStart(requestId, settings.getSettings().detectCalls))
+    )
+      return null
     const project = projects.getProject(projectId)
     // Outside a project the chosen template becomes the preselection for
     // the next recording. A project keeps its own default instead, so one
     // odd meeting does not change what the next one starts with.
-    if (templateId && !project) settings.setDefaultSummaryTemplate(templateId)
+    if (!requestId && templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
+    if (requestId) calendar.bindCalendarRecording(requestId, meta.id)
     const config = settings.getTranscriptionConfig()
     if (config.preset === 'built-in' && config.live && ['sv', 'en'].includes(config.language)) {
       return {
@@ -182,22 +241,40 @@ export function registerIpcHandlers(): void {
     }
     return { meetingId: meta.id }
   })
-  handle('appendAudioChunk', (meetingId, chunk, segmentIndex) =>
-    storage.appendAudioChunk(meetingId, chunk, segmentIndex)
+  handle('appendAudioChunk', async (meetingId, chunk, segmentIndex) => {
+    await storage.appendAudioChunk(meetingId, chunk, segmentIndex)
+    const invitation = calendar.takeCalendarInvitation(meetingId)
+    if (invitation && storage.activeRecordingIds().includes(meetingId))
+      captureInvitation(meetingId, invitation.event, invitation.defaults)
+  })
+  handle('addRecordingNote', (id, atSec, text) => addRecordingNote(id, atSec, text))
+  handle('listRecordingNotes', (id) => listRecordingNotes(id))
+  handle('setNoteExcerpt', (id, noteId, segmentId, revision) =>
+    setNoteExcerpt(id, noteId, segmentId, revision)
   )
-  handle('finishRecording', async (meetingId, durationSec, live) => {
+  handle('deleteRecordingNote', (id, noteId) => deleteRecordingNote(id, noteId))
+  handle('finishRecording', async (meetingId, durationSec, starts, live) => {
     if (live === 'interrupted') {
       void finishLiveMeeting(meetingId)
-      return storage.finishRecording(meetingId, durationSec, 'interrupted')
+      return storage.finishRecording(meetingId, durationSec, starts, 'interrupted')
     }
     try {
-      await storage.finishRecording(meetingId, durationSec)
+      await storage.finishRecording(meetingId, durationSec, starts)
     } catch (error) {
       void finishLiveMeeting(meetingId)
       throw error
     }
     const transcript = await finishLiveMeeting(meetingId, live?.frames)
-    if (transcript && live) transcript.segmentStartsSec = live.segmentStartsSec
+    // The live stream keeps running while a file rotates. Its transcript and
+    // the player must therefore share the file starts measured on that stream.
+    if (
+      transcript &&
+      live &&
+      validStarts(live.segmentStartsSec, storage.audioSegmentPaths(meetingId).length)
+    ) {
+      transcript.segmentStartsSec = live.segmentStartsSec
+      storage.updateMeta(meetingId, { recordingStartsSec: live.segmentStartsSec })
+    }
     enqueue(meetingId, 'full', undefined, transcript)
   })
   handle('saveLevelEnvelope', (meetingId, envelope) =>
@@ -270,21 +347,34 @@ export function registerIpcHandlers(): void {
   handle('removeLocalAiComponent', (component) => removeLocalAiComponent(component))
 
   // ---- Export ----
-  handle('exportProtocol', (id, format, summaryId) => exportProtocol(id, format, summaryId))
-  handle('copyProtocol', (id, summaryId) => copyProtocol(id, summaryId))
+  handle('exportProtocol', (id, format, summaryId, approved) =>
+    exportProtocol(id, format, summaryId, approved)
+  )
+  handle('copyProtocol', (id, summaryId, approved) => copyProtocol(id, summaryId, approved))
   handle('openFollowUpEmail', (meetingId, summaryId) => openFollowUpEmail(meetingId, summaryId))
 
   // ---- Calendar ----
-  handle('listCalendarEvents', () => calendar.listCalendarEvents())
-  handle('getCalendarSelection', () => calendar.getCalendarSelection())
-  handle('setCalendarMeetingRecorded', (event, recorded) =>
-    calendar.setCalendarMeetingRecorded(event, recorded)
+  handle('refreshCalendar', (mode) => calendar.refreshCalendar(mode))
+  handle('getAgendaPreview', (id, route) => getAgendaPreview(id, route))
+  handle('getInvitation', (id) => getInvitation(id))
+  handle('removeInvitation', (id) => removeInvitation(id))
+  handle('setCalendarDefaults', (key, scope, defaults) =>
+    calendar.setCalendarDefaults(key, scope, defaults)
   )
-  handle('setCalendarSeriesRecorded', (seriesId, recorded) =>
-    calendar.setCalendarSeriesRecorded(seriesId, recorded)
+  handle('getCalendarSnapshot', () => calendar.getCalendarSnapshot())
+  handle('setCalendarMeetingRecorded', (event, recorded, timing) =>
+    calendar.setCalendarMeetingRecorded(event, recorded, timing)
+  )
+  handle('setCalendarSeriesRecorded', (seriesId, recorded, timing) =>
+    calendar.setCalendarSeriesRecorded(seriesId, recorded, timing)
   )
   handle('getNextCalendarRecording', () => calendar.getNextCalendarRecording())
-  handle('keepCalendarRecording', () => calendar.keepCalendarRecording())
+  handle('confirmCalendarCall', (id, key) =>
+    settings.getSettings().detectCalls && !storage.isRecordingActive()
+      ? calendar.confirmCalendarCall(id, key)
+      : null
+  )
+  handle('keepCalendarRecording', (id) => calendar.keepCalendarRecording(id))
 
   // ---- Misc ----
   handle('openExternal', (url) => openExternalSafe(url))

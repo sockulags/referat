@@ -31,7 +31,7 @@ describe('whenNoRecording', () => {
   it('keeps already written audio and releases a failed recording without scheduling it', async () => {
     const { id } = createMeeting('Interrupted')
     await appendAudioChunk(id, new Uint8Array([1, 2, 3]).buffer)
-    await finishRecording(id, 12, 'interrupted')
+    await finishRecording(id, 12, [0], 'interrupted')
     expect(await settled(whenNoRecording())).toBe(true)
     expect(readMeta(id)).toMatchObject({
       status: 'error',

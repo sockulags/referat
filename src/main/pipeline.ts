@@ -1,5 +1,8 @@
 import { BrowserWindow } from 'electron'
-import type { PipelineProgressEvent } from '../shared/types'
+import type { MeetingSummary, PipelineProgressEvent } from '../shared/types'
+import { summaryRoute } from './agenda'
+import { summaryAgenda, waitForAutomaticAgenda } from './invitations'
+import { routesHash } from './mediaImport'
 import { IPC } from './ipc'
 import {
   addSummary,
@@ -26,7 +29,6 @@ import { applyGlossary, glossaryPromptBlock, termsForProject } from './glossary'
 import { getProject, projectPromptBlock } from './projects'
 import { transcribe } from './providers/transcription'
 import { summarize } from './providers/summary'
-import { speakerAttributedText } from './transcriptSpeakers'
 import { attributeBySource, MIC_FALLBACK_NAME } from './sourceAttribution'
 import { classifyError, UserFacingError } from './providers/shared'
 import type { ProjectOverviewResult, SummaryTemplate, Transcript } from '../shared/types'
@@ -40,6 +42,8 @@ import {
   CORRECTION_PROMPT,
   CHANGES_ONLY_PROMPT
 } from './summaryTemplates'
+import { numberedTranscript, readClaims, SOURCE_INSTRUCTIONS } from './evidence'
+import type { Evidence } from '../shared/evidence'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
 
 /**
@@ -50,6 +54,7 @@ type JobMode = 'full' | 'summarize' | 'add-summary'
 
 /** What an 'add-summary' job should produce. */
 interface SummaryRequest {
+  agendaApproval?: string
   templateId: string
   focus: string
 }
@@ -77,9 +82,13 @@ function emit(event: PipelineProgressEvent): void {
  * and must not start a concurrent run.
  */
 function jobKey(job: Job): string {
-  return [job.meetingId, job.mode, job.request?.templateId ?? '', job.request?.focus ?? ''].join(
-    '|'
-  )
+  return JSON.stringify([
+    job.meetingId,
+    job.mode,
+    job.request?.templateId,
+    job.request?.focus,
+    job.request?.agendaApproval
+  ])
 }
 
 export function enqueue(
@@ -174,6 +183,7 @@ async function runCorrection(meetingId: string): Promise<void> {
   if (!transcript || transcript.corrected || transcript.segments.length === 0) return
   const projectId = readMeta(meetingId)?.projectId
   try {
+    // Keep every chunk on the same endpoint even if settings change mid-pass.
     const config = getSummaryConfig('correction')
     const correct = (promptTemplate: string) => (lines: string) =>
       summarize(lines, config, {
@@ -226,58 +236,90 @@ async function generateSummaryText(
   meetingId: string,
   transcript: Transcript,
   template: SummaryTemplate,
-  focus: string
-): Promise<{ markdown: string; kind?: string }> {
-  // With speakers merged in, the prompt gets speaker-attributed text
-  // ("Anna: …"); without speakers this is exactly transcript.text.
-  const answer = await summarize(speakerAttributedText(transcript), getSummaryConfig(), {
-    promptTemplate: template.promptTemplate,
-    glossary: glossaryPromptBlock(termsForProject(readMeta(meetingId)?.projectId)),
-    project: projectPromptBlock(getProject(readMeta(meetingId)?.projectId)),
+  focus: string,
+  useAgenda?: 'automatic' | { approval: string }
+): Promise<{ markdown: string; kind?: string; evidence: Evidence; agendaUsed?: boolean }> {
+  if (useAgenda === 'automatic') await waitForAutomaticAgenda(meetingId)
+  const meta = readMeta(meetingId)
+  if (!meta) throw new UserFacingError('Mötet finns inte längre')
+  const config = getSummaryConfig()
+  let agenda: string | undefined
+  if (useAgenda === 'automatic') agenda = summaryAgenda(meetingId, summaryRoute(config))
+  else if (useAgenda) {
+    agenda = summaryAgenda(meetingId, summaryRoute(config), useAgenda.approval)
+    if (!agenda)
+      throw new UserFacingError(
+        'Dagordningen eller AI-tjänsten har ändrats. Granska valet på nytt.'
+      )
+  }
+  const answer = await summarize(numberedTranscript(transcript), config, {
+    promptTemplate: SOURCE_INSTRUCTIONS + '\n\n' + template.promptTemplate,
+    glossary: glossaryPromptBlock(termsForProject(meta.projectId)),
+    project: projectPromptBlock(getProject(meta.projectId)),
+    agenda,
     focus
   })
-  const { markdown, kind } =
+  if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte längre')
+  const { markdown: raw, kind } =
     template.id === AUTOMATIC_TEMPLATE_ID ? splitSummaryKind(answer) : { markdown: answer }
+  const { markdown, evidence } = readClaims(meetingId, transcript, raw)
   if (!markdown.trim()) {
     throw new UserFacingError(
       'Modellen gav ett tomt svar. Prova en annan modell i inställningarna — resonerande modeller fungerar ofta sämre för protokoll.'
     )
   }
-  return { markdown, kind }
+  return { markdown, kind, evidence, ...(agenda ? { agendaUsed: true } : {}) }
 }
 
 /**
- * Redo every summary the meeting already has, in place. After a speaker rename
- * or a glossary edit they are all equally stale, so updating only one of them
- * would leave the rest quietly wrong. A meeting with no summaries yet — the
- * normal first run — gets one from the template chosen when recording started.
+ * Refresh generated summaries, preserving manual versions and saved answers.
+ * The first pass uses the template chosen when recording started.
  */
-async function runSummaries(meetingId: string, transcript: Transcript): Promise<void> {
+async function runSummaries(
+  meetingId: string,
+  transcript: Transcript,
+  firstPass: boolean
+): Promise<void> {
   // A saved answer has no template to redo it from, so it stays as it is.
   const existing = listSummaries(meetingId).filter((s) => s.templateId !== ANSWER_TEMPLATE_ID)
   if (existing.length === 0) {
     const template = getSummaryTemplate(readMeta(meetingId)?.templateId)
-    const { markdown, kind } = await generateSummaryText(meetingId, transcript, template, '')
+    const result = await generateSummaryText(
+      meetingId,
+      transcript,
+      template,
+      '',
+      firstPass ? 'automatic' : undefined
+    )
     addSummary(meetingId, {
       templateId: template.id,
       templateName: template.name,
       focus: '',
-      kind,
-      markdown
+      ...result
     })
     return
   }
+  // A refresh never reuses an invitation. Keep a single ordinary copy
+  // alongside protected versions with the same template and focus.
+  const protectedVersion = (s: MeetingSummary): boolean =>
+    !s.evidence || !!s.edited || !!s.manual || !!s.agendaUsed
+  const key = (s: MeetingSummary): string => JSON.stringify([s.templateId, s.focus])
+  const copies = new Set(existing.filter((s) => !protectedVersion(s)).map(key))
   for (const summary of existing) {
+    if (protectedVersion(summary)) {
+      if (copies.has(key(summary))) continue
+      copies.add(key(summary))
+    }
     // The template may have been renamed, edited or deleted since; falling back
     // to the default beats refusing to refresh the summary at all.
     const template = getSummaryTemplate(summary.templateId)
-    const { markdown, kind } = await generateSummaryText(
+    const { markdown, kind, evidence } = await generateSummaryText(
       meetingId,
       transcript,
       template,
       summary.focus
     )
-    updateSummaryMarkdown(meetingId, summary.id, markdown, kind)
+    updateSummaryMarkdown(meetingId, summary.id, markdown, kind, evidence)
   }
 }
 
@@ -293,18 +335,18 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
     const transcript = readTranscript(meetingId)
     if (!transcript) throw new UserFacingError('Transkript saknas — kan inte sammanfatta')
     const template = getSummaryTemplate(request.templateId)
-    const { markdown, kind } = await generateSummaryText(
+    const result = await generateSummaryText(
       meetingId,
       transcript,
       template,
-      request.focus
+      request.focus,
+      request.agendaApproval ? { approval: request.agendaApproval } : undefined
     )
     addSummary(meetingId, {
       templateId: template.id,
       templateName: template.name,
       focus: request.focus,
-      kind,
-      markdown
+      ...result
     })
   } catch (err) {
     const { message, detail } = classifyError(err)
@@ -316,6 +358,11 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
   emit({ meetingId, status: 'done' })
 }
 
+/**
+ * Take the action items from a new transcript. Later summaries keep the ones
+ * there are, because the user edits them by hand. A failure is a warning: the
+ * protocol is there, and the meeting view offers to try again.
+ */
 async function runActionItems(meetingId: string): Promise<void> {
   if (!needsActionItems(meetingId)) return
   try {
@@ -331,7 +378,37 @@ async function runActionItems(meetingId: string): Promise<void> {
 
 async function runJob(job: Job): Promise<void> {
   const { meetingId, mode } = job
-  if (!readMeta(meetingId)) return // deleted meanwhile
+  const original = readMeta(meetingId)
+  if (!original) return // deleted meanwhile
+
+  // Imports can be queued for hours or recovered on another day. Check
+  // before each automatic provider step, including after an awaited call.
+  const approved = original.imported?.routesHash
+  const mayContinue = (step: 'transcribe' | 'summarize'): boolean => {
+    if (!approved) return true
+    if (!readMeta(meetingId)) return false
+    if (approved === routesHash()) return true
+    fail(
+      meetingId,
+      step,
+      new UserFacingError(
+        'Tjänsterna för importen har ändrats. Välj Försök igen för att granska dem.'
+      )
+    )
+    return false
+  }
+  if (!mayContinue(mode === 'full' ? 'transcribe' : 'summarize')) return
+
+  if (original.imported && mode === 'full' && !audioSegmentPaths(meetingId).length) {
+    fail(
+      meetingId,
+      'transcribe',
+      new UserFacingError(
+        'Den lokala ljudkopian är ofullständig. Återställ den eller importera originalet på nytt.'
+      )
+    )
+    return
+  }
 
   if (mode === 'add-summary') {
     if (job.request) await runAddSummary(meetingId, job.request)
@@ -340,11 +417,7 @@ async function runJob(job: Job): Promise<void> {
 
   if (mode === 'full') {
     // A fresh run must not show last run's warning next to the new result.
-    updateMeta(meetingId, { warning: undefined })
-  }
-
-  if (mode === 'full') {
-    updateMeta(meetingId, { status: 'transcribing' })
+    updateMeta(meetingId, { warning: undefined, status: 'transcribing' })
     emit({ meetingId, status: 'transcribing' })
     try {
       const meta = readMeta(meetingId)
@@ -352,6 +425,7 @@ async function runJob(job: Job): Promise<void> {
       const transcript =
         job.live ??
         (await transcribe(audioSegmentPaths(meetingId), config, meta?.durationSec ?? 0, {
+          recordingStartsSec: meta?.recordingStartsSec,
           beforeSegment: yieldsToLiveTranscription(config) ? whenNoRecording : undefined
         }))
       applySourceAttribution(meetingId, transcript)
@@ -366,7 +440,9 @@ async function runJob(job: Job): Promise<void> {
   updateMeta(meetingId, { status: 'summarizing' })
   emit({ meetingId, status: 'summarizing' })
 
+  if (!mayContinue('summarize')) return
   await runCorrection(meetingId)
+  if (!mayContinue('summarize')) return
 
   // Correct misheard terms before summarizing. This also runs for a plain
   // re-summarize, so editing the glossary and pressing "update protocol" is
@@ -376,16 +452,19 @@ async function runJob(job: Job): Promise<void> {
   try {
     const transcript = readTranscript(meetingId)
     if (!transcript) throw new Error('Transkript saknas — kan inte sammanfatta')
+    // A retry or interrupted job must not replay a previous agenda approval.
+    const firstPass = mode === 'full' && original.status === 'recorded' && !original.imported
     const { backend } = getSummaryConfig()
     if (backend === 'codex' || backend === 'claude') {
       const [summary, actions] = await Promise.allSettled([
-        runSummaries(meetingId, transcript),
+        runSummaries(meetingId, transcript, firstPass),
         runActionItems(meetingId)
       ])
       if (summary.status === 'rejected') throw summary.reason
       if (actions.status === 'rejected') throw actions.reason
     } else {
-      await runSummaries(meetingId, transcript)
+      await runSummaries(meetingId, transcript, firstPass)
+      if (!mayContinue('summarize')) return
       await runActionItems(meetingId)
     }
   } catch (err) {
@@ -394,7 +473,7 @@ async function runJob(job: Job): Promise<void> {
   }
 
   // Clear any previous error and mark done.
-  updateMeta(meetingId, { status: 'done', error: undefined })
+  updateMeta(meetingId, { status: 'done', error: undefined, ...(approved ? { imported: {} } : {}) })
   emit({ meetingId, status: 'done' })
 }
 
@@ -416,10 +495,16 @@ export function resummarize(id: string): void {
  * Queue one more summary of an already-transcribed meeting. `focus` narrows it
  * to part of the meeting; '' summarizes the whole thing.
  */
-export function generateSummary(id: string, templateId: string, focus: string): void {
+export function generateSummary(
+  id: string,
+  templateId: string,
+  focus: string,
+  agendaApproval?: string
+): void {
   const meta = readMeta(id)
   if (!meta) return
-  if (hasTranscript(id)) enqueue(id, 'add-summary', { templateId, focus: focus.trim() })
+  if (hasTranscript(id))
+    enqueue(id, 'add-summary', { templateId, focus: focus.trim(), agendaApproval })
 }
 
 /** On app start: resume interrupted jobs and fail crashed recordings. */

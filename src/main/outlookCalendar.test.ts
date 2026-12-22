@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { eventsFromOutlookJson } from './outlookCalendar'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_CALENDAR_FIELDS, EMPTY_SELECTION } from '../shared/calendar'
+import {
+  eventsFromOutlookJson,
+  invitationFields,
+  readOutlookCalendar,
+  readOutlookInvitation,
+  titlePolicy
+} from './outlookCalendar'
 
 // Shaped like the PowerShell script's ConvertTo-Json output.
 function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -78,5 +88,61 @@ describe('eventsFromOutlookJson', () => {
       row({ id: 'A' })
     ])
     expect(eventsFromOutlookJson(json).map((e) => e.seriesId)).toEqual(['A', 'B'])
+  })
+})
+
+describe('selective Outlook reads', () => {
+  const fields = { ...DEFAULT_CALENDAR_FIELDS, participants: true, agenda: true }
+  it('passes only title exclusions and overrides to calendar polling', () => {
+    expect(
+      titlePolicy({
+        ...EMPTY_SELECTION,
+        seriesDefaults: { first: { ...fields, title: false }, second: fields },
+        occurrenceDefaults: { hide: { ...fields, title: false }, show: fields }
+      })
+    ).toEqual({ hiddenSeries: ['first'], hidden: ['hide'], visible: ['show'] })
+  })
+
+  it('reads only opted-in fields on the exact occurrence and rejects a later cancellation', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'referat-outlook-'))
+    const path = join(dir, 'fixture.json')
+    vi.stubEnv('REFERAT_CALENDAR_FIXTURE', path)
+    try {
+      const data = [
+        row({ start: '2026-10-25T09:00:00Z', participants: ['Fel person'], agenda: 'Fel dag' }),
+        row({ participants: ['  Anna ', null, '', 'Anne'], agenda: ' Planering för hösten ' })
+      ]
+      writeFileSync(path, JSON.stringify(data))
+      const event = eventsFromOutlookJson(JSON.stringify(data))[1]
+      const schedule = await readOutlookCalendar(false, {
+        ...EMPTY_SELECTION,
+        seriesDefaults: { [event.seriesId]: { ...fields, title: false } }
+      })
+      expect(schedule).toMatchObject({ status: 'ok', events: [{ subject: '' }, { subject: '' }] })
+      expect(JSON.stringify(schedule)).not.toMatch(/Styrgrupp|Anna|hösten|Fel person/)
+      expect(await readOutlookInvitation(event, DEFAULT_CALENDAR_FIELDS)).toEqual({})
+      expect(await readOutlookInvitation(event, { ...fields, agenda: false })).toEqual({
+        participants: ['Anna', 'Anne']
+      })
+      expect(await readOutlookInvitation(event, { ...fields, participants: false })).toEqual({
+        agenda: 'Planering för hösten'
+      })
+      writeFileSync(path, JSON.stringify([data[0], { ...data[1], meetingStatus: 5 }]))
+      expect(await readOutlookInvitation(event, fields)).toEqual({ participants: [], agenda: '' })
+      writeFileSync(path, 'bad data')
+      expect(await readOutlookInvitation(event, fields)).toEqual({ participants: [], agenda: '' })
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  it('bounds large invitations and indicates incomplete content', () => {
+    const result = invitationFields(
+      { agenda: 'a'.repeat(22000), participants: Array(250).fill('Namn') },
+      fields
+    )
+    expect(result.truncated).toBe(true)
+    expect(result.agenda?.length).toBe(20000)
+    expect(result.participants).toHaveLength(200)
   })
 })

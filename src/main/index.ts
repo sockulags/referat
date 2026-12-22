@@ -20,12 +20,19 @@ import {
   updateLocalAiComponents
 } from './localAiComponents'
 import { openExternalSafe } from './security'
+import { clearInterruptedImports } from './mediaImport'
 import { recoverPipeline } from './pipeline'
 import { activeRecordingIds, isRecordingActive } from './storage'
 import { getSettings } from './settings'
 import { startedHidden } from './background'
 import { watchCalls } from './callDetection'
-import { keepCalendarRecording, setCalendarMeetingRecorded, watchCalendar } from './calendar'
+import {
+  observeCalendarCalls,
+  getCalendarSnapshot,
+  keepCalendarRecording,
+  setCalendarMeetingRecorded,
+  watchCalendar
+} from './calendar'
 import type {
   CalendarEvent,
   CalendarRecordingEnd,
@@ -93,12 +100,13 @@ const CALL_TITLES: Record<CallApp, string> = {
  * up with the offer.
  */
 function announceCall(callApp: CallApp): void {
+  if (getCalendarSnapshot()?.offer?.app === callApp) return
   mainWindow?.webContents.send(IPC.callDetected, { app: callApp, active: true })
   const inFront = mainWindow?.isVisible() && mainWindow.isFocused()
   if (inFront || !Notification.isSupported()) return
   const notification = new Notification({
     title: CALL_TITLES[callApp],
-    body: 'Klicka för att spela in det med referat.'
+    body: 'På Hem kan du starta en inspelning manuellt.'
   })
   notification.on('click', () => restoreWindow())
   notification.show()
@@ -162,6 +170,21 @@ function remindCalendarMeeting(event: CalendarEvent): void {
 /** Passes on what to do now that a calendar recording's meeting is over, and asks with a notification. */
 function endCalendarRecording(e: CalendarRecordingEnd): void {
   mainWindow?.webContents.send(IPC.calendarRecordingEnd, e)
+  if (e.state === 'stop' && e.callEnded) {
+    showNotification({
+      title: 'Inspelningen stoppades',
+      body: 'Samtalet använder inte längre mikrofonen.'
+    })
+  }
+  if (e.state === 'overtime' || e.state === 'uncertain') {
+    showNotification({
+      title: 'Inspelningen fortsätter',
+      body:
+        e.state === 'overtime'
+          ? 'Kalendertiden är slut. Inspelningen följer fortfarande samtalet.'
+          : 'Det går inte att följa samtalet just nu. Kontrollera inspelningen i referat.'
+    })
+  }
   if (e.state !== 'ask') return
   showNotification(
     {
@@ -173,11 +196,18 @@ function endCalendarRecording(e: CalendarRecordingEnd): void {
       ]
     },
     (index) => {
+      if (!activeRecordingIds().includes(e.meetingId)) return
       if (index === 0) {
-        mainWindow?.webContents.send(IPC.calendarRecordingEnd, { state: 'stop' })
+        mainWindow?.webContents.send(IPC.calendarRecordingEnd, {
+          state: 'stop',
+          meetingId: e.meetingId
+        })
       } else {
-        keepCalendarRecording()
-        mainWindow?.webContents.send(IPC.calendarRecordingEnd, { state: 'kept' })
+        keepCalendarRecording(e.meetingId)
+        mainWindow?.webContents.send(IPC.calendarRecordingEnd, {
+          state: 'kept',
+          meetingId: e.meetingId
+        })
       }
     }
   )
@@ -305,26 +335,37 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   handleMediaRequests()
   ensureTray()
+  clearInterruptedImports()
   recoverPipeline()
 
   createWindow()
 
-  // Toast action: flip isQuitting first so the hide-to-tray close handler does
-  // not swallow the restart, then quit and install the staged update.
-  ipcMain.handle(IPC.installUpdateNow, () => {
-    isQuitting = true
-    installUpdateNow()
-  })
+  // before-quit sets isQuitting only if the verified update starts a restart.
+  ipcMain.handle(IPC.installUpdateNow, installUpdateNow)
 
+  // An isolated development walkthrough must never inspect real microphone use.
+  const callFixture =
+    !app.isPackaged && process.env.REFERAT_USER_DATA ? process.env.REFERAT_CALL_FIXTURE : undefined
   watchCalls({
+    fixture: callFixture,
     enabled: () => getSettings().detectCalls,
     recording: isRecordingActive,
+    onSample: (calls) => {
+      const offer = observeCalendarCalls(calls, activeRecordingIds(), endCalendarRecording)
+      if (offer && !mainWindow?.isFocused()) {
+        showNotification({
+          title: 'Bekräfta kalendermöte',
+          body: 'Kontrollera mötet på Hem eller i Kalender innan du spelar in.'
+        })
+      }
+    },
     onStart: (callApp) => announceCall(callApp),
     onEnd: (callApp) =>
       mainWindow?.webContents.send(IPC.callDetected, { app: callApp, active: false })
   })
 
   watchCalendar({
+    testing: !!callFixture,
     recording: isRecordingActive,
     activeRecordingIds,
     onDue: recordCalendarMeeting,

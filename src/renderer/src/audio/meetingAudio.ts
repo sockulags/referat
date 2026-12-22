@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MeetingDetail } from '../../../shared/types'
+import { validStarts } from '../../../shared/recordingTime'
 import { SEGMENT_SEC } from './recorder'
 
 export interface MeetingAudio {
@@ -27,7 +28,7 @@ export interface MeetingAudio {
  * seconds off late in a long meeting.
  */
 export function segmentStarts(stored: number[] | undefined, segmentCount: number): number[] {
-  if (stored && stored.length === segmentCount) return stored
+  if (validStarts(stored, segmentCount)) return stored
   return Array.from({ length: segmentCount }, (_, i) => i * SEGMENT_SEC)
 }
 
@@ -45,10 +46,10 @@ function segmentUrl(meetingId: string, index: number): string {
 export function useMeetingAudio(meeting: MeetingDetail | null): MeetingAudio {
   const meetingId = meeting?.id ?? ''
   const count = meeting?.audioSegments ?? 0
-  const stored = meeting?.transcript?.segmentStartsSec
+  const stored = meeting?.recordingStartsSec ?? meeting?.transcript?.segmentStartsSec
   // Keyed on the values: every reload of the meeting brings a new transcript
   // object, and recreating the element would stop playback mid-sentence.
-  const storedKey = stored?.join(',') ?? ''
+  const storedKey = Array.isArray(stored) ? stored.join(',') : ''
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const starts = useMemo(() => segmentStarts(stored, count), [storedKey, count])
   const startsRef = useRef(starts)

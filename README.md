@@ -94,17 +94,38 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 ## Features
 
 - Microphone and Windows WASAPI loopback recording
+- **Dagens möten** on Home lists today's classic Outlook meetings. Schedule
+  recording by time or choose **Bekräfta samtal** for supported Teams and Zoom
+  desktop calls. Choose per meeting on Home or per series in
+  [Calendar](wiki-content/Configuration.md#calendar-recordings).
+- **Serieval** sets the project, minutes template and invitation fields for a
+  series. Override a single occurrence with **Mötesval**. Invitee lists stay
+  local. Separately opt in to using the agenda to structure the first summary
+  or preview it for one **Ny sammanfattning**. The minutes and exports note
+  when the selected provider received this background.
+- **Importera inspelning** on Home previews WAV, MP3 and MP4 files, the meeting date,
+  project, template and processing destinations. Playback and retries use a local audio
+  copy. The original stays untouched.
 - Swedish and multilingual transcription through configurable providers
 - Live text while recording, as a preview of the transcript
+- Private bookmarks (Ctrl+B) and short notes (Ctrl+N) in the recording window. Jump
+  back to the audio, attach a nearby transcript excerpt locally and choose which text
+  to include in a minutes draft.
 - Projects that group meetings, with their own default template, glossary terms, background
   for the summary model and an overview across all their meetings
 - Automatic "me and everyone else" labels whenever system audio is recorded
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
+- **Granska källor** in new minutes and single-meeting answers. Compare decisions, figures
+  and action items with transcript excerpts and play them when reliable timing and audio
+  are available. An excerpt can still contradict the AI's interpretation.
 - Separate model and reasoning settings for rewriting and summaries through Codex or Claude.
   On Windows x64, referat bundles Codex and downloads the matching Claude runtime on demand.
   Sign in with your account. No separate CLI installation is required.
-- Markdown and `.docx` export, plus clipboard copy
+- Edit minutes by section, lock approved wording, keep private comments and restore
+  earlier versions locally. Compare an optional AI rewrite of selected text before saving.
+- Preview and approve Markdown, Word and clipboard exports with corrected action items.
+  [Editing and review guide in Swedish](docs/kallor.md)
 - Provider connection tests in the app
 - Crash recovery and per-step retry
 - Automatic update support
@@ -118,9 +139,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 
 Download the Windows installer from the [latest release](https://github.com/sockulags/referat/releases/latest).
 
-The installer is not currently code-signed, so Windows SmartScreen may show a warning on
-first launch. The [installation guide](https://github.com/sockulags/referat/wiki/Installation)
-explains the limitation and the exact steps. Windows 10 and 11 are supported.
+Windows 10 and 11 are supported. Older packages may be unsigned or self-signed.
+Check the [installation guide](wiki-content/Installation.md) for publisher and
+timestamp verification. SmartScreen can warn even when a signature is valid.
 
 <p align="center">
   <img src="docs/screenshots/onboarding.png" alt="referat onboarding explaining local and configurable AI processing" width="720">
@@ -186,6 +207,9 @@ npm test
 npm run build:win
 ```
 
+The Swedish [evidence and evaluation guide](docs/kallor.md) covers offline tests and
+the separate, opt-in `npm run eval:sv` provider evaluation.
+
 Built with Electron, React 19, TypeScript, Tailwind CSS, Zustand, and Vitest.
 
 ## Project status
@@ -197,3 +221,7 @@ planned work are kept in the public [roadmap](https://github.com/sockulags/refer
 ## License
 
 [MIT](LICENSE) © Lucas Skog
+
+File import uses [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8)
+under [MPL 2.0](https://mozilla.org/MPL/2.0/). The [published package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz)
+includes its unmodified source.

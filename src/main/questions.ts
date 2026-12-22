@@ -20,7 +20,8 @@ import { getSummaryConfig, type SummaryConfig } from './settings'
 import { askSummaryProvider, openSummaryAgent, userFacingAgentError } from './providers/summary'
 import { AgentError, TEXT_ONLY_INSTRUCTIONS, type AgentSession } from './providers/agent'
 import { UserFacingError } from './providers/shared'
-import { meetingDateText, timestampedTranscript } from './actionItems'
+import { numberedTranscript, readClaims, SOURCE_INSTRUCTIONS } from './evidence'
+import { meetingDateText } from './actionItems'
 import { ANSWER_TEMPLATE_ID } from './summaryTemplates'
 
 /** A first turn carries the whole transcript; give it time. */
@@ -30,18 +31,19 @@ const SESSION_IDLE_MS = 10 * 60_000
 /** A summary named after a long question gets its start. */
 const MAX_SUMMARY_NAME = 80
 
-const QUESTION_INTRO = `Du svarar på frågor om en inspelning utifrån transkriptet nedan. Varje rad börjar med en tidsstämpel [mm:ss].
+const QUESTION_INTRO = `Du svarar på frågor om en inspelning utifrån transkriptet nedan. Varje rad börjar med sitt nummer.
 
 - Svara kort och sakligt på svenska, i markdown.
-- Ange ungefär var i inspelningen det sades, med tidsstämpeln, till exempel "(runt 12:30)".
+- Vid motstridiga besked, redovisa båda. Tidigare svar är inte källor.
 - Togs det inte upp i inspelningen, säg att det inte nämndes. Gissa inte och svara inte med något annat i stället.`
 
 /** What every new session or HTTP call gets: the instructions and the transcript. */
 export function questionMaterial(meta: MeetingMeta, transcript: Transcript): string {
   return [
     QUESTION_INTRO,
+    SOURCE_INSTRUCTIONS,
     `Inspelning: ${meta.title}, ${meetingDateText(meta.createdAt)}`,
-    `Transkript:\n${timestampedTranscript(transcript)}`
+    `Transkript:\n${numberedTranscript(transcript)}`
   ].join('\n\n')
 }
 
@@ -109,7 +111,7 @@ async function turn(
     timeoutMs: QUESTION_TIMEOUT_MS,
     onDelta: (delta) => {
       text += delta
-      onText(text)
+      onText(text.replace(/ *\[\[[^\]\n]*(?:\]\]|\]?$)/g, ''))
     }
   })
   // A session closed or replaced meanwhile is not kept alive, and never closes another.
@@ -192,13 +194,14 @@ export async function askQuestion(
             asked,
             onText
           )
-    if (!answer.trim()) {
+    const { markdown, evidence } = readClaims(meetingId, transcript, answer.trim())
+    if (!markdown.trim()) {
       // The session saw a question that is not stored; start the next one afresh.
       closeQuestionSession(meetingId)
       throw new UserFacingError('Modellen gav ett tomt svar')
     }
     if (!readMeta(meetingId)) throw new UserFacingError('Mötet finns inte längre')
-    return addQuestion(meetingId, asked, answer.trim())
+    return addQuestion(meetingId, asked, markdown, evidence)
   } finally {
     asking = false
   }
@@ -224,6 +227,7 @@ export function saveAnswerAsSummary(meetingId: string, questionId: string): Meet
     templateId: ANSWER_TEMPLATE_ID,
     templateName: answerSummaryName(saved.question),
     focus: '',
+    evidence: saved.evidence,
     markdown: saved.answer
   })
   return markQuestionSaved(meetingId, questionId, summary.id) ?? saved

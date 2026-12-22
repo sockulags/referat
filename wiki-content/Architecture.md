@@ -18,7 +18,7 @@ referat follows Electron's standard main/renderer separation.
 
 - Window and tray lifecycle, and IPC registration.
 - **Storage** — one folder per meeting under `app.getPath('userData')/meetings/`.
-- **Pipeline runner** — a queue that transcribes, optionally identifies speakers, then
+- **Pipeline runner** — a queue that transcribes, labels audio sources, then
   summarizes, one meeting at a time, with status persisted to disk.
 - **Provider clients** (`src/main/providers/`) — `fetch`-based clients for
   OpenAI-compatible transcription, OpenAI-compatible chat completions, Anthropic
@@ -64,12 +64,17 @@ The folder listing _is_ the index — there is no database. Each meeting is one 
 ```
 %APPDATA%\referat\meetings\<id>\
   meta.json         status, title, createdAt, durationSec, error
+  private-notes.json   private bookmarks, notes and selected transcript references
   audio.webm        first ~10-min segment
   audio-1.webm      subsequent segments (audio-2.webm, ...)
   transcript.json   language + timestamped segments + full text
   summaries.json    template, focus and date for each summary
   protocol-<template>.md   one finished summary (Markdown)
+  minutes-<hash>.json      saved sections, locks, private comments and versions after editing
 ```
+
+Use the export buttons to share a document. Copying an entire meeting folder also copies
+the private notes and history, which are stored in plain text on this computer.
 
 Meeting ids are timestamp-based with a random suffix (`YYYYMMDDhhmmss-<rand>`), so they sort
 chronologically. `meta.json` is written **atomically** (write a temp file, then rename) so a
@@ -80,8 +85,16 @@ crash mid-write can't truncate it and make the meeting vanish from the index.
 - **Segmented recording.** The recorder rotates to a fresh `MediaRecorder` every 10 minutes.
   Each segment is independently decodable and stays under provider upload caps (OpenAI
   rejects files over 25 MB). At transcription time the segments are processed in order and
-  concatenated, offsetting each segment's timestamps by the cumulative duration.
-- **Sequential pipeline.** The app runs `transcribe →
+  concatenated. New recordings use file starts measured on a clock that excludes pauses.
+  The timer, live text, bookmarks and playback use the same timeline.
+- **Imported recordings.** The sandboxed renderer reads ranges from a selected
+  WAV, MP3 or MP4 with Mediabunny. Only the primary track is converted to
+  WebM/Opus locally, in independently playable parts with measured timestamps.
+  The main process stages the parts under `meetings/.import-<id>`. A rename
+  publishes a complete meeting as `recorded`. Startup removes abandoned
+  staging directories. A digest of approved destinations guards automatic
+  processing and recovery until the first successful run.
+- **Sequential pipeline.** A single-flight queue runs `transcribe →
 summarize` for one meeting at a time. Status transitions
   (`recording → recorded → transcribing → summarizing → done`, or `error`) are
   persisted to `meta.json` and broadcast to the interface.

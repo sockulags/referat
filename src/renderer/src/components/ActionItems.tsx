@@ -1,5 +1,6 @@
-import type { JSX } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { ClaimDetails } from './ReviewText'
+import type { JSX, Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { ActionItem, MeetingDetail } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
@@ -24,10 +25,12 @@ const inputClass =
  * the meeting while the user types does not reset what they typed.
  */
 export function ActionItems({
+  ref,
   meeting,
   onChanged,
   onPlayFrom
 }: {
+  ref?: Ref<{ flush: () => Promise<boolean> }>
   meeting: MeetingDetail
   onChanged: () => Promise<void>
   onPlayFrom?: (sec: number) => void
@@ -40,22 +43,27 @@ export function ActionItems({
   const meetingId = meeting.id
 
   /** Save what is waiting, now. Resolves false when saving failed. */
+  const lastSave = useRef(Promise.resolve(true))
   const flush = useRef(async (): Promise<boolean> => true)
   useEffect(() => {
     flush.current = async (): Promise<boolean> => {
       const job = pending.current
-      if (!job) return true
+      if (!job) return lastSave.current
       clearTimeout(job.timer)
       pending.current = null
-      try {
-        await window.api.updateActionItems(meetingId, job.items)
-        return true
-      } catch {
-        toast(strings.meeting.actionItemsSaveFailed, 'error')
-        return false
-      }
+      lastSave.current = lastSave.current.then(async () => {
+        try {
+          await window.api.updateActionItems(meetingId, job.items)
+          return true
+        } catch {
+          toast(strings.meeting.actionItemsSaveFailed, 'error')
+          return false
+        }
+      })
+      return lastSave.current
     }
   }, [meetingId, toast])
+  useImperativeHandle(ref, () => ({ flush: () => flush.current() }), [])
   // Leaving the meeting must not drop the last few keystrokes.
   useEffect(() => () => void flush.current(), [])
 
@@ -68,7 +76,9 @@ export function ActionItems({
     pending.current = { items: next, timer: setTimeout(() => void flush.current(), SAVE_DELAY_MS) }
   }
   const update = (id: string, patch: Partial<ActionItem>): void =>
-    change((draft ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item)))
+    change(
+      (draft ?? []).map((item) => (item.id === id ? { ...item, ...patch, edited: true } : item))
+    )
   const remove = (id: string): void => change((draft ?? []).filter((item) => item.id !== id))
   const add = (): void => {
     const item: ActionItem = { id: crypto.randomUUID(), text: '', owner: '', due: '' }
@@ -150,6 +160,7 @@ export function ActionItems({
                   <ActionItemRow
                     key={item.id}
                     item={item}
+                    meeting={meeting}
                     peopleListId={peopleListId}
                     autoFocus={item.id === focusId}
                     onChange={(patch) => update(item.id, patch)}
@@ -182,6 +193,7 @@ export function ActionItems({
 
 function ActionItemRow({
   item,
+  meeting,
   peopleListId,
   autoFocus,
   onChange,
@@ -189,6 +201,7 @@ function ActionItemRow({
   onPlayFrom
 }: {
   item: ActionItem
+  meeting: MeetingDetail
   peopleListId: string
   autoFocus: boolean
   onChange: (patch: Partial<ActionItem>) => void
@@ -231,22 +244,19 @@ function ActionItemRow({
           aria-label={strings.meeting.actionItemDueLabel}
           className={`${inputClass} w-40`}
         />
-        {item.atSec !== undefined &&
-          (onPlayFrom ? (
-            <button
-              type="button"
-              onClick={() => onPlayFrom(item.atSec ?? 0)}
-              aria-label={strings.meeting.playFrom(formatTimestamp(item.atSec))}
-              className="tabular-nums text-accent underline-offset-2 hover:underline rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {strings.meeting.actionItemAt(formatTimestamp(item.atSec))}
-            </button>
-          ) : (
-            <span className="tabular-nums">
-              {strings.meeting.actionItemAt(formatTimestamp(item.atSec))}
-            </span>
-          ))}
+        {item.atSec !== undefined && !item.evidence && (
+          <span>
+            {strings.evidence.approximate} {formatTimestamp(item.atSec)}
+          </span>
+        )}
       </div>
+      <ClaimDetails
+        meeting={meeting}
+        evidence={item.evidence}
+        edited={item.edited}
+        claim={item.evidence?.claims[0]}
+        onPlayFrom={onPlayFrom}
+      />
     </li>
   )
 }

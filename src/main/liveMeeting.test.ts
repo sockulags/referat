@@ -52,7 +52,12 @@ describe('live meeting', () => {
     expect(notify).toHaveBeenCalledWith({ kind: 'partial', meetingId: 'm', text: 'He', behind: 1 })
     expect(append).not.toHaveBeenCalled()
     session.event(phrase)
-    expect(append).toHaveBeenCalledWith('m', { startSec: 0, endSec: 1, text: 'Hej' })
+    expect(append).toHaveBeenCalledWith('m', {
+      startSec: 0,
+      endSec: 1,
+      timed: true,
+      text: 'Hej'
+    })
     send.mockImplementationOnce(async () => {
       session.event({ ...phrase, start: 1, end: 2, text: 'då' })
       return { stopped: true, duration_s: 2 }
@@ -61,8 +66,8 @@ describe('live meeting', () => {
       language: 'sv',
       text: 'Hej då',
       segments: [
-        { startSec: 0, endSec: 1, text: 'Hej' },
-        { startSec: 1, endSec: 2, text: 'då' }
+        { startSec: 0, endSec: 1, timed: true, text: 'Hej' },
+        { startSec: 1, endSec: 2, timed: true, text: 'då' }
       ]
     })
   })

@@ -1,3 +1,4 @@
+// Attribute speech to an audio input using recorded levels.
 import type { Transcript, TranscriptSegment } from '../shared/types'
 import type { LevelEnvelope } from '../shared/levels'
 import { levelToDb } from '../shared/levels'
@@ -69,6 +70,7 @@ function labelSources(seg: TranscriptSegment, envelope: LevelEnvelope): Transcri
       for (const [i, [start, end]] of times.entries()) {
         const token = {
           text: words[i],
+          ...(seg.timed ? { timed: true } : {}),
           startSec: Math.max(seg.startSec, start),
           endSec: Math.min(seg.endSec, end)
         }
@@ -107,6 +109,7 @@ export function attributeBySource(
   if (envelope.mic.length === 0 || envelope.system.length === 0) return transcript
   if (!(envelope.rate > 0)) return transcript
   if (transcript.segments.length === 0) return transcript
+  // Keep labels saved by earlier versions.
   if (transcript.segments.some((seg) => seg.speaker)) return transcript
 
   const segments = transcript.segments.flatMap((seg) => labelSources(seg, envelope))

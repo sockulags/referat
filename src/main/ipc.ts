@@ -5,6 +5,10 @@ import type { RendererApi } from '../shared/types'
 
 export const IPC = {
   // Meetings
+  beginImport: 'import:begin',
+  writeImportSegment: 'import:segment',
+  finishImport: 'import:finish',
+  cancelImport: 'import:cancel',
   listMeetings: 'meetings:list',
   getMeeting: 'meetings:get',
   deleteMeeting: 'meetings:delete',
@@ -15,6 +19,10 @@ export const IPC = {
   feedMeeting: 'recording:feed',
   meetingLive: 'recording:live',
   resummarize: 'pipeline:resummarize',
+  openMinutes: 'minutes:open',
+  saveMinutes: 'minutes:save',
+  rewriteMinutes: 'minutes:rewrite',
+  previewProtocol: 'export:preview',
   generateSummary: 'summaries:generate',
   deleteSummary: 'summaries:delete',
   listQuestions: 'questions:list',
@@ -46,6 +54,10 @@ export const IPC = {
   copyProjectSummary: 'projects:copy-summary',
 
   // Recording
+  addRecordingNote: 'recording:add-note',
+  listRecordingNotes: 'recording:list-notes',
+  setNoteExcerpt: 'recording:note-excerpt',
+  deleteRecordingNote: 'recording:delete-note',
   startRecording: 'recording:start',
   appendAudioChunk: 'recording:append-chunk',
   finishRecording: 'recording:finish',
@@ -81,11 +93,16 @@ export const IPC = {
   openFollowUpEmail: 'export:follow-up-email',
 
   // Calendar
-  listCalendarEvents: 'calendar:list',
-  getCalendarSelection: 'calendar:selection',
+  refreshCalendar: 'calendar:refresh',
+  getCalendarSnapshot: 'calendar:snapshot',
+  setCalendarDefaults: 'calendar:set-defaults',
+  getAgendaPreview: 'meetings:agenda-preview',
+  getInvitation: 'meetings:get-invitation',
+  removeInvitation: 'meetings:remove-invitation',
   setCalendarMeetingRecorded: 'calendar:set-meeting',
   setCalendarSeriesRecorded: 'calendar:set-series',
   getNextCalendarRecording: 'calendar:next',
+  confirmCalendarCall: 'calendar:confirm-call',
   keepCalendarRecording: 'calendar:keep-recording',
 
   // Updates

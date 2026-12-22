@@ -34,7 +34,7 @@ jobs:
         working-directory: dictation-engine
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --group dev --locked
       - run: uv run pytest -q
 
@@ -59,3 +59,30 @@ jobs:
           name: e2e-artifacts
           path: e2e/artifacts
           if-no-files-found: ignore
+
+  windows-package:
+    name: Windows install and update (unsigned fixtures)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node --test scripts/windows-release.test.cjs
+      - run: ./scripts/test-authenticode.ps1
+      - name: Check the real Windows verifier on the timestamped Node binary
+        shell: pwsh
+        run: |
+          $node = (Get-Command node.exe).Source
+          $subject = (Get-AuthenticodeSignature -LiteralPath $node).SignerCertificate.Subject
+          ./scripts/verify-windows.ps1 -Files $node -Publisher $subject
+      - run: npm run build
+      - run: ./scripts/build-test-baseline.ps1
+      - run: ./node_modules/.bin/electron-builder.cmd --win nsis --x64 --publish never
+      - name: Install baseline and upgrade in place
+        run: ./scripts/test-windows-install.ps1 -Mode unsigned -Directory dist -Baseline "$env:RUNNER_TEMP/baseline.exe"

@@ -6,6 +6,7 @@ import { app, safeStorage } from 'electron'
 import { EFFORTS, type AgentPreferences, type ReasoningEffort } from '../shared/types'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
+import { summaryRoute } from './agenda'
 import type {
   AppSettings,
   DictationSettings,
@@ -298,6 +299,7 @@ export function getSettings(): AppSettings {
       model: s.summary.model,
       ...agentPreferences(s.summary),
       hasApiKey: !!s.summary.apiKeyEnc,
+      agendaRoute: summaryRoute(s.summary),
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
     },

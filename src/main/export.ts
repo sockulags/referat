@@ -5,6 +5,9 @@ import { dialog, clipboard, BrowserWindow } from 'electron'
 import { writeFile } from 'fs/promises'
 import { Document, Packer, Paragraph, HeadingLevel, TextRun } from 'docx'
 import type { ActionItem, MeetingDetail, MeetingSummary } from '../shared/types'
+import type { ExportPreview } from '../shared/minutes'
+import { AGENDA_NOTICE } from '../shared/agenda'
+import { resolveClaim } from '../shared/evidence'
 import { formatDueDate } from '../shared/dates'
 import { FOLLOW_UP_TEMPLATE_ID } from '../shared/templates'
 import { getMeeting } from './storage'
@@ -91,16 +94,47 @@ function pickSummary(
   return summaryId ? meeting.summaries.find((s) => s.id === summaryId) : meeting.summaries[0]
 }
 
+function preview(meeting: MeetingDetail, summary: MeetingSummary): ExportPreview {
+  return {
+    markdown: exportedMarkdown(meeting, summary),
+    title: meeting.title,
+    date: new Date(meeting.createdAt).toLocaleDateString('sv-SE')
+  }
+}
+
+function documentFor(
+  id: string,
+  summaryId: string
+): { meeting: MeetingDetail; summary: MeetingSummary } {
+  const meeting = getMeeting(id)
+  const summary = pickSummary(meeting, summaryId)
+  if (!meeting || !summary) throw new UserFacingError('Sammanfattningen finns inte längre.')
+  return { meeting, summary }
+}
+
+export function previewProtocol(id: string, summaryId: string): ExportPreview {
+  const { meeting, summary } = documentFor(id, summaryId)
+  return preview(meeting, summary)
+}
+
+function approvedSnapshot(current: ExportPreview, approved: ExportPreview): ExportPreview {
+  if (
+    current.markdown !== approved?.markdown ||
+    current.title !== approved.title ||
+    current.date !== approved.date
+  )
+    throw new UserFacingError('Innehållet har ändrats. Förhandsgranska igen.')
+  return current
+}
+
 export async function exportProtocol(
   id: string,
   format: 'md' | 'docx',
-  summaryId?: string
+  summaryId: string,
+  approved: ExportPreview
 ): Promise<{ savedTo: string | null }> {
-  const meeting = getMeeting(id)
-  const summary = pickSummary(meeting, summaryId)
-  if (!meeting || !summary) {
-    return { savedTo: null }
-  }
+  const { meeting, summary } = documentFor(id, summaryId)
+  const snapshot = approvedSnapshot(preview(meeting, summary), approved)
 
   // Name the file after the template too once there is more than one summary,
   // so exporting all of them does not produce a folder of near-identical names.
@@ -124,10 +158,9 @@ export async function exportProtocol(
   }
 
   if (format === 'md') {
-    await writeFile(result.filePath, exportedMarkdown(meeting, summary), 'utf-8')
+    await writeFile(result.filePath, snapshot.markdown, 'utf-8')
   } else {
-    const dateLine = new Date(meeting.createdAt).toLocaleDateString('sv-SE')
-    const buffer = await buildDocx(meeting.title, dateLine, exportedMarkdown(meeting, summary))
+    const buffer = await buildDocx(snapshot.title, snapshot.date, snapshot.markdown)
     await writeFile(result.filePath, buffer)
   }
 
@@ -146,28 +179,54 @@ export function actionItemsAsList(items: ActionItem[], now: Date = new Date()): 
     .join('\n')
 }
 
-/**
- * A protocol as it leaves the app. The protocol and Automatisk templates do
- * not write action items themselves, so the corrected list is added under its
- * own heading.
- * A protocol that already has the heading (written before the list existed,
- * or by an edited template) is left as it is, and other templates are never
- * touched.
- */
+/** Replace the named action sections only in the shared copy. Missing
+ * structured data on older meetings is distinct from an emptied list. */
+function withoutActions(markdown: string, actionsOnly: boolean): string {
+  let skip = false
+  return markdown
+    .split(/\r?\n/)
+    .filter((line) => {
+      const heading = /^#{1,6}\s+(.+)$/.exec(line.trim())
+      if (heading) {
+        const title = heading[1].replace(/[*#:]/g, '').trim().toLowerCase()
+        skip = title === 'actionpunkter' || (actionsOnly && title === 'oklart ansvar')
+      }
+      return !skip
+    })
+    .join('\n')
+}
+
 export function exportedMarkdown(
   meeting: MeetingDetail,
   summary: MeetingSummary,
   now: Date = new Date()
 ): string {
-  const list = actionItemsAsList(meeting.actionItems ?? [], now)
+  const source = withActions(meeting, summary, now)
+  return summary.agendaUsed ? source.trimEnd() + '\n\n' + AGENDA_NOTICE + '\n' : source
+}
+
+function withActions(meeting: MeetingDetail, summary: MeetingSummary, now: Date): string {
+  if (!meeting.actionItems) return summary.markdown
+  const actionsOnly = summary.templateId === 'actionpunkter'
+  const base = withoutActions(summary.markdown, actionsOnly)
+  const hasSection = base !== summary.markdown.replace(/\r\n/g, '\n')
   if (
-    (summary.templateId !== PROTOCOL_TEMPLATE_ID && summary.templateId !== AUTOMATIC_TEMPLATE_ID) ||
-    !list ||
-    /^#{1,3}\s+Actionpunkter\b/im.test(summary.markdown)
-  ) {
+    !actionsOnly &&
+    !hasSection &&
+    summary.templateId !== PROTOCOL_TEMPLATE_ID &&
+    summary.templateId !== AUTOMATIC_TEMPLATE_ID
+  )
     return summary.markdown
-  }
-  return `${summary.markdown.trimEnd()}\n\n## Actionpunkter\n\n${list}\n`
+  const list = actionItemsAsList(meeting.actionItems, now)
+  if (!list && !hasSection && !actionsOnly) return summary.markdown
+  const prefix = base.trimEnd()
+  if (!list && !actionsOnly) return prefix + '\n'
+  return (
+    (prefix ? prefix + '\n\n' : '') +
+    '## Actionpunkter\n\n' +
+    (list || 'Inga actionpunkter.') +
+    '\n'
+  )
 }
 
 function csvField(value: string): string {
@@ -177,6 +236,19 @@ function csvField(value: string): string {
 function timestamp(sec: number): string {
   const s = Math.max(0, Math.floor(sec))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+function actionTimes(item: ActionItem, meeting: MeetingDetail): string {
+  const evidence = item.evidence
+  if (!evidence) return item.atSec !== undefined ? timestamp(item.atSec) : ''
+  if (item.edited || !evidence.claims[0]) return ''
+  const { stale, excerpts } = resolveClaim(meeting, evidence, evidence.claims[0])
+  return stale
+    ? ''
+    : excerpts
+        .filter((s) => s.timed && Number.isFinite(s.startSec) && s.startSec >= 0)
+        .map((s) => timestamp(s.startSec))
+        .join(', ')
 }
 
 /**
@@ -197,7 +269,7 @@ export function actionItemsAsCsv(items: ActionItem[], meeting: MeetingDetail): s
         item.due,
         meeting.title,
         meetingDate,
-        item.atSec !== undefined ? timestamp(item.atSec) : ''
+        actionTimes(item, meeting)
       ])
   ]
   return '\uFEFF' + rows.map((row) => row.map(csvField).join(';')).join('\r\n') + '\r\n'
@@ -257,7 +329,9 @@ export function followUpEmail(
   summary: MeetingSummary,
   now: Date = new Date()
 ): { subject: string; body: string } {
-  const lines = summary.markdown.split(/\r?\n/)
+  const lines = (
+    meeting.actionItems ? withoutActions(summary.markdown, false) : summary.markdown
+  ).split(/\r?\n/)
   const subjectAt = lines.findIndex((line) => /^\s*\**\s*Ämne\s*:/i.test(line))
   let subject = meeting.title
   if (subjectAt >= 0) {
@@ -308,8 +382,7 @@ export async function openFollowUpEmail(
   return { copied: true }
 }
 
-export function copyProtocol(id: string, summaryId?: string): void {
-  const meeting = getMeeting(id)
-  const summary = pickSummary(meeting, summaryId)
-  clipboard.writeText(meeting && summary ? exportedMarkdown(meeting, summary) : '')
+export function copyProtocol(id: string, summaryId: string, approved: ExportPreview): void {
+  const snapshot = approvedSnapshot(previewProtocol(id, summaryId), approved)
+  clipboard.writeText(snapshot.markdown)
 }

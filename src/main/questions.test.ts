@@ -101,13 +101,13 @@ beforeEach(() => {
 })
 
 describe('question prompts', () => {
-  it('gives the model the transcript with times and speakers', () => {
+  it('gives the model the transcript with segment numbers and speakers', () => {
     const material = questionMaterial(
       { id: 'm1', title: 'Rekryteringsmöte', createdAt: '2026-10-09T08:00:00Z' } as never,
       meetingTranscript
     )
     expect(material).toContain('Inspelning: Rekryteringsmöte')
-    expect(material).toContain('[1:20] Anna: Budgeten är slut.')
+    expect(material).toContain('[2] Anna: Budgeten är slut.')
     expect(material).toContain('säg att det inte nämndes')
   })
 
@@ -134,7 +134,7 @@ describe('askQuestion with an agent', () => {
 
     expect(sessions).toHaveLength(1)
     const [opening, followUp] = sessions[0].prompts
-    expect(opening).toContain('[1:20] Anna: Budgeten är slut.')
+    expect(opening).toContain('[2] Anna: Budgeten är slut.')
     expect(opening.endsWith('Fråga: Vad sa Anna om budgeten?')).toBe(true)
     expect(followUp).toBe('Fråga: Något mer?')
     expect(streamed).toEqual([
@@ -259,7 +259,7 @@ describe('askQuestion over HTTP', () => {
     const answer = await askQuestion('m1', 'Och budgeten?', () => undefined)
 
     const prompt = (askSummaryProvider.mock.calls[0] as unknown[])[0] as string
-    expect(prompt).toContain('[1:20] Anna: Budgeten är slut.')
+    expect(prompt).toContain('[2] Anna: Budgeten är slut.')
     expect(prompt).toContain('Fråga: Vem öppnade?\nSvar: Bertil.')
     expect(prompt.endsWith('Fråga: Och budgeten?')).toBe(true)
     expect(answer.answer).toBe('HTTP-svar')

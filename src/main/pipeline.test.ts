@@ -37,6 +37,13 @@ vi.mock('./storage', () => ({
 }))
 
 let backend = 'http'
+const { summaryAgenda, waitForAutomaticAgenda, requests } = vi.hoisted(() => ({
+  summaryAgenda: vi.fn(),
+  waitForAutomaticAgenda: vi.fn(),
+  requests: vi.fn()
+}))
+vi.mock('./invitations', () => ({ summaryAgenda, waitForAutomaticAgenda }))
+
 let templateId = 't'
 
 vi.mock('./settings', () => ({
@@ -68,6 +75,7 @@ let correctionAnswer = (lines: string): string =>
 const correctionCalls = vi.fn()
 vi.mock('./providers/summary', () => ({
   summarize: async (text: string, _config: unknown, request: { promptTemplate: string }) => {
+    requests(request)
     if (!request.promptTemplate.startsWith('Du rättar')) return summaryAnswer
     correctionCalls(text)
     return correctionAnswer(text)
@@ -80,7 +88,7 @@ vi.mock('./actionItems', () => ({
   needsActionItems: () => !actionItemsStored
 }))
 
-const { enqueue } = await import('./pipeline')
+const { enqueue, generateSummary } = await import('./pipeline')
 const { addSummary, updateSummaryMarkdown } = await import('./storage')
 
 const fresh: Transcript = {
@@ -97,6 +105,7 @@ const finalStatus = (): unknown =>
 
 beforeEach(() => {
   backend = 'http'
+  meta.status = 'recorded'
   transcript = undefined
   metaUpdates.length = 0
   transcribe.mockReset()
@@ -107,11 +116,76 @@ beforeEach(() => {
   correctionAnswer = (lines) =>
     lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
   correctionCalls.mockClear()
+  requests.mockClear()
+  summaryAgenda.mockReset()
+  waitForAutomaticAgenda.mockReset()
   delete meta.warning
   templateId = 't'
   summaries = []
   vi.mocked(addSummary).mockClear()
   vi.mocked(updateSummaryMarkdown).mockClear()
+})
+
+describe('agenda in summary jobs', () => {
+  it('only supplies approved background to the first summary, never to correction or actions', async () => {
+    transcribe.mockResolvedValue(fresh)
+    summaryAgenda.mockReturnValue('Planering i maj')
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(waitForAutomaticAgenda).toHaveBeenCalledWith('m1')
+    expect(requests.mock.calls.map(([r]) => r.agenda)).toEqual([undefined, 'Planering i maj'])
+    expect(JSON.stringify(extractActionItems.mock.calls)).not.toContain('Planering i maj')
+    expect(addSummary).toHaveBeenCalledWith(
+      'm1',
+      expect.objectContaining({ agendaUsed: true, markdown: '# Protokoll' })
+    )
+  })
+  it('never replays calendar consent on a full retry', async () => {
+    meta.status = 'error'
+    transcribe.mockResolvedValue(fresh)
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(summaryAgenda).not.toHaveBeenCalled()
+    expect(vi.mocked(addSummary).mock.calls[0][1].agendaUsed).toBeUndefined()
+  })
+  it('keeps an update independent of the previous agenda choice', async () => {
+    transcript = { ...fresh, corrected: true }
+    const saved = { id: 'old', templateId: 't', focus: '', evidence: {}, agendaUsed: true }
+    const updated = { ...saved, id: 'new', agendaUsed: false }
+    summaries = [saved, updated]
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(summaryAgenda).not.toHaveBeenCalled()
+    expect(vi.mocked(updateSummaryMarkdown).mock.calls.map((call) => call[1])).toEqual(['new'])
+  })
+  it('only adds one ordinary copy for identical protected versions', async () => {
+    transcript = { ...fresh, corrected: true }
+    const saved = { id: 'old', templateId: 't', focus: '', evidence: {}, agendaUsed: true }
+    const second = { ...saved, id: 'next' }
+    summaries = [saved, second]
+    enqueue('m1', 'summarize')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(summaryAgenda).not.toHaveBeenCalled()
+    expect(updateSummaryMarkdown).toHaveBeenCalledTimes(1)
+  })
+  it('warns without sending the manual request if the approval is stale', async () => {
+    transcript = fresh
+    generateSummary('m1', 't', '', 'expired')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(summaryAgenda).toHaveBeenCalledWith('m1', expect.any(String), 'expired')
+    expect(requests).not.toHaveBeenCalled()
+    expect(addSummary).not.toHaveBeenCalled()
+    expect(JSON.stringify(metaUpdates)).toContain('Dagordningen eller AI-tjänsten har ändrats')
+  })
+  it('distinguishes queued jobs with the same template and focus but different agenda choices', async () => {
+    transcript = fresh
+    summaryAgenda.mockReturnValue('Planering i maj')
+    generateSummary('m1', 't', '')
+    generateSummary('m1', 't', '', 'approved')
+    await vi.waitFor(() => expect(addSummary).toHaveBeenCalledTimes(2))
+    expect(requests.mock.calls.map(([r]) => r.agenda)).toEqual([undefined, 'Planering i maj'])
+    expect(vi.mocked(addSummary).mock.calls.map(([, s]) => s.agendaUsed)).toEqual([undefined, true])
+  })
 })
 
 describe('recording pipeline', () => {

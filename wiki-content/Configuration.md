@@ -12,6 +12,100 @@ for example transcribe locally and summarize in the cloud.
 > The plaintext key is never sent back to the app's interface, and referat refuses to store
 > a key if OS encryption is unavailable rather than writing it in plaintext.
 
+## Calendar recordings
+
+**Hem → Dagens möten** shows meetings from the default classic Outlook calendar
+on Windows. referat reads it locally and never changes invitations. Opening Home
+checks for an already running Outlook. Opening **Kalender** or clicking **Läs in
+igen** can start it. The new Outlook and Outlook on the web do not support this
+connection. You can always start a recording manually.
+
+- Use **Spela in automatiskt** for one occurrence, including an exception to a
+  series. The first three current or upcoming meetings are shown first. Expand
+  the list for more, or open **Tidigare idag** for meetings that have ended.
+- Open **Kalender** to schedule a whole series, skip its next meeting or undo
+  skips. The sidebar shows the next scheduled recording. A moved start time
+  counts as a new occurrence. Check individual choices again after a move.
+- Keep referat running. **Vid kalendertid** starts at the scheduled time, even
+  if you have not joined a call. This is how existing selections and in-person
+  meetings work. You can still select a meeting in the first ten minutes if it
+  has not ended. At the end, respond within five minutes to keep recording.
+- Both views refresh while visible, normally every ten minutes. Selected meetings
+  also refresh in the background. Use **Läs in igen** for a recent cancellation.
+  If a read fails, a notice marks the last known schedule, which still applies
+  until a successful refresh. Turn off a meeting if you no longer want it recorded.
+
+### Choose defaults and invitation fields
+
+Open **Kalender → Serieval** to choose a project and minutes template. Under
+**Gäller**, choose the whole series or a particular date. On Home the gear
+next to a meeting opens **Mötesval** for that occurrence. Save the choices
+and separately select when to record. Changing these choices leaves existing
+recordings intact.
+
+- A saved exception keeps its own project, template and privacy choices.
+  Use **Följ serien** and **Spara** to remove the exception. A moved meeting
+  has a new start time and inherits the series choices again.
+- Automatic filing reuses the known series project or finds or creates one by
+  title. Without a title it only reuses an existing link. Select **Utan projekt**
+  to opt out. A deleted explicit project also leaves the meeting unfiled.
+- The selected template wins over the project default. A missing template
+  falls back to the project's default or the usual recording template.
+- **Mötesrubrik** is initially on. Turning it off hides the title and uses
+  “Möte från kalendern” for future recordings. The calendar initially reads
+  titles so you can identify the meeting before making this choice.
+- **Namn på inbjudna** and **Dagordning** are off by default. When enabled,
+  referat queries the selected occurrence after audio capture begins. Outlook
+  may ask permission. Recording continues if a field is unavailable. The
+  agenda is the invitation body as plain text, including links and potentially
+  sensitive content. Limits are 200 invitees and 20,000 characters.
+
+Open **Från inbjudan** in a saved meeting to inspect or remove these local
+fields. The invitee list stays local and does not prove attendance. Removing
+the invitation leaves existing summaries intact and cannot recall sent text.
+The meeting title and project description follow their usual processing rules.
+
+**Use an agenda for structure**
+
+Saving the agenda alone keeps it local. Enable **Använd i första
+sammanfattningen** to use it for the first summary of each selected recording
+with that provider and model. A different destination needs its own approval.
+For a one-time choice, open **Ny sammanfattning** and turn on **Använd
+dagordningen den här gången** to review the text and recipient before creating
+the summary. This also works for an older saved invitation.
+
+Up to 4,000 characters are sent to the configured summary provider. Common
+links, email addresses and join codes are filtered, but the body can still
+include sensitive data. The agenda helps order topics discussed in the
+recording. Check claims against the transcript. A note in the minutes and
+their exports identifies versions generated with this background. A regular
+refresh preserves those versions and updates a separate copy without the agenda.
+
+### Follow a desktop call
+
+Choose **Bekräfta samtal** for a meeting or **Serie · bekräfta samtal** for
+a series. Turn on **Fråga när ett möte börjar** in Settings. referat looks for
+a Teams join link in the existing Outlook meeting link or location field, or
+a Zoom join link in the location field. Call matching never reads the invitation body.
+
+1. Join in the desktop app from ten minutes before the scheduled start until
+   the scheduled end. Windows reports microphone activity by app. It cannot
+   tell which meeting you joined.
+2. On **Hem** or **Kalender**, check the meeting title and time, tell the
+   participants and choose **Ja, spela in**. Recording starts at confirmation.
+   If the call never happens, nothing starts. With overlapping candidates,
+   browser calls, a missing link or a failed calendar refresh, use manual
+   recording on **Hem** if needed. The clock will not start the recording.
+3. Watch the recording indicator. The recording continues past the scheduled
+   end. Two checks without the microphone session (about 5–10 seconds) or
+   a replacement session end the recording. A new call needs confirmation.
+   If Windows cannot be read, recording continues with a warning. Choose
+   **Ta över manuellt** in the warning to take control of the end time.
+
+Muting can release the microphone, and the same app may keep it open between
+calls. Check the indicator when switching meetings. You can always use
+**Stoppa och spara**. No microphone activity history is stored.
+
 ## Transcription
 
 The service that writes out what was said. Any OpenAI-compatible
@@ -53,6 +147,38 @@ recording once you stop, with the same quality as before.
   keeps Whisper from inventing words in the quiet.
 - **Glossary** — your [glossary](#glossary) corrections apply to the live text too.
 - **Nothing is stored** — the live text disappears when you stop.
+
+### Import an existing recording
+
+On Home, choose **Importera inspelning** beside the meeting list. Select one WAV,
+MP3 or MP4, listen locally and check the title and meeting time. The suggested
+time is the file's last modification time. Set the actual meeting date so that
+relative deadlines have the right reference. Choose a project and template,
+then review where the audio and text will be processed.
+
+**Importera och bearbeta** creates a local copy of the primary audio track.
+You can cancel during conversion. If the app closes at this stage, select
+the file again. Once the meeting appears, use **Försök igen** on that meeting
+after a processing failure, even if the original has moved. Starting a new
+import creates another meeting. If processing destinations have changed,
+review them again when retrying.
+
+Playback starts at the beginning of the audio track. Video and embedded
+tags stay in the original file. Codec support depends on Electron. If an
+audio track cannot be read, try exporting it to a PCM WAV. Deleting the
+meeting leaves the original intact.
+
+### Private bookmarks and notes
+
+With the recording window active, use **Ctrl+B** to add a bookmark or **Ctrl+N**
+to start a private note. The time is captured when the field opens. Press **Enter**
+to save or **Esc** to discard. Stopping the recording saves a pending note too.
+
+Under **Mina anteckningar**, click a time to play the audio or **Lägg till utdrag**
+to attach a nearby transcript excerpt locally. Your original text stays intact.
+Private notes stay out of automatic processing, search and exports. To include a
+specific note or excerpt, use **Redigera → Infoga anteckning**. The chosen text
+becomes part of the minutes when saved and may then be shared or sent to AI.
 
 ## Summarization
 
@@ -190,10 +316,18 @@ all of it is often too thin for any one of them; the focus text narrows the same
 one part of the meeting ("bara upphandlingen") and leaves the rest out. Leave it empty to
 summarize the whole meeting.
 
-Renaming a speaker or editing the glossary makes every summary stale, so **Uppdatera
-sammanfattningarna** regenerates all of them — one model call per summary.
+Choose **Redigera** to move, split or merge sections, lock wording, or add a private
+comment. Save before requesting an AI rewrite. **Skriv om med AI** shows the selection
+and destination. **Hämta förslag** sends the instruction, selected text and complete
+transcript to the configured summary service. Compare the changes before applying them
+to the draft. **Historik** lets you restore up to 20 earlier saved versions.
 
-**Ta bort** removes the summary you are looking at, and its file, after a confirmation.
+After a speaker or glossary change, **Uppdatera sammanfattningarna** preserves manually
+edited minutes and updates or creates a separate generated copy. Review the corrected
+action items before approving a Markdown, Word or clipboard export. Private comments
+stay in local version history and are excluded from exports and AI requests.
+
+**Ta bort** removes the selected summary, its file and private history after confirmation.
 Removing the last one is allowed: the transcript stays, so you can generate a new summary
 from any template afterwards.
 

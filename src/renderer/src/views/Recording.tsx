@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
+import type { CalendarRecordingEnd } from '../../../shared/types'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { formatDuration } from '../format'
@@ -7,6 +8,7 @@ import { MeetingRecorder, isMicPermissionError } from '../audio/recorder'
 import { meetingMicrophoneId } from '../audio/microphoneChoice'
 import { LiveQueue, type LiveState } from '../audio/live'
 import { isLiveTranscriptionOn } from '../../../shared/live'
+import { NoteCapture } from '../components/NoteCapture'
 import { LevelMeter } from '../components/LevelMeter'
 import { Button, IconButton } from '../components/ui/Button'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
@@ -53,7 +55,7 @@ export function Recording(): JSX.Element {
   const liveQueueRef = useRef<LiveQueue | null>(null)
   const meetingIdRef = useRef<string | null>(null)
   const startedRef = useRef(false)
-  const elapsedMsRef = useRef(0)
+  const notes = useRef<{ flush: () => Promise<void> }>(null)
   const phaseRef = useRef<Phase>('starting')
 
   // Mirror phase into a ref so the animation loop reads the latest value.
@@ -82,8 +84,14 @@ export function Recording(): JSX.Element {
         const handle = await window.api.startRecording(
           pendingTitle,
           pendingStart.templateId || settings?.summary.defaultTemplateId,
-          pendingStart.projectId || undefined
+          pendingStart.projectId || undefined,
+          pendingStart.calendarRequestId
         )
+        if (!handle) {
+          useApp.getState().toast(strings.calendar.noLongerAvailable, 'error')
+          navigate('home')
+          return
+        }
         meetingIdRef.current = handle.meetingId
         if (handle.streamPcm) {
           setStreaming(true)
@@ -157,18 +165,10 @@ export function Recording(): JSX.Element {
   // Timer + level-meter animation loop.
   useEffect(() => {
     let raf = 0
-    let last = performance.now()
-    const tick = (now: number): void => {
-      const dt = now - last
-      last = now
-      if (phaseRef.current === 'recording') {
-        elapsedMsRef.current += dt
-        setElapsed(Math.floor(elapsedMsRef.current / 1000))
-        const rec = recorderRef.current
-        if (rec) setLevels(rec.getLevels())
-      } else {
-        setLevels({ mic: 0, system: 0 })
-      }
+    const tick = (): void => {
+      const rec = recorderRef.current
+      if (rec) setElapsed(Math.floor(rec.elapsedSec))
+      setLevels(rec && phaseRef.current === 'recording' ? rec.getLevels() : { mic: 0, system: 0 })
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -176,21 +176,33 @@ export function Recording(): JSX.Element {
   }, [])
 
   // A calendar meeting that is over: ask whether to stop, or stop as main says.
-  const [meetingEnded, setMeetingEnded] = useState<{ stopAt: string } | null>(null)
+  const [meetingEnded, setMeetingEnded] = useState<Exclude<
+    CalendarRecordingEnd,
+    { state: 'stop' | 'kept' }
+  > | null>(null)
+  const stopAfterStart = useRef(false)
   const stopRef = useRef<() => Promise<void>>(async () => {})
   useEffect(
     () =>
       window.api.onCalendarRecordingEnd((e) => {
-        if (e.state === 'ask') setMeetingEnded({ stopAt: e.stopAt })
-        else setMeetingEnded(null)
-        if (e.state === 'stop') void stopRef.current()
+        if (!e.meetingId || e.meetingId !== meetingIdRef.current) return
+        if (e.state === 'stop' || e.state === 'kept') setMeetingEnded(null)
+        else setMeetingEnded(e)
+        if (e.state === 'stop') {
+          // Media permissions may still be pending. An early stop must not
+          // leave a recorder starting after the recording view has closed.
+          if (phaseRef.current === 'starting') stopAfterStart.current = true
+          else void stopRef.current()
+        }
       }),
     []
   )
 
+  const [following, setFollowing] = useState(pendingStart.timing === 'call')
   const keepRecording = (): void => {
+    setFollowing(false)
     setMeetingEnded(null)
-    void window.api.keepCalendarRecording()
+    if (meetingIdRef.current) void window.api.keepCalendarRecording(meetingIdRef.current)
   }
 
   const togglePause = (): void => {
@@ -211,17 +223,23 @@ export function Recording(): JSX.Element {
     liveQueueRef.current?.stop()
     const rec = recorderRef.current
     const id = meetingIdRef.current
-    const durationSec = Math.floor(elapsedMsRef.current / 1000)
-    try {
-      await rec?.stop()
-    } catch {
+    const [saved] = await Promise.allSettled([rec?.stop(), notes.current?.flush()])
+    if (saved.status === 'rejected') {
       rec?.cleanup()
       if (id)
-        await window.api.finishRecording(id, durationSec, 'interrupted').catch(() => undefined)
+        await window.api
+          .finishRecording(
+            id,
+            Math.floor(rec?.elapsedSec ?? 0),
+            rec?.segmentStartsSec ?? [],
+            'interrupted'
+          )
+          .catch(() => undefined)
       navigate('home')
       return
     }
     try {
+      const durationSec = Math.floor(rec?.elapsedSec ?? 0)
       if (id) {
         const envelope = rec?.getEnvelope()
         // Best-effort: losing the envelope costs the speaker labels, not the
@@ -229,7 +247,12 @@ export function Recording(): JSX.Element {
         if (envelope && envelope.mic.length > 0) {
           await window.api.saveLevelEnvelope(id, envelope).catch(() => undefined)
         }
-        await window.api.finishRecording(id, durationSec, rec?.liveCapture)
+        await window.api.finishRecording(
+          id,
+          durationSec,
+          rec?.segmentStartsSec ?? [],
+          rec?.liveCapture
+        )
         navigate('meeting', id)
         return
       }
@@ -241,6 +264,10 @@ export function Recording(): JSX.Element {
 
   useEffect(() => {
     stopRef.current = stop
+    if (stopAfterStart.current && phase === 'recording') {
+      stopAfterStart.current = false
+      void stop()
+    }
   })
 
   const cancel = async (): Promise<void> => {
@@ -286,25 +313,39 @@ export function Recording(): JSX.Element {
 
       <h1 className="text-xl font-semibold text-fg mb-2 max-w-sm truncate w-full">{title}</h1>
 
+      {following && !meetingEnded && phase !== 'finishing' && (
+        <p className="mb-3 text-xs text-fg-muted">{strings.recording.followingCall}</p>
+      )}
+
       {meetingEnded && phase !== 'finishing' && (
         <div
           role="alert"
           className="w-full mb-6 flex flex-wrap items-center gap-3 rounded-[10px] border border-border-strong bg-surface py-3 px-4 text-left text-sm animate-fade-in"
         >
           <div className="min-w-0 flex-[1_1_220px]">
-            <p className="font-medium text-fg">{strings.recording.calendarEndTitle}</p>
+            <p className="font-medium text-fg">
+              {meetingEnded.state === 'ask'
+                ? strings.recording.calendarEndTitle
+                : strings.recording.callContinues}
+            </p>
             <p className="text-fg-muted">
-              {strings.recording.calendarEndBody(
-                new Date(meetingEnded.stopAt).toLocaleTimeString('sv-SE', {
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })
-              )}
+              {meetingEnded.state === 'overtime'
+                ? strings.recording.overtime
+                : meetingEnded.state === 'uncertain'
+                  ? strings.recording.callUncertain
+                  : strings.recording.calendarEndBody(
+                      new Date(meetingEnded.stopAt).toLocaleTimeString('sv-SE', {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })
+                    )}
             </p>
           </div>
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={keepRecording}>
-              {strings.recording.calendarKeep}
+              {meetingEnded.state === 'ask'
+                ? strings.recording.calendarKeep
+                : strings.recording.keepManual}
             </Button>
             <Button variant="primary" size="sm" onClick={() => void stop()}>
               {strings.recording.calendarStop}
@@ -316,7 +357,7 @@ export function Recording(): JSX.Element {
       {showConsent && (
         <div
           role="note"
-          className="w-full mb-6 flex items-start gap-2 rounded-[10px] bg-accent-soft py-3 pl-4 pr-2 text-left text-sm text-accent-soft-fg animate-fade-in"
+          className="w-full mb-4 flex items-start gap-2 rounded-[10px] bg-accent-soft py-3 pl-4 pr-2 text-left text-sm text-accent-soft-fg animate-fade-in"
         >
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
             <span className="min-w-0 flex-[1_1_200px]">{strings.consent.reminder}</span>
@@ -335,7 +376,7 @@ export function Recording(): JSX.Element {
       {/* Timer */}
       <div
         className={cn(
-          'text-6xl font-semibold tabular-nums tracking-tight mb-5 transition-colors',
+          'text-5xl font-semibold tabular-nums tracking-tight mb-5 transition-colors',
           isPaused ? 'text-fg-subtle' : 'text-fg'
         )}
       >
@@ -343,7 +384,7 @@ export function Recording(): JSX.Element {
       </div>
 
       {/* Level meters */}
-      <div className="w-full flex flex-col gap-3 mb-5">
+      <div className="w-full flex flex-col gap-2">
         <LevelMeter
           level={levels.mic}
           label={strings.recording.micLabel}
@@ -360,13 +401,22 @@ export function Recording(): JSX.Element {
       </div>
 
       {systemMissing && (
-        <div className="w-full mb-8 flex items-start gap-2.5 text-left rounded-[10px] bg-warning-soft text-warning px-4 py-3 text-sm animate-fade-in">
+        <div className="w-full mt-3 flex items-start gap-2.5 text-left rounded-[10px] bg-warning-soft text-warning px-4 py-3 text-sm animate-fade-in">
           <IconAlert size={18} className="mt-0.5 shrink-0" />
           <span>{strings.recording.systemAudioMissing}</span>
         </div>
       )}
 
-      {liveOn && !isStarting && <LivePanel state={live} streaming={streaming} />}
+      <NoteCapture
+        ref={notes}
+        disabled={isStarting || showCancel || phase === 'finishing'}
+        now={() => recorderRef.current?.elapsedSec ?? 0}
+        save={async (atSec, text) => {
+          const id = meetingIdRef.current
+          if (!id) throw new Error()
+          await window.api.addRecordingNote(id, atSec, text)
+        }}
+      />
 
       {/* Controls */}
       <div className="sticky bottom-0 z-10 flex w-full items-center justify-center gap-3 bg-bg py-3">
@@ -374,7 +424,7 @@ export function Recording(): JSX.Element {
           variant="secondary"
           size="lg"
           onClick={togglePause}
-          disabled={isStarting}
+          disabled={isStarting || phase === 'finishing'}
           iconLeft={isPaused ? <IconPlay size={18} /> : <IconPause size={18} />}
           className="min-w-32"
         >
@@ -396,11 +446,12 @@ export function Recording(): JSX.Element {
       <button
         onClick={() => setShowCancel(true)}
         disabled={phase === 'finishing'}
-        className="text-sm text-fg-subtle hover:text-danger transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded"
+        className="mt-3 text-sm text-fg-subtle hover:text-danger transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring rounded"
       >
         {strings.recording.cancel}
       </button>
 
+      {liveOn && !isStarting && <LivePanel state={live} streaming={streaming} />}
       <ConfirmModal
         open={showCancel}
         onClose={() => setShowCancel(false)}
@@ -440,7 +491,7 @@ function LivePanel({ state, streaming }: { state: LiveState; streaming: boolean 
   return (
     <section
       aria-label={strings.recording.liveTitle}
-      className="w-full text-left rounded-[10px] border border-border bg-surface animate-fade-in"
+      className="w-full mt-4 text-left rounded-[10px] border border-border bg-surface animate-fade-in"
     >
       <div className="flex items-baseline justify-between gap-3 px-4 pt-3 pb-2">
         <h2 className="text-sm font-medium text-fg">{strings.recording.liveTitle}</h2>
@@ -453,7 +504,7 @@ function LivePanel({ state, streaming }: { state: LiveState; streaming: boolean 
         onScroll={onScroll}
         aria-live="polite"
         data-testid="live-transcript"
-        className="max-h-[clamp(4rem,calc(100vh-35rem),12rem)] overflow-y-auto px-4 pb-3 flex flex-col gap-2"
+        className="max-h-32 overflow-y-auto px-4 pb-3 flex flex-col gap-2"
       >
         {state.entries.length === 0 && !state.partial ? (
           <p className="text-sm text-fg-subtle">{strings.recording.liveWaiting}</p>

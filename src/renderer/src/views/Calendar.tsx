@@ -1,9 +1,18 @@
 import type { JSX, ReactNode } from 'react'
-import { useCallback, useEffect, useState } from 'react'
-import type { CalendarFetch, CalendarSelection, Project } from '../../../shared/types'
+import { useEffect, useState } from 'react'
+import type { Project, CalendarTiming, CalendarSnapshot } from '../../../shared/types'
 import type { CalendarRow } from '../../../shared/calendar'
-import { EMPTY_SELECTION, calendarRows } from '../../../shared/calendar'
+import { CalendarDefaultsButton } from '../components/CalendarDefaults'
+import {
+  calendarDefaults,
+  calendarProject,
+  calendarRows,
+  calendarCallApp,
+  calendarTiming
+} from '../../../shared/calendar'
 import { clock, when } from '../calendarTime'
+import { TimingChoice, TimingHelp, CallConfirmation } from '../components/CalendarCall'
+import { useCalendar } from '../useCalendar'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import { Card } from '../components/ui/Card'
@@ -21,7 +30,8 @@ import {
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 
 interface RowActions {
-  record: (row: CalendarRow, on: boolean) => void
+  timing: (row: CalendarRow) => CalendarTiming
+  record: (row: CalendarRow, on: boolean, timing?: CalendarTiming) => void
   skip: (row: CalendarRow) => void
   undoSkip: (row: CalendarRow) => void
 }
@@ -33,58 +43,37 @@ interface RowActions {
  */
 export function Calendar(): JSX.Element {
   const headingRef = useAutofocusHeading<HTMLHeadingElement>()
-  const toast = useApp((s) => s.toast)
   const inBackground = useApp((s) => s.settings?.runInBackground ?? false)
-  const [fetched, setFetched] = useState<CalendarFetch | null>(null)
-  const [selection, setSelection] = useState<CalendarSelection>(EMPTY_SELECTION)
+  const { snapshot, now, refreshing, refresh, setMeeting, save } = useCalendar('calendar')
   const [projects, setProjects] = useState<Project[]>([])
   const t = strings.calendar
 
-  const load = useCallback(async (): Promise<void> => {
-    setFetched(null)
-    const [result, saved, projectList] = await Promise.all([
-      window.api.listCalendarEvents(),
-      window.api.getCalendarSelection(),
-      window.api.listProjects()
-    ])
-    setFetched(result)
-    setSelection(saved)
-    setProjects(projectList)
-  }, [])
-
   useEffect(() => {
-    void (async (): Promise<void> => {
-      await load()
-    })()
-  }, [load])
-
-  const save = async (change: () => Promise<CalendarSelection>): Promise<void> => {
-    try {
-      setSelection(await change())
-    } catch {
-      toast(t.saveFailed, 'error')
+    let active = true
+    void window.api.listProjects().then((items) => {
+      if (active) setProjects(items)
+    })
+    return () => {
+      active = false
     }
-  }
+  }, [snapshot?.selection.seriesProjects])
 
   const actions: RowActions = {
-    record: (row, on) =>
-      void save(() =>
-        row.kind === 'series'
-          ? window.api.setCalendarSeriesRecorded(row.event.seriesId, on)
-          : window.api.setCalendarMeetingRecorded(row.event, on)
-      ),
-    skip: (row) => void save(() => window.api.setCalendarMeetingRecorded(row.event, false)),
+    timing: (row) =>
+      snapshot ? calendarTiming(row.event, snapshot.selection, row.kind === 'series') : 'clock',
+    record: (row, on, timing) => {
+      if (row.kind === 'series')
+        save(() => window.api.setCalendarSeriesRecorded(row.event.seriesId, on, timing))
+      else setMeeting(row.event, on, timing)
+    },
+    skip: (row) => setMeeting(row.event, false),
     undoSkip: (row) =>
-      void save(async () => {
-        let latest = selection
+      save(async () => {
         for (const key of row.skipped) {
-          latest = await window.api.setCalendarMeetingRecorded({ ...row.event, key }, true)
+          await window.api.setCalendarMeetingRecorded({ ...row.event, key }, true)
         }
-        return latest
       })
   }
-
-  const now = new Date()
 
   return (
     <div className="mx-auto max-w-2xl px-5 py-8">
@@ -98,36 +87,45 @@ export function Calendar(): JSX.Element {
             {t.title}
           </h1>
           <p className="mt-1 max-w-md text-sm leading-relaxed text-fg-muted">{t.description}</p>
+          {snapshot?.events.some(
+            (e) => calendarCallApp(e) || calendarTiming(e, snapshot.selection) === 'call'
+          ) && <TimingHelp />}
         </div>
         <IconButton
           label={t.refresh}
           size="sm"
-          disabled={fetched === null}
-          onClick={() => void load()}
+          disabled={!snapshot || refreshing}
+          onClick={refresh}
         >
           <IconRetry size={17} />
         </IconButton>
       </div>
 
-      {fetched === null ? (
+      {snapshot?.offer && <CallConfirmation offer={snapshot.offer} />}
+      {snapshot?.problem && snapshot.events.length > 0 && (
+        <p role="status" className="mb-4 text-sm text-fg-muted">
+          {t.stale}
+        </p>
+      )}
+      {snapshot === null ? (
         <div className="flex flex-col gap-3">
           <div className="skeleton h-4 w-20 rounded" />
           <div className="skeleton h-28 w-full rounded-xl" />
           <div className="skeleton h-4 w-24 rounded" />
           <div className="skeleton h-36 w-full rounded-xl" />
         </div>
-      ) : fetched.status === 'unavailable' ? (
+      ) : snapshot.events.length === 0 && snapshot.problem?.status === 'unavailable' ? (
         <Notice icon={<IconCalendar size={22} />} title={t.unavailableTitle}>
           {t.unavailableBody}
         </Notice>
-      ) : fetched.status === 'error' ? (
+      ) : snapshot.events.length === 0 && snapshot.problem?.status === 'error' ? (
         <Notice icon={<IconAlert size={22} />} title={t.errorTitle}>
-          <ErrorDetail detail={fetched.message} className="mt-2" />
+          <ErrorDetail detail={snapshot.problem.message} className="mt-2" />
         </Notice>
       ) : (
         <Lists
-          rows={calendarRows(fetched.events, selection, now.getTime())}
-          seriesProjects={selection.seriesProjects}
+          rows={calendarRows(snapshot.events, snapshot.selection, now.getTime())}
+          snapshot={snapshot}
           projects={projects}
           now={now}
           actions={actions}
@@ -140,14 +138,14 @@ export function Calendar(): JSX.Element {
 
 function Lists({
   rows,
-  seriesProjects,
+  snapshot,
   projects,
   now,
   actions,
   showHint
 }: {
   rows: { recorded: CalendarRow[]; other: CalendarRow[] }
-  seriesProjects: Record<string, string>
+  snapshot: CalendarSnapshot
   projects: Project[]
   now: Date
   actions: RowActions
@@ -161,7 +159,8 @@ function Lists({
     <Row
       key={`${r.kind}:${r.event.key}`}
       row={r}
-      projectName={projects.find((p) => p.id === seriesProjects[r.event.seriesId])?.name}
+      projects={projects}
+      snapshot={snapshot}
       now={now}
       actions={actions}
     />
@@ -200,23 +199,34 @@ function Lists({
 
 function Row({
   row,
-  projectName,
+  projects,
+  snapshot,
   now,
   actions
 }: {
   row: CalendarRow
-  projectName: string | undefined
+  projects: Project[]
+  snapshot: CalendarSnapshot
   now: Date
   actions: RowActions
 }): JSX.Element {
   const t = strings.calendar
   const { event, recorded, kind } = row
   const series = kind === 'series'
+  const defaults = calendarDefaults(event, snapshot.selection)
+  const target = calendarProject(projects, event, snapshot.selection, defaults)
+  const projectName = 'id' in target && projects.find((p) => p.id === target.id)?.name
+  const template = useApp((s) =>
+    s.settings?.summary.templates.find((item) => item.id === defaults.templateId)
+  )
+  const destination = projectName || ('create' in target ? t.newProject : strings.search.noProject)
+  const details = [destination, template?.name].filter(Boolean).join(' · ')
+  const app = calendarCallApp(event)
+  const timing = actions.timing(row)
   const allSkipped = series && row.skipped.includes(event.key)
   const meta = [
     series ? t.next(when(event.start, now)) : `${when(event.start, now)}–${clock(event.end)}`,
-    event.teamsUrl ? t.teams : event.location,
-    series && recorded ? (projectName ? t.project(projectName) : t.newProject) : ''
+    app === 'zoom' ? t.zoom : app === 'teams' ? t.teams : event.location
   ].filter(Boolean)
 
   return (
@@ -232,12 +242,23 @@ function Row({
         {series ? <IconRepeat size={18} /> : <IconCalendarEvent size={18} />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-fg">
-          {event.subject || strings.recording.untitled}
-        </p>
+        <p className="truncate text-sm font-medium text-fg">{event.subject || t.untitled}</p>
         <p className="mt-0.5 truncate text-xs text-fg-muted">
           {allSkipped ? t.allSkipped : meta.join(' · ')}
         </p>
+        <div className="flex items-baseline gap-2">
+          <CalendarDefaultsButton
+            event={event}
+            projects={projects}
+            snapshot={snapshot}
+            series={series}
+          />
+          {recorded && (
+            <span className="truncate text-xs text-fg-muted" title={details}>
+              {details}
+            </span>
+          )}
+        </div>
         {recorded && row.skipped.length > 0 && (
           <p className="mt-0.5 text-xs text-fg-subtle">
             {t.skipped(row.skipped.length)} ·{' '}
@@ -251,7 +272,23 @@ function Row({
           </p>
         )}
       </div>
-      {recorded ? (
+      {app || timing === 'call' ? (
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <TimingChoice
+            event={event}
+            now={now}
+            series={series}
+            recorded={recorded}
+            timing={timing}
+            onChange={(on, mode) => actions.record(row, on, mode)}
+          />
+          {series && recorded && !allSkipped && (
+            <Button variant="ghost" size="sm" onClick={() => actions.skip(row)}>
+              {t.skipNext}
+            </Button>
+          )}
+        </div>
+      ) : recorded ? (
         <div className="flex shrink-0 items-center gap-1">
           {series && !allSkipped && (
             <Button variant="ghost" size="sm" onClick={() => actions.skip(row)}>

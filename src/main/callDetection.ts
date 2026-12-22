@@ -3,7 +3,9 @@
 // the same data behind its own "microphone in use" indicator, so no meeting
 // app has to be asked and nothing leaves the computer.
 
+import { readFile } from 'node:fs/promises'
 import { execFile } from 'child_process'
+import type { CallSignal } from './calendarCalls'
 import type { CallApp } from '../shared/types'
 
 const MIC_KEY =
@@ -16,8 +18,8 @@ const POLLS_TO_COUNT = 2
  * The registry keys of apps using the microphone right now, from `reg query
  * /s` output: a key whose last use has a start but no stop yet.
  */
-export function micUsersFromReg(output: string): string[] {
-  const users: string[] = []
+function activeMicrophones(output: string): { key: string; startedAt: number }[] | null {
+  const users: { key: string; startedAt: number }[] = []
   for (const block of output.split(/\r?\n\s*\r?\n/)) {
     const lines = block.split(/\r?\n/).map((line) => line.trim())
     const key = lines.find((line) => line.startsWith('HKEY_'))
@@ -29,9 +31,33 @@ export function micUsersFromReg(output: string): string[] {
     }
     const start = value('LastUsedTimeStart')
     const stop = value('LastUsedTimeStop')
-    if (start !== undefined && start > 0n && stop === 0n) users.push(key)
+    if (
+      classifyApp(key) &&
+      /LastUsedTime(Start|Stop)\s/.test(block) &&
+      (start === undefined || stop === undefined)
+    )
+      return null
+    if (start !== undefined && start > 0n && stop === 0n) {
+      // Windows FILETIME is in 100 ns units since 1601.
+      users.push({ key, startedAt: Number(start / 10_000n) - 11644473600000 })
+    }
   }
   return users
+}
+
+export function micUsersFromReg(output: string): string[] {
+  return activeMicrophones(output)?.map((u) => u.key) ?? []
+}
+
+/** A failed/invalid query must not look like the end of a confirmed call. */
+export function callSignalsFromReg(output: string): CallSignal[] | null {
+  if (!output.includes('HKEY_CURRENT_USER\\')) return null
+  const active = activeMicrophones(output)
+  if (!active) return null
+  return active.flatMap(({ key, startedAt }) => {
+    const app = classifyApp(key)
+    return app ? [{ app, startedAt }] : []
+  })
 }
 
 /** Which meeting app a microphone user is, or null for anything else. */
@@ -78,11 +104,16 @@ export class CallTracker {
   }
 }
 
-function queryMicUsers(): Promise<string[]> {
+function queryMicUsers(): Promise<CallSignal[] | null> {
   return new Promise((resolve) => {
-    execFile('reg', ['query', MIC_KEY, '/s'], { windowsHide: true }, (err, stdout) => {
-      resolve(err ? [] : micUsersFromReg(stdout))
-    })
+    execFile(
+      'reg',
+      ['query', MIC_KEY, '/s'],
+      { windowsHide: true, timeout: 4000 },
+      (err, stdout) => {
+        resolve(err ? null : callSignalsFromReg(stdout))
+      }
+    )
   })
 }
 
@@ -91,24 +122,34 @@ function queryMicUsers(): Promise<string[]> {
  * start and end. Windows only; elsewhere it does nothing.
  */
 export function watchCalls(opts: {
+  fixture?: string
   enabled: () => boolean
   recording: () => boolean
+  onSample: (signals: CallSignal[] | null) => void
   onStart: (app: CallApp) => void
   onEnd: (app: CallApp) => void
 }): () => void {
-  if (process.platform !== 'win32') return () => {}
+  const fixture = opts.fixture
+  if (process.platform !== 'win32' && !fixture) return () => {}
+  const sample = fixture
+    ? () => readFile(fixture, 'utf8').then(callSignalsFromReg, () => null)
+    : queryMicUsers
   const tracker = new CallTracker()
   let busy = false
   const timer = setInterval(() => {
     if (busy) return
     if (!opts.enabled()) {
       tracker.reset()
+      opts.onSample(null)
       return
     }
     busy = true
-    void queryMicUsers()
-      .then((keys) => {
-        const active = new Set(keys.map(classifyApp).filter((app): app is CallApp => app !== null))
+    void sample()
+      .then((signals) => {
+        if (!opts.enabled()) return
+        opts.onSample(signals)
+        if (!signals) return
+        const active = new Set(signals.map((s) => s.app))
         const { started, ended } = tracker.update(active, opts.recording())
         started.forEach(opts.onStart)
         ended.forEach(opts.onEnd)
