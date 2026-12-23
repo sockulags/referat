@@ -16,8 +16,17 @@ import type {
   SDKMessage,
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
-import type { ConnectionTestResult } from '../../shared/types'
-import { claudeExecutablePath, isClaudeRuntimeInstalled } from '../claudeRuntime'
+import {
+  EFFORTS,
+  type AgentModel,
+  type ReasoningEffort,
+  type ConnectionTestResult
+} from '../../shared/types'
+import {
+  claudeExecutablePath,
+  isClaudeRuntimeInstalled,
+  installClaudeRuntime
+} from '../claudeRuntime'
 import {
   AgentError,
   AsyncQueue,
@@ -73,6 +82,7 @@ export function textOnlyOptions(
     pathToClaudeCodeExecutable: claudeExecutablePath(),
     env: { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'referat' },
     ...(model ? { model } : {}),
+    ...(options.effort ? { effort: options.effort } : {}),
     systemPrompt: options.instructions,
     tools: [],
     allowedTools: [],
@@ -197,6 +207,7 @@ class ClaudeSession implements AgentSession {
   }
 
   models(): Promise<ModelInfo[]> {
+    this.start()
     return this.query ? this.query.supportedModels().catch(() => []) : Promise.resolve([])
   }
 
@@ -213,9 +224,7 @@ async function openSession(
   create?: QueryFunction
 ): Promise<ClaudeSession> {
   if (!isClaudeRuntimeInstalled()) {
-    throw new AgentError(
-      'Claude-programmet är inte nedladdat — ladda ner det under Inställningar → AI-tjänst'
-    )
+    await installClaudeRuntime()
   }
   const query = create ?? (await loadQuery())
   const workDir = await mkdtemp(join(tmpdir(), 'referat-claude-'))
@@ -229,6 +238,31 @@ export function openClaudeSession(
   return openSession(options, create)
 }
 
+function choices(models: ModelInfo[]): AgentModel[] {
+  return models.map((info) => ({
+    id: info.value,
+    label: info.displayName || info.value,
+    isDefault: info.value === 'default',
+    efforts:
+      info.supportsEffort === false
+        ? []
+        : EFFORTS.filter(
+            (e) =>
+              info.supportedEffortLevels?.includes(e) ??
+              (info.supportsEffort && ['low', 'medium', 'high'].includes(e))
+          )
+  }))
+}
+
+export async function listClaudeModels(): Promise<AgentModel[]> {
+  if (!isClaudeRuntimeInstalled()) return []
+  const session = await openSession({ model: '', instructions: TEXT_ONLY_INSTRUCTIONS })
+  try {
+    return choices(await session.models())
+  } finally {
+    session.close()
+  }
+}
 function accountLabel(account: AccountInfo | undefined): string | undefined {
   if (!account) return undefined
   return account.email ?? account.organization ?? account.subscriptionType ?? 'Inloggad'
@@ -237,7 +271,8 @@ function accountLabel(account: AccountInfo | undefined): string | undefined {
 /** One short turn: proves the program starts, the login works and the model answers. */
 export async function testClaude(
   model: string,
-  create?: QueryFunction
+  create?: QueryFunction,
+  effort?: ReasoningEffort
 ): Promise<ConnectionTestResult> {
   if (!isClaudeRuntimeInstalled()) {
     return {
@@ -248,10 +283,10 @@ export async function testClaude(
   }
   let session: ClaudeSession | undefined
   try {
-    session = await openSession({ model, instructions: TEXT_ONLY_INSTRUCTIONS }, create)
+    session = await openSession({ model, effort, instructions: TEXT_ONLY_INSTRUCTIONS }, create)
     await session.send('Svara endast OK.', { timeoutMs: 120_000 })
     const account = accountLabel(await session.accountRequest)
-    const models = (await session.models()).map((info) => info.value)
+    const models = choices(await session.models())
     return {
       ok: true,
       message: 'Fungerar',

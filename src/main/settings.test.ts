@@ -182,6 +182,39 @@ describe('summary backend settings', () => {
   })
 })
 
+describe('agent preferences', () => {
+  it('uses the summary settings by default, with separate overrides for rewriting', () => {
+    const saved = getSettings().summary
+    const summary = {
+      ...saved,
+      preset: 'codex' as const,
+      backend: 'codex' as const,
+      model: 'main',
+      effort: 'high' as const
+    }
+    try {
+      saveSummarySettings(summary)
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'main', effort: 'high' })
+      saveSummarySettings({ ...summary, correctionEffort: 'low' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'main', effort: 'low' })
+      saveSummarySettings({ ...summary, correctionModel: 'fast' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'fast', effort: undefined })
+      saveSummarySettings({ ...summary, correctionModel: 'fast', correctionEffort: 'low' })
+      expect(getSummaryConfig()).toMatchObject({ model: 'main', effort: 'high' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'fast', effort: 'low' })
+      saveSummarySettings({
+        ...getSettings().summary,
+        backend: 'http',
+        preset: 'custom',
+        model: 'local'
+      })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'local', effort: undefined })
+    } finally {
+      saveSummarySettings(saved)
+    }
+  })
+})
+
 describe('live transcription setting', () => {
   const openai = {
     preset: 'openai' as const,

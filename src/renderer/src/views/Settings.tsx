@@ -1,5 +1,11 @@
 import type { JSX } from 'react'
 import { useCallback, useEffect, useState } from 'react'
+import {
+  EFFORTS,
+  type AgentModel,
+  type AgentPreferences,
+  type ReasoningEffort
+} from '../../../shared/types'
 import type {
   AppSettings,
   GlossaryTerm,
@@ -370,6 +376,86 @@ function TranscriptionSection({ settings }: { settings: AppSettings }): JSX.Elem
 
 // ---------- Summary ----------
 
+function AgentChoice({
+  title,
+  model,
+  effort,
+  models,
+  inherit,
+  onChange
+}: {
+  title: string
+  model: string
+  effort?: ReasoningEffort
+  models: AgentModel[]
+  inherit?: { model: string }
+  onChange: (model: string, effort?: ReasoningEffort) => void
+}): JSX.Element {
+  const effective = model || inherit?.model
+  const current = effective
+    ? models.find((m) => m.id === effective)
+    : models.find((m) => m.isDefault)
+  const levels = current?.efforts ?? []
+  const automatic = inherit && !model ? 'Samma som sammanfattningen' : 'Automatisk'
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-medium text-fg">{title}</legend>
+      <div className="grid grid-cols-2 gap-3">
+        <Select
+          label="Modell"
+          aria-label={'Modell för ' + title.toLowerCase()}
+          value={model}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">
+            {inherit ? 'Samma som sammanfattningen' : 'Agentens standardmodell'}
+          </option>
+          {model && !models.some((m) => m.id === model) && <option value={model}>{model}</option>}
+          {models
+            .filter((m) => inherit || m.id !== 'default' || model === 'default')
+            .map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+        </Select>
+        <Select
+          label="Resonemang"
+          aria-label={'Resonemang för ' + title.toLowerCase()}
+          value={effort ?? ''}
+          disabled={!levels.length && !effort}
+          onChange={(e) =>
+            onChange(
+              model,
+              EFFORTS.find((x) => x === e.target.value)
+            )
+          }
+        >
+          <option value="">
+            {levels.length || !current ? automatic : 'Stöds inte av modellen'}
+          </option>
+          {effort && !levels.includes(effort) && (
+            <option value={effort}>{effort} (ej tillgänglig)</option>
+          )}
+          {levels.map((e) => (
+            <option value={e} key={e}>
+              {
+                {
+                  low: 'Low · Låg',
+                  medium: 'Medium · Medel',
+                  high: 'High · Hög',
+                  xhigh: 'XHigh · Extra hög',
+                  max: 'Max · Maximal'
+                }[e]
+              }
+            </option>
+          ))}
+        </Select>
+      </div>
+    </fieldset>
+  )
+}
+
 function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
   const patchSettings = useApp((s) => s.patchSettings)
   const toast = useApp((s) => s.toast)
@@ -385,8 +471,29 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const [models, setModels] = useState<string[]>([])
+  const [models, setModels] = useState<AgentModel[] | null>(null)
+  const [preferences, setPreferences] = useState<AgentPreferences>({
+    effort: s.effort,
+    correctionModel: s.correctionModel,
+    correctionEffort: s.correctionEffort
+  })
   const kind = summaryKind(preset)
+  useEffect(() => {
+    if (kind !== 'codex' && kind !== 'claude') return
+    let cancelled = false
+    window.api
+      .listAgentModels(kind)
+      .then((items) => {
+        if (!cancelled) setModels(items)
+      })
+      .catch(() => {
+        if (!cancelled) setModels([])
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [kind])
 
   const onPreset = (p: SummaryPreset): void => {
     setPreset(p)
@@ -395,18 +502,25 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
     setBaseUrl(d.baseUrl)
     setModel(d.model)
     setFlavor(d.apiFlavor)
-    setModels([])
+    setModels(null)
+    setPreferences({})
   }
 
   // Switching back to the card that is saved restores what was saved.
   const onKind = (k: SummaryKind): void => {
+    if (k === kind) return
     if (k === summaryKind(s.preset)) {
       setPreset(s.preset)
       setBackend(s.backend)
       setBaseUrl(s.baseUrl)
       setModel(s.model)
       setFlavor(s.apiFlavor)
-      setModels([])
+      setModels(null)
+      setPreferences({
+        effort: s.effort,
+        correctionModel: s.correctionModel,
+        correctionEffort: s.correctionEffort
+      })
     } else onPreset(k === 'api' ? 'openai' : k)
   }
 
@@ -433,6 +547,7 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
         apiFlavor: flavor,
         baseUrl,
         model,
+        ...preferences,
         templates,
         defaultTemplateId: s.defaultTemplateId,
         apiKey: apiKey || undefined
@@ -445,6 +560,9 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
           apiFlavor: flavor,
           baseUrl,
           model,
+          effort: preferences.effort,
+          correctionModel: preferences.correctionModel,
+          correctionEffort: preferences.correctionEffort,
           templates,
           hasApiKey: s.hasApiKey || !!apiKey
         }
@@ -473,20 +591,42 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
           <p role="note" className="text-sm leading-relaxed text-fg-muted">
             {strings.settings.summary.agentNote}
           </p>
-          <Input
-            label={strings.settings.summary.agentModel}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={strings.settings.summary.agentModelPlaceholder}
-            hint={strings.settings.summary.agentModelHint}
-            list="summary-agent-models"
-            autoComplete="off"
+          <AgentChoice
+            title="Sammanfattning och frågor"
+            models={models ?? []}
+            model={model}
+            effort={preferences.effort}
+            onChange={(next, effort) => {
+              setModel(next)
+              setPreferences((p) => ({
+                ...p,
+                effort,
+                correctionEffort:
+                  next !== model && !p.correctionModel ? undefined : p.correctionEffort
+              }))
+            }}
           />
-          <datalist id="summary-agent-models">
-            {models.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
+          <AgentChoice
+            title="Renskrivning"
+            models={models ?? []}
+            model={preferences.correctionModel ?? ''}
+            effort={preferences.correctionEffort}
+            inherit={{ model }}
+            onChange={(correctionModel, correctionEffort) =>
+              setPreferences((p) => ({ ...p, correctionModel, correctionEffort }))
+            }
+          />
+          <p className="text-sm text-fg-muted">
+            Renskrivning gäller transkript och diktering med AI. Low kan ge kortare väntetid. Högre
+            nivåer ger modellen mer tid att resonera.
+          </p>
+          {!models?.length && (
+            <p role="status" className="text-sm text-fg-muted">
+              {models === null
+                ? 'Hämtar modeller…'
+                : 'Testa anslutningen för att hämta modeller för ditt konto.'}
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -550,7 +690,7 @@ function SummarySection({ settings }: { settings: AppSettings }): JSX.Element {
       <div className="pt-4 border-t border-border">
         {kind === 'codex' || kind === 'claude' ? (
           <AgentStatus
-            key={kind}
+            key={JSON.stringify([kind, model, preferences])}
             test={async () => {
               await save()
               return window.api.testSummaryConnection()

@@ -2,6 +2,8 @@
 laddas, så att grafikkortet aldrig behöver hålla båda samtidigt."""
 
 import copy
+import threading
+import time
 import weakref
 
 from viska import config, engine
@@ -120,3 +122,19 @@ def test_tangenten_under_omskrivningen_skriver_in_ratexten(monkeypatch):
     assert result["out"] == (None, "råtext vald")
     assert time.monotonic() - started < 1.5
     assert e._skip_polish is None
+
+
+def test_den_som_behover_modellen_vantar_pa_en_pagaende_laddning(monkeypatch):
+    started = threading.Event()
+
+    class Slow(FakeTranscriber):
+        def __init__(self, *args, **kwargs):
+            started.set()
+            time.sleep(0.3)
+            super().__init__(*args, **kwargs)
+
+    e, _ = _engine(monkeypatch)
+    monkeypatch.setattr(engine, "Transcriber", Slow)
+    threading.Thread(target=e.load_model, args=("sv",), daemon=True).start()
+    assert started.wait(2)
+    assert e.transcriber_for("sv").model_name == "large"

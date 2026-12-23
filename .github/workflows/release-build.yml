@@ -22,6 +22,13 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm run build:win
+      - name: Verify the bundled Codex executable
+        shell: pwsh
+        run: |
+          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
+          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
+          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
       - uses: actions/upload-artifact@v7
         with:
           name: referat-windows-unsigned-preview
@@ -76,6 +83,13 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Sign the app and NSIS installer with Microsoft Artifact Signing
         run: ./node_modules/.bin/electron-builder.cmd --win nsis --x64 --publish never --config electron-builder.ci.yml
+      - name: Verify the bundled Codex executable
+        shell: pwsh
+        run: |
+          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
+          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
+          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
       - name: Verify both signatures, timestamps and the final updater feed
         shell: pwsh
         run: |

@@ -16,6 +16,7 @@ transcription-server/dist/
 transcription-server/*.spec
 transcription-server/**/__pycache__/
 # Untracked build caches from the retired companion server
+diarization-server/
 dictation-engine/.venv/
 dictation-engine/.pytest_cache/
 dictation-engine/build/

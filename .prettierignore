@@ -1,6 +1,7 @@
 **/.venv/
 .claude/worktrees/
 .agent-os/
+diarization-server/
 out
 dist
 pnpm-lock.yaml

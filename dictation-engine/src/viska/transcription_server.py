@@ -46,7 +46,7 @@ def verbose_json(segments: list[dict], language: str, duration: float) -> dict:
         "duration": duration,
         "text": " ".join(seg["text"] for seg in segments),
         "segments": [
-            {"id": i, "start": seg["start"], "end": seg["end"], "text": seg["text"]}
+            {"id": i, **seg}
             for i, seg in enumerate(segments)
         ],
     }

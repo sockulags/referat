@@ -119,7 +119,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 - **Granska källor** in new minutes and single-meeting answers. Compare decisions, figures
   and action items with transcript excerpts and play them when reliable timing and audio
   are available. An excerpt can still contradict the AI's interpretation.
-- Optional minutes generation through Codex (app-server) or Claude (Agent SDK) with your own login
+- Separate model and reasoning settings for rewriting and summaries through Codex or Claude.
+  On Windows x64, referat bundles Codex and downloads the matching Claude runtime on demand.
+  Sign in with your account. No separate CLI installation is required.
 - Edit minutes by section, lock approved wording, keep private comments and restore
   earlier versions locally. Compare an optional AI rewrite of selected text before saving.
 - Preview and approve Markdown, Word and clipboard exports with corrected action items.

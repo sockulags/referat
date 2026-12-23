@@ -79,7 +79,36 @@ describe('attributeBySource', () => {
     expect(attributeBySource(input, envelope(seconds(10, LOUD), []))).toBe(input)
   })
 
-  it('stands down when older versions already labeled the segments', () => {
+  it('splits a timed question and answer by audio source without identifying individual voices', () => {
+    const input = transcript({
+      text: 'Fungerar det? Ja.',
+      segments: [
+        {
+          startSec: 0,
+          endSec: 3,
+          text: 'Fungerar det? Ja.',
+          wordTimes: [
+            [0, 1],
+            [1, 2],
+            [2, 3]
+          ]
+        }
+      ]
+    })
+    const result = attributeBySource(
+      input,
+      envelope(
+        [...seconds(2, LOUD), ...seconds(1, QUIET)],
+        [...seconds(2, QUIET), ...seconds(1, LOUD)]
+      )
+    )
+    expect(result.speakers).toEqual({ MIC: 'Jag', SYS: 'Övriga' })
+    expect(result.segments).toEqual([
+      { startSec: 0, endSec: 2, text: 'Fungerar det?', speaker: 'MIC' },
+      { startSec: 2, endSec: 3, text: 'Ja.', speaker: 'SYS' }
+    ])
+  })
+  it('keeps existing speaker labels on older transcripts', () => {
     const input = transcript({
       segments: [
         { startSec: 0, endSec: 5, text: 'Ett', speaker: 'S1' },

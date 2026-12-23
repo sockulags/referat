@@ -42,16 +42,55 @@ function loudnessDb(levels: number[], rate: number, fromSec: number, toSec: numb
   return sum / take
 }
 
-/** Which side owns this segment, or undefined when the envelope cannot say. */
-function pickSource(segment: TranscriptSegment, envelope: LevelEnvelope): string | undefined {
+function sourceDifference(segment: TranscriptSegment, envelope: LevelEnvelope): number | undefined {
   const { rate } = envelope
   const mic = loudnessDb(envelope.mic, rate, segment.startSec, segment.endSec)
   const system = loudnessDb(envelope.system, rate, segment.startSec, segment.endSec)
   if (mic === null || system === null) return undefined
   if (mic < SILENCE_DB && system < SILENCE_DB) return undefined
-  if (mic - system >= MARGIN_DB) return MIC_SPEAKER
-  if (system - mic >= MARGIN_DB) return SYSTEM_SPEAKER
+  return mic - system
+}
+
+function pickSource(segment: TranscriptSegment, envelope: LevelEnvelope): string | undefined {
+  const diff = sourceDifference(segment, envelope)
+  if (diff === undefined) return
+  if (diff >= MARGIN_DB) return MIC_SPEAKER
+  if (diff <= -MARGIN_DB) return SYSTEM_SPEAKER
   return undefined
+}
+
+// A live phrase can contain both a question and its reply. Split only if
+// both sources have clear evidence, and never split previously edited text.
+function labelSources(seg: TranscriptSegment, envelope: LevelEnvelope): TranscriptSegment[] {
+  const times = seg.wordTimes
+  if (times?.length && !seg.originalText && !seg.correctedText) {
+    const words = seg.text.trim().split(/\s+/)
+    if (words.length === times.length) {
+      const parts: TranscriptSegment[] = []
+      for (const [i, [start, end]] of times.entries()) {
+        const token = {
+          text: words[i],
+          ...(seg.timed ? { timed: true } : {}),
+          startSec: Math.max(seg.startSec, start),
+          endSec: Math.min(seg.endSec, end)
+        }
+        const last = parts.at(-1)
+        const source = token.endSec > token.startSec ? pickSource(token, envelope) : undefined
+        if (last && (!source || !last.speaker || last.speaker === source)) {
+          last.text += ' ' + token.text
+          last.endSec = Math.max(last.endSec, token.endSec)
+          last.speaker ??= source
+        } else parts.push({ ...token, speaker: source })
+      }
+      if (parts.length > 1) {
+        parts[0].startSec = seg.startSec
+        parts[parts.length - 1].endSec = seg.endSec
+        return parts
+      }
+    }
+  }
+  const speaker = pickSource(seg, envelope)
+  return [speaker ? { ...seg, speaker } : seg]
 }
 
 /**
@@ -62,7 +101,8 @@ function pickSource(segment: TranscriptSegment, envelope: LevelEnvelope): string
 export function attributeBySource(
   transcript: Transcript,
   envelope: LevelEnvelope,
-  micName: string = MIC_FALLBACK_NAME
+  micName: string = MIC_FALLBACK_NAME,
+  previous = transcript.speakers ?? {}
 ): Transcript {
   // A meeting recorded without system audio is all microphone. Saying so adds
   // no information, and everyone in the room would be labelled as the user.
@@ -72,13 +112,9 @@ export function attributeBySource(
   // Keep labels saved by earlier versions.
   if (transcript.segments.some((seg) => seg.speaker)) return transcript
 
-  const segments = transcript.segments.map((seg) => {
-    const speaker = pickSource(seg, envelope)
-    return speaker ? { ...seg, speaker } : seg
-  })
+  const segments = transcript.segments.flatMap((seg) => labelSources(seg, envelope))
   if (!segments.some((seg) => seg.speaker)) return transcript
 
-  const previous = transcript.speakers ?? {}
   const speakers: Record<string, string> = {}
   for (const id of [MIC_SPEAKER, SYSTEM_SPEAKER]) {
     if (segments.some((seg) => seg.speaker === id)) {

@@ -919,6 +919,7 @@ function TranscriptTab({
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
   const toast = useApp((s) => s.toast)
+  const [confirmRedo, setConfirmRedo] = useState(false)
   const [query, setQuery] = useState('')
   const [renamed, setRenamed] = useState(false)
   const [glossaryChanged, setGlossaryChanged] = useState(false)
@@ -998,22 +999,65 @@ function TranscriptTab({
     else toast(strings.meeting.glossaryNoChange)
   }
 
-  if (segments.length === 0) {
-    return (
-      <p className="py-12 text-center text-sm text-fg-muted">{strings.meeting.transcriptEmpty}</p>
-    )
-  }
-
   return (
     <div className="animate-fade-in">
-      <div className="py-4">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={strings.meeting.searchTranscript}
-          iconLeft={<IconSearch size={17} />}
-        />
+      <div className="py-4 flex items-center gap-2">
+        <div className="flex-1">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={strings.meeting.searchTranscript}
+            iconLeft={<IconSearch size={17} />}
+          />
+        </div>
+        {meeting.status !== 'done' && meeting.status !== 'error' && (
+          <span role="status" className="flex items-center gap-2 text-sm text-fg-muted">
+            <Spinner size={14} />
+            {strings.meeting.updatingTranscript}
+          </span>
+        )}
+        {meeting.status === 'done' && meeting.audioSegments > 0 && (
+          <details
+            className="relative"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.open = false
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+            }}
+          >
+            <summary
+              className="list-none cursor-pointer rounded-lg border border-border px-3 py-1 hover:bg-surface-2"
+              aria-label={strings.meeting.transcriptMenu}
+            >
+              •••
+            </summary>
+            <div className="absolute z-10 right-0 mt-1 rounded-lg bg-surface shadow-lg border border-border whitespace-nowrap p-1">
+              <Button
+                variant="ghost"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  setConfirmRedo(true)
+                }}
+              >
+                {strings.meeting.retranscribe}
+              </Button>
+            </div>
+          </details>
+        )}
       </div>
+      <ConfirmModal
+        open={confirmRedo}
+        onClose={() => setConfirmRedo(false)}
+        title={strings.meeting.retranscribeTitle}
+        confirmLabel={strings.meeting.retranscribe}
+        onConfirm={() => {
+          setConfirmRedo(false)
+          void window.api.retranscribe(meeting.id)
+        }}
+      >
+        {strings.meeting.retranscribeBody}
+      </ConfirmModal>
 
       {renamed && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-2 px-4 py-2.5 animate-fade-in">
@@ -1034,7 +1078,9 @@ function TranscriptTab({
       )}
 
       {filtered.length === 0 ? (
-        <p className="py-10 text-center text-sm text-fg-muted">{strings.meeting.noMatches}</p>
+        <p className="py-10 text-center text-sm text-fg-muted">
+          {segments.length ? strings.meeting.noMatches : strings.meeting.transcriptEmpty}
+        </p>
       ) : (
         <div ref={listRef}>
           <Card className="divide-y divide-border">

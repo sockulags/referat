@@ -49,8 +49,9 @@
   Codex via `codex app-server` (JSON-RPC över stdio, en process och en efemär tråd per session)
   och Claude via Claude Agent SDK. En session tar en prompt i taget och minns tidigare turer.
   Agenterna får inga verktyg, inget skal, ingen webb, inga MCP-servrar och kör i en tom
-  tillfällig mapp. `codexStatus.ts` jämför den installerade Codex med de metoder och fält
-  referat använder, ur Codex eget schema. Claude Code-programmet som SDK:n kör laddas ner vid
+  tillfällig mapp. Windowsbygget för x64 tar med Codex från den låsta npm-versionen.
+  `codexStatus.ts` jämför programmets schema med de metoder och fält
+  referat använder. Claude Code-programmet som SDK:n kör laddas ner vid
   behov (`src/main/claudeRuntime.ts`) i exakt SDK:ns version och kontrolleras mot lockfilens
   integritetshash; det packas inte med i installationen.
 - **Projekt** (`src/main/projects.ts`): `userData/projects.json` (id, namn, standardmall).
@@ -130,7 +131,8 @@ Skicka webm som default. Chunka långa möten (>ca 20 MB) i segment vid transkri
 ## Mikrofon och systemljud
 
 Inspelaren sparar separata ljudnivåer i `levels.json`. När transkriptet är klart
-jämför `src/main/sourceAttribution.ts` ljudkällorna lokalt. Vid osäkerhet kan
+jämför `src/main/sourceAttribution.ts` ljudkällorna lokalt. Ordtider gör det
+möjligt att dela en fras om ljudkällan byts mitt i den. Vid osäkerhet kan
 texten sakna etikett. Sammanfattningen använder de sparade visningsnamnen.
 
 Äldre möten behåller sina etiketter och namn. Om en äldre version avbröts

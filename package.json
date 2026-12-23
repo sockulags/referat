@@ -1,6 +1,6 @@
 {
   "name": "referat",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Mötesanteckningar som stannar hos dig — lokal mötesinspelning, transkribering och protokoll.",
   "main": "./out/main/index.js",
   "author": "Lucas Skog <lucasskog@gmail.com>",
@@ -67,5 +67,8 @@
     "vitest": {
       "vite": "$vite"
     }
+  },
+  "optionalDependencies": {
+    "@openai/codex-win32-x64": "npm:@openai/codex@0.177.4-win32-x64"
   }
 }

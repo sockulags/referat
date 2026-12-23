@@ -45,6 +45,8 @@ export interface MeetingMeta {
 }
 
 export interface TranscriptSegment {
+  /** Optional absolute word intervals, used when a phrase spans several turns. */
+  wordTimes?: [number, number][]
   /** Stable across edits. A fresh transcription gets new identities. */
   id?: string
   /** Start supplied by the transcriber, not synthesized for plain text. */
@@ -222,6 +224,19 @@ export type SummaryPreset =
  * logged-in agent (Codex app-server, Claude Agent SDK) and need no API key.
  */
 export type SummaryBackend = 'http' | 'codex' | 'claude'
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof EFFORTS)[number]
+export interface AgentModel {
+  id: string
+  label: string
+  efforts: ReasoningEffort[]
+  isDefault?: boolean
+}
+export interface AgentPreferences {
+  effort?: ReasoningEffort
+  correctionModel?: string
+  correctionEffort?: ReasoningEffort
+}
 
 export interface TranscriptionSettings {
   preset: TranscriptionPreset
@@ -241,7 +256,7 @@ export interface TranscriptionSettings {
   live: boolean | null
 }
 
-export interface SummarySettings {
+export interface SummarySettings extends AgentPreferences {
   /** Fingerprint of the current summary destination, computed by main. */
   agendaRoute?: string
   preset: SummaryPreset
@@ -393,24 +408,13 @@ export interface ConnectionTestResult {
   /** The account an agent is logged in with. */
   account?: string
   /** The models an agent offers, for the model field's suggestions. */
-  models?: string[]
+  models?: AgentModel[]
   /** What the user can do about an agent that does not work yet. */
   action?: AgentAction
 }
 
-/**
- * - `update-codex`: the installed Codex lacks part of the protocol. `canRun`
- *   when referat can run `command` itself (an npm install).
- * - `install-codex`: no Codex was found on the computer.
- * - `codex-login`, `claude-login`: the agent has no login to use.
- * - `download-claude`: the Claude Code program is not downloaded yet.
- */
 export type AgentAction =
-  | { kind: 'update-codex'; command: string; canRun: boolean }
-  | { kind: 'install-codex' }
-  | { kind: 'codex-login' }
-  | { kind: 'claude-login' }
-  | { kind: 'download-claude' }
+  { kind: 'codex-login' } | { kind: 'claude-login' } | { kind: 'download-claude' }
 
 /** Which agents this computer has, for the onboarding's preselection. */
 export interface DetectedAgents {
@@ -421,7 +425,14 @@ export interface DetectedAgents {
 
 // ---------- Recording ----------
 
+export type MeetingLiveEvent = { meetingId: string } & (
+  | { kind: 'segment'; segment: TranscriptSegment }
+  | { kind: 'partial'; text: string; behind: number }
+  | { kind: 'failed' }
+)
+
 export interface RecordingHandle {
+  streamPcm?: boolean
   meetingId: string
 }
 
@@ -646,6 +657,8 @@ export interface RendererApi {
    */
   searchMeetings(query: string, filter: SearchFilter): Promise<SearchResult[]>
   renameMeeting(id: string, title: string): Promise<void>
+  /** Rebuild from all saved audio segments even if a transcript already exists. */
+  retranscribe(id: string): Promise<void>
   /** Re-run the pipeline after an error, from the failed step. */
   retryPipeline(id: string): Promise<void>
   /**
@@ -753,8 +766,15 @@ export interface RendererApi {
    * the system audio.
    */
   saveLevelEnvelope(meetingId: string, envelope: LevelEnvelope): Promise<void>
-  /** Finalize: closes file, sets duration, kicks off the pipeline. */
-  finishRecording(meetingId: string, durationSec: number, segmentStartsSec: number[]): Promise<void>
+  onMeetingLive(cb: (event: MeetingLiveEvent) => void): () => void
+  feedMeeting(meetingId: string, pcm: ArrayBuffer): Promise<void>
+  /** Finalize the recording. Only a complete PCM stream can replace the files. */
+  finishRecording(
+    meetingId: string,
+    durationSec: number,
+    segmentStartsSec: number[],
+    live?: { frames: number; segmentStartsSec: number[] } | 'interrupted'
+  ): Promise<void>
   addRecordingNote(meetingId: string, atSec: number, text: string): Promise<RecordingNote>
   listRecordingNotes(meetingId: string): Promise<RecordingNote[]>
   setNoteExcerpt(
@@ -795,8 +815,8 @@ export interface RendererApi {
   clearDictations(): Promise<void>
   testTranscriptionConnection(): Promise<ConnectionTestResult>
   testSummaryConnection(): Promise<ConnectionTestResult>
-  /** Update an npm-installed Codex to the version referat offers, then test. */
-  updateCodex(): Promise<ConnectionTestResult>
+  listAgentModels(agent: 'codex' | 'claude'): Promise<AgentModel[]>
+  openCodexLogin(): Promise<void>
   /** Download the Claude Code program the Agent SDK runs. */
   installClaudeRuntime(): Promise<void>
   /** A console window with Claude Code, to log in with /login. */

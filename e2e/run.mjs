@@ -314,6 +314,15 @@ async function main() {
     (await summaryCard.getByLabel('API-nyckel').count()) === 0,
     'the Codex card does not ask for an API key'
   )
+  await summaryCard.getByLabel('Modell för sammanfattning och frågor').selectOption('gpt-5-codex')
+  await summaryCard.getByLabel('Resonemang för sammanfattning och frågor').selectOption('high')
+  await summaryCard.getByLabel('Modell för renskrivning').selectOption('gpt-5')
+  const correctionEffort = summaryCard.getByLabel('Resonemang för renskrivning')
+  assert(
+    (await correctionEffort.locator('option[value="high"]').count()) === 0,
+    'only supported levels are offered for correction'
+  )
+  await correctionEffort.selectOption('low')
   await summaryCard.getByRole('button', { name: 'Testa anslutning', exact: true }).click()
   await summaryCard.getByText('test@example.com').waitFor({ timeout: 20000 })
   assert(await seen('Fungerar'), 'the Codex test passes against the app-server')
@@ -322,6 +331,13 @@ async function main() {
   assert(
     savedCodexSettings.summary.backend === 'codex',
     'the Codex card persists the codex backend'
+  )
+  assert(
+    savedCodexSettings.summary.model === 'gpt-5-codex' &&
+      savedCodexSettings.summary.effort === 'high' &&
+      savedCodexSettings.summary.correctionModel === 'gpt-5' &&
+      savedCodexSettings.summary.correctionEffort === 'low',
+    'summary and correction save different models and reasoning levels'
   )
   await shot('settings-codex')
 
@@ -414,7 +430,15 @@ async function main() {
   await capture.getByRole('button', { name: /Anteckna/ }).click()
   const draftText = 'Eget utkast vid stopp'
   await noteInput.fill(draftText)
-  await page.getByText('Stoppa och spara').click()
+  const stop = page.getByText('Stoppa och spara')
+  assert(
+    await stop.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      return box.top >= 0 && box.bottom <= window.innerHeight
+    }),
+    'stop is fully visible without scrolling when live text appears'
+  )
+  await stop.click()
   await page.waitForTimeout(1500)
 
   // --- Pipeline -> protocol (transcription ~3s + summary ~2s + buffer)
@@ -822,6 +846,25 @@ async function main() {
       'a word the AI correction changed shows what was heard on hover'
     )
 
+    const options = page.getByLabel('Transkriptalternativ')
+    await options.click()
+    await page.getByRole('button', { name: 'Transkribera om', exact: true }).click()
+    await shot('retranscribe-confirm')
+    await page.getByRole('button', { name: 'Avbryt', exact: true }).last().click()
+    assert(await options.isVisible(), 'cancelling leaves the transcript alone')
+    await options.click()
+    await page.getByRole('button', { name: 'Transkribera om', exact: true }).click()
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Transkribera om', exact: true })
+      .click()
+    await options.waitFor({ state: 'hidden', timeout: 5000 })
+    await options.waitFor({ state: 'visible', timeout: 60000 })
+    assert(
+      (await correctedWord.count()) === 1,
+      'transcribing again runs correction on the new transcript'
+    )
+
     // Playback: the recording loads through the media protocol, and a
     // transcript timestamp moves the player to that point.
     const audioLoads = await page.evaluate(
@@ -930,7 +973,20 @@ async function main() {
     .getByRole('button', { name: /^Öppna möte: / })
     .first()
     .click()
+  // The edited minutes survive the new transcription, but their excerpts
+  // belonged to the transcript it replaced.
   await page.getByRole('button', { name: 'Granska källor' }).click()
+  assert(
+    (await page.locator('article').innerText()).includes('Källa saknas') &&
+      (await page.locator('article summary').count()) === 0,
+    'edited minutes kept through a new transcription do not guess their sources'
+  )
+  await page
+    .locator('button[aria-pressed]', { hasText: /^Automatisk$/ })
+    .last()
+    .click()
+  const showSources = page.getByRole('button', { name: 'Granska källor' })
+  if (await showSources.count()) await showSources.click()
   await page.locator('article summary').filter({ hasText: 'beslut' }).click()
   const excerpt = page.locator('article details[open]')
   assert(

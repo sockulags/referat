@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  MeetingLiveEvent,
   RendererApi,
   PipelineProgressEvent,
   QuestionProgressEvent,
@@ -38,6 +39,9 @@ const api: RendererApi = {
   searchMeetings: invoke('searchMeetings'),
   renameMeeting: invoke('renameMeeting'),
   retryPipeline: invoke('retryPipeline'),
+  retranscribe: invoke('retranscribe'),
+  feedMeeting: invoke('feedMeeting'),
+  onMeetingLive: listen<MeetingLiveEvent>(IPC.meetingLive),
   resummarize: invoke('resummarize'),
   openMinutes: invoke('openMinutes'),
   saveMinutes: invoke('saveMinutes'),
@@ -98,7 +102,8 @@ const api: RendererApi = {
   clearDictations: invoke('clearDictations'),
   testTranscriptionConnection: invoke('testTranscriptionConnection'),
   testSummaryConnection: invoke('testSummaryConnection'),
-  updateCodex: invoke('updateCodex'),
+  openCodexLogin: invoke('openCodexLogin'),
+  listAgentModels: invoke('listAgentModels'),
   installClaudeRuntime: invoke('installClaudeRuntime'),
   openClaudeLogin: invoke('openClaudeLogin'),
   detectAgents: invoke('detectAgents'),

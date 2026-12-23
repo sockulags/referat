@@ -10,6 +10,7 @@ import type { Evidence } from '../shared/evidence'
 import { app } from 'electron'
 import { join } from 'path'
 import {
+  appendFileSync,
   mkdirSync,
   existsSync,
   readFileSync,
@@ -267,6 +268,10 @@ export function readTranscript(id: string): Transcript | undefined {
   } catch {
     return undefined
   }
+}
+
+export function appendLiveSegment(id: string, segment: Transcript['segments'][number]): void {
+  appendFileSync(join(meetingDir(id), 'live-transcript.jsonl'), JSON.stringify(segment) + '\n')
 }
 
 export function writeTranscript(id: string, transcript: Transcript): void {
@@ -696,6 +701,8 @@ function getStream(id: string, segmentIndex: number): WriteStream {
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
     // 'a' — append; chunks are streamed straight to disk, never buffered in memory.
     stream = createWriteStream(segmentAudioPath(id, segmentIndex), { flags: 'a' })
+    // Node emits 'error' as well as rejecting the chunk via the write callback.
+    stream.once('error', () => activeStreams.delete(key))
     activeStreams.set(key, stream)
   }
   return stream
@@ -730,22 +737,36 @@ function closeStreams(id: string): Promise<void> {
   ).then(() => undefined)
 }
 
-/** Close all audio streams and stamp duration + status 'recorded'. */
+/** Close all audio streams and stamp the duration. An interrupted recording keeps its audio. */
 export async function finishRecording(
   id: string,
   durationSec: number,
-  starts?: number[]
+  starts?: number[],
+  outcome: 'recorded' | 'interrupted' = 'recorded'
 ): Promise<void> {
   // Mark closed first so any concurrently-arriving late chunk is dropped.
   closedRecordings.add(id)
-  await closeStreams(id)
-  endRecording(id)
+  try {
+    await closeStreams(id)
+  } finally {
+    endRecording(id)
+  }
+  const duration = Math.max(0, Math.round(durationSec))
   const recordingStartsSec = validStarts(starts, audioSegmentPaths(id).length) ? starts : undefined
-  updateMeta(id, {
-    durationSec: Math.max(0, Math.round(durationSec)),
-    status: 'recorded',
-    recordingStartsSec
-  })
+  if (outcome === 'interrupted') {
+    updateMeta(id, {
+      durationSec: duration,
+      recordingStartsSec,
+      status: 'error',
+      error: {
+        failedStep: 'transcribe',
+        message:
+          'Hela inspelningen kunde inte sparas. Kontrollera ledigt utrymme. Det ljud som sparades finns kvar.'
+      }
+    })
+    return
+  }
+  updateMeta(id, { durationSec: duration, status: 'recorded', recordingStartsSec })
 }
 
 /** Close all audio streams and remove the whole folder. */

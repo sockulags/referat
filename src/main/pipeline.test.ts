@@ -23,7 +23,7 @@ vi.mock('./storage', () => ({
   hasTranscript: () => transcript !== undefined,
   listMeetings: () => [],
   listSummaries: () => summaries,
-  readLevelEnvelope: () => undefined,
+  readLevelEnvelope: vi.fn(),
   readMeta: () => meta,
   readTranscript: () => transcript,
   updateMeta: (_id: string, patch: Record<string, unknown>) => {
@@ -36,6 +36,7 @@ vi.mock('./storage', () => ({
   }
 }))
 
+let backend = 'http'
 const { summaryAgenda, waitForAutomaticAgenda, requests } = vi.hoisted(() => ({
   summaryAgenda: vi.fn(),
   waitForAutomaticAgenda: vi.fn(),
@@ -46,7 +47,7 @@ vi.mock('./invitations', () => ({ summaryAgenda, waitForAutomaticAgenda }))
 let templateId = 't'
 
 vi.mock('./settings', () => ({
-  getSummaryConfig: () => ({}),
+  getSummaryConfig: () => ({ backend }),
   getSummaryTemplate: () => ({ id: templateId, name: 'Mall', promptTemplate: '{{transkript}}' }),
   getTranscriptionConfig: () => ({}),
   getUserName: () => ''
@@ -67,7 +68,7 @@ vi.mock('./projectSummary', () => ({
 
 const transcribe = vi.fn()
 vi.mock('./providers/transcription', () => ({ transcribe: (...a: unknown[]) => transcribe(...a) }))
-let summaryAnswer = '# Protokoll'
+let summaryAnswer: string | Promise<string> = '# Protokoll'
 /** How the model answers the correction: by default every line, capitalized. */
 let correctionAnswer = (lines: string): string =>
   lines.replace(/\] (\p{L})/gu, (_m, first: string) => `] ${first.toUpperCase()}`)
@@ -103,6 +104,7 @@ const finalStatus = (): unknown =>
   [...metaUpdates].reverse().find((patch) => patch.status === 'done' || patch.status === 'error')
 
 beforeEach(() => {
+  backend = 'http'
   meta.status = 'recorded'
   transcript = undefined
   metaUpdates.length = 0
@@ -187,6 +189,95 @@ describe('agenda in summary jobs', () => {
 })
 
 describe('recording pipeline', () => {
+  it.each(['codex', 'claude'])(
+    'starts actions on corrected text while %s writes the summary',
+    async (agent) => {
+      backend = agent
+      correctionAnswer = () => '[1] Hej!\nKLAR'
+      let release!: () => void
+      summaryAnswer = new Promise<string>((resolve) => {
+        release = () => resolve('# Protokoll')
+      })
+      enqueue('m1', 'full', undefined, fresh)
+      try {
+        await vi.waitFor(() => expect(extractActionItems).toHaveBeenCalledOnce())
+        expect(transcript?.text).toBe('Hej! då')
+        expect(addSummary).not.toHaveBeenCalled()
+        expect(finalStatus()).toBeUndefined()
+      } finally {
+        release()
+      }
+      await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+      expect(addSummary).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('waits for pending actions even when the agent summary fails', async () => {
+    backend = 'codex'
+    correctionAnswer = () => 'KLAR'
+    summaryAnswer = ''
+    let release!: () => void
+    extractActionItems.mockReturnValue(
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    )
+    enqueue('m1', 'full', undefined, fresh)
+    try {
+      await vi.waitFor(() => expect(extractActionItems).toHaveBeenCalledOnce())
+      expect(finalStatus()).toBeUndefined()
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'error' }))
+  })
+  it('keeps only the names of sources found on retranscription', async () => {
+    const { readLevelEnvelope } = await import('./storage')
+    vi.mocked(readLevelEnvelope).mockReturnValueOnce({
+      rate: 1,
+      mic: [210, 210, 0, 0],
+      system: [0, 0, 210, 210]
+    })
+    transcript = { ...fresh, speakers: { MIC: 'Lisa', SYS: 'Olle', S1: 'Old' } }
+    transcribe.mockResolvedValue(fresh)
+    enqueue('m1', 'full')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(transcript?.speakers).toEqual({ MIC: 'Lisa', SYS: 'Olle' })
+  })
+
+  it('uses the live transcript and runs correction, summaries and actions', async () => {
+    enqueue('m1', 'full', undefined, fresh)
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(transcribe).not.toHaveBeenCalled()
+    expect(transcript?.segments[0]).toMatchObject({ text: 'Hej' })
+    expect(correctionCalls).toHaveBeenCalledOnce()
+    expect(addSummary).toHaveBeenCalledOnce()
+    expect(extractActionItems).toHaveBeenCalledOnce()
+  })
+
+  it('reads all files again and refreshes the templates on an explicit full rerun', async () => {
+    transcript = fresh
+    actionItemsStored = true
+    summaries = [
+      { id: 'one', templateId: 't', focus: '' },
+      { id: 'two', templateId: 't', focus: 'beslut' }
+    ]
+    transcribe.mockResolvedValue(fresh)
+    enqueue('m1', 'full')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(transcribe.mock.calls[0][0]).toEqual(['a.webm', 'b.webm'])
+    expect(correctionCalls).toHaveBeenCalledOnce()
+    expect(updateSummaryMarkdown).toHaveBeenCalledTimes(2)
+    expect(extractActionItems).not.toHaveBeenCalled()
+  })
+  it('reports a transcription failure', async () => {
+    transcribe.mockRejectedValue(new Error('transcriber down'))
+
+    enqueue('m1')
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'error' }))
+    expect(finalStatus()).toMatchObject({ error: { failedStep: 'transcribe' } })
+  })
+
   it('corrects a new transcript before the summary is written', async () => {
     transcribe.mockResolvedValue(fresh)
 
@@ -253,6 +344,12 @@ describe('recording pipeline', () => {
     await vi.waitFor(() => expect(finalStatus()).toEqual({ status: 'done', error: undefined }))
     expect(updateSummaryMarkdown).not.toHaveBeenCalled()
     expect(addSummary).toHaveBeenCalled()
+  })
+
+  it('keeps HTTP action extraction after the saved summary', async () => {
+    enqueue('m1', 'full', undefined, fresh)
+    await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(addSummary).toHaveBeenCalledBefore(extractActionItems)
   })
 
   it('takes the action items from a new transcript', async () => {

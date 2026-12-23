@@ -3,6 +3,9 @@
 import { ipcMain, app, clipboard, BrowserWindow, dialog } from 'electron'
 import type { QuestionProgressEvent, RendererApi } from '../shared/types'
 import {
+  feedMeeting,
+  finishLiveMeeting,
+  startLiveMeeting,
   applyDictationSettings,
   applySpeechModel,
   dictationMicrophone,
@@ -11,6 +14,7 @@ import {
 } from './dictationService'
 import { IPC, type InvokeName } from './ipc'
 import { importDestinations, importRoutes } from '../shared/mediaImport'
+import { validStarts } from '../shared/recordingTime'
 import {
   beginImport,
   writeImportSegment,
@@ -53,8 +57,9 @@ import { searchMeetings } from './search'
 import { applyOpenAtLogin } from './background'
 import { testTranscriptionConnection, transcribeLiveWindow } from './providers/transcription'
 import { testSummaryConnection } from './providers/summary'
-import { updateCodex } from './providers/codexStatus'
-import { resolveCodexExecutable } from './providers/codex'
+import { listCodexModels } from './providers/codexStatus'
+import { listClaudeModels } from './providers/claude'
+import { hasCodexLogin, openCodexLogin } from './providers/codex'
 import { hasClaudeLogin, openClaudeLogin } from './providers/claude'
 import { installClaudeRuntime, isClaudeRuntimeInstalled } from './claudeRuntime'
 import { openExternalSafe } from './security'
@@ -135,6 +140,12 @@ export function registerIpcHandlers(): void {
     }
     retryPipeline(id)
   })
+  handle('retranscribe', (id) => {
+    if (storage.readMeta(id)?.status === 'done' && storage.audioSegmentPaths(id).length) {
+      closeQuestionSession(id)
+      enqueue(id, 'full')
+    }
+  })
   handle('resummarize', (id) => resummarize(id))
   handle('openMinutes', (id, sid) => openMinutes(id, sid))
   handle('saveMinutes', (id, sid, edit) => saveMinutes(id, sid, edit))
@@ -206,6 +217,7 @@ export function registerIpcHandlers(): void {
   })
 
   // ---- Recording ----
+  handle('feedMeeting', feedMeeting)
   handle('startRecording', (title, templateId, projectId, requestId) => {
     if (
       requestId &&
@@ -220,6 +232,13 @@ export function registerIpcHandlers(): void {
     if (!requestId && templateId && !project) settings.setDefaultSummaryTemplate(templateId)
     const meta = storage.createMeeting(title, templateId, project?.id)
     if (requestId) calendar.bindCalendarRecording(requestId, meta.id)
+    const config = settings.getTranscriptionConfig()
+    if (config.preset === 'built-in' && config.live && ['sv', 'en'].includes(config.language)) {
+      return {
+        meetingId: meta.id,
+        streamPcm: startLiveMeeting(meta.id, config.language, storage.appendLiveSegment)
+      }
+    }
     return { meetingId: meta.id }
   })
   handle('appendAudioChunk', async (meetingId, chunk, segmentIndex) => {
@@ -234,14 +253,37 @@ export function registerIpcHandlers(): void {
     setNoteExcerpt(id, noteId, segmentId, revision)
   )
   handle('deleteRecordingNote', (id, noteId) => deleteRecordingNote(id, noteId))
-  handle('finishRecording', async (meetingId, durationSec, starts) => {
-    await storage.finishRecording(meetingId, durationSec, starts)
-    enqueue(meetingId, 'full')
+  handle('finishRecording', async (meetingId, durationSec, starts, live) => {
+    if (live === 'interrupted') {
+      void finishLiveMeeting(meetingId)
+      return storage.finishRecording(meetingId, durationSec, starts, 'interrupted')
+    }
+    try {
+      await storage.finishRecording(meetingId, durationSec, starts)
+    } catch (error) {
+      void finishLiveMeeting(meetingId)
+      throw error
+    }
+    const transcript = await finishLiveMeeting(meetingId, live?.frames)
+    // The live stream keeps running while a file rotates. Its transcript and
+    // the player must therefore share the file starts measured on that stream.
+    if (
+      transcript &&
+      live &&
+      validStarts(live.segmentStartsSec, storage.audioSegmentPaths(meetingId).length)
+    ) {
+      transcript.segmentStartsSec = live.segmentStartsSec
+      storage.updateMeta(meetingId, { recordingStartsSec: live.segmentStartsSec })
+    }
+    enqueue(meetingId, 'full', undefined, transcript)
   })
   handle('saveLevelEnvelope', (meetingId, envelope) =>
     storage.writeLevelEnvelope(meetingId, envelope)
   )
-  handle('cancelRecording', (meetingId) => storage.cancelRecording(meetingId))
+  handle('cancelRecording', async (meetingId) => {
+    void finishLiveMeeting(meetingId)
+    await storage.cancelRecording(meetingId)
+  })
   handle('transcribeLive', async (audio, meetingId) => {
     const config = settings.getTranscriptionConfig()
     // Checked here, not only in the renderer: this is what decides whether
@@ -277,12 +319,25 @@ export function registerIpcHandlers(): void {
   handle('testTranscriptionConnection', () =>
     testTranscriptionConnection(settings.getTranscriptionConfig())
   )
-  handle('testSummaryConnection', () => testSummaryConnection(settings.getSummaryConfig()))
-  handle('updateCodex', () => updateCodex(settings.getSummaryConfig().model))
+  handle('testSummaryConnection', async () => {
+    const main = settings.getSummaryConfig()
+    const correction = settings.getSummaryConfig('correction')
+    const result = await testSummaryConnection(main)
+    if (
+      !result.ok ||
+      main.backend === 'http' ||
+      (main.model === correction.model && main.effort === correction.effort)
+    )
+      return result
+    const second = await testSummaryConnection(correction)
+    return second.ok ? result : { ...second, message: `Renskrivning: ${second.message}` }
+  })
+  handle('listAgentModels', (agent) => (agent === 'codex' ? listCodexModels() : listClaudeModels()))
+  handle('openCodexLogin', () => openCodexLogin())
   handle('installClaudeRuntime', () => installClaudeRuntime())
   handle('openClaudeLogin', () => openClaudeLogin())
   handle('detectAgents', () => ({
-    codex: 'executable' in resolveCodexExecutable(),
+    codex: hasCodexLogin(),
     // Only a Claude that can answer right away is offered first; otherwise a
     // user who skips the test would meet the missing program at the first meeting.
     claude: hasClaudeLogin() && isClaudeRuntimeInstalled()

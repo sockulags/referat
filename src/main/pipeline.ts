@@ -36,7 +36,12 @@ import { liveTranscriptionDefault } from '../shared/live'
 import { addProjectSummary, buildProjectInput, PROJECT_OVERVIEW_PROMPT } from './projectSummary'
 import { extractActionItems, needsActionItems } from './actionItems'
 import { splitSummaryKind } from './summaryKind'
-import { ANSWER_TEMPLATE_ID, AUTOMATIC_TEMPLATE_ID, CORRECTION_PROMPT } from './summaryTemplates'
+import {
+  ANSWER_TEMPLATE_ID,
+  AUTOMATIC_TEMPLATE_ID,
+  CORRECTION_PROMPT,
+  CHANGES_ONLY_PROMPT
+} from './summaryTemplates'
 import { numberedTranscript, readClaims, SOURCE_INSTRUCTIONS } from './evidence'
 import type { Evidence } from '../shared/evidence'
 import { correctTranscript, withCorrectionFrom } from './transcriptCorrection'
@@ -58,6 +63,7 @@ interface Job {
   meetingId: string
   mode: JobMode
   request?: SummaryRequest
+  live?: Transcript
 }
 
 const queue: Job[] = []
@@ -85,8 +91,13 @@ function jobKey(job: Job): string {
   ])
 }
 
-export function enqueue(meetingId: string, mode: JobMode = 'full', request?: SummaryRequest): void {
-  const job: Job = { meetingId, mode, ...(request ? { request } : {}) }
+export function enqueue(
+  meetingId: string,
+  mode: JobMode = 'full',
+  request?: SummaryRequest,
+  live?: Transcript
+): void {
+  const job: Job = { meetingId, mode, live, ...(request ? { request } : {}) }
   const key = jobKey(job)
   if (runningKey === key) return
   if (queue.some((j) => jobKey(j) === key)) return
@@ -130,14 +141,15 @@ function fail(meetingId: string, step: 'transcribe' | 'summarize', err: unknown)
   emit({ meetingId, status: 'error' })
 }
 
-function applySourceAttribution(meetingId: string): void {
-  const transcript = readTranscript(meetingId)
+function applySourceAttribution(meetingId: string, fresh?: Transcript): void {
+  const saved = readTranscript(meetingId)
+  const transcript = fresh ?? saved
   if (!transcript) return
   const envelope = readLevelEnvelope(meetingId)
   const next = envelope
-    ? attributeBySource(transcript, envelope, getUserName() || MIC_FALLBACK_NAME)
+    ? attributeBySource(transcript, envelope, getUserName() || MIC_FALLBACK_NAME, saved?.speakers)
     : transcript
-  if (next !== transcript) writeTranscript(meetingId, next)
+  if (next !== saved) writeTranscript(meetingId, next)
 }
 
 /**
@@ -172,14 +184,20 @@ async function runCorrection(meetingId: string): Promise<void> {
   const projectId = readMeta(meetingId)?.projectId
   try {
     // Keep every chunk on the same endpoint even if settings change mid-pass.
-    const config = getSummaryConfig()
-    const corrected = await correctTranscript(transcript, (lines) =>
+    const config = getSummaryConfig('correction')
+    const correct = (promptTemplate: string) => (lines: string) =>
       summarize(lines, config, {
-        promptTemplate: CORRECTION_PROMPT,
+        promptTemplate,
         glossary: glossaryPromptBlock(termsForProject(projectId)),
         project: projectPromptBlock(getProject(projectId)),
         focus: ''
       })
+    const corrected = await correctTranscript(
+      transcript,
+      correct(CORRECTION_PROMPT),
+      config.backend === 'codex' || config.backend === 'claude'
+        ? correct(CHANGES_ONLY_PROMPT)
+        : undefined
     )
     // Merged onto the transcript as it is now: a speaker renamed meanwhile stays renamed.
     const current = readTranscript(meetingId)
@@ -341,9 +359,9 @@ async function runAddSummary(meetingId: string, request: SummaryRequest): Promis
 }
 
 /**
- * Take the action items from a new transcript. Later summaries keep the ones there are, because the user edits them by
- * hand. A failure is a warning: the protocol is there, and the meeting view
- * offers to try again.
+ * Take the action items from a new transcript. Later summaries keep the ones
+ * there are, because the user edits them by hand. A failure is a warning: the
+ * protocol is there, and the meeting view offers to try again.
  */
 async function runActionItems(meetingId: string): Promise<void> {
   if (!needsActionItems(meetingId)) return
@@ -404,23 +422,20 @@ async function runJob(job: Job): Promise<void> {
     try {
       const meta = readMeta(meetingId)
       const config = getTranscriptionConfig()
-      const transcript = await transcribe(
-        audioSegmentPaths(meetingId),
-        config,
-        meta?.durationSec ?? 0,
-        {
+      const transcript =
+        job.live ??
+        (await transcribe(audioSegmentPaths(meetingId), config, meta?.durationSec ?? 0, {
           recordingStartsSec: meta?.recordingStartsSec,
           beforeSegment: yieldsToLiveTranscription(config) ? whenNoRecording : undefined
-        }
-      )
-      writeTranscript(meetingId, transcript)
+        }))
+      applySourceAttribution(meetingId, transcript)
     } catch (err) {
       fail(meetingId, 'transcribe', err)
       return
     }
+  } else {
+    applySourceAttribution(meetingId)
   }
-
-  applySourceAttribution(meetingId)
 
   updateMeta(meetingId, { status: 'summarizing' })
   emit({ meetingId, status: 'summarizing' })
@@ -439,14 +454,23 @@ async function runJob(job: Job): Promise<void> {
     if (!transcript) throw new Error('Transkript saknas — kan inte sammanfatta')
     // A retry or interrupted job must not replay a previous agenda approval.
     const firstPass = mode === 'full' && original.status === 'recorded' && !original.imported
-    await runSummaries(meetingId, transcript, firstPass)
+    const { backend } = getSummaryConfig()
+    if (backend === 'codex' || backend === 'claude') {
+      const [summary, actions] = await Promise.allSettled([
+        runSummaries(meetingId, transcript, firstPass),
+        runActionItems(meetingId)
+      ])
+      if (summary.status === 'rejected') throw summary.reason
+      if (actions.status === 'rejected') throw actions.reason
+    } else {
+      await runSummaries(meetingId, transcript, firstPass)
+      if (!mayContinue('summarize')) return
+      await runActionItems(meetingId)
+    }
   } catch (err) {
     fail(meetingId, 'summarize', err)
     return
   }
-
-  if (!mayContinue('summarize')) return
-  await runActionItems(meetingId)
 
   // Clear any previous error and mark done.
   updateMeta(meetingId, { status: 'done', error: undefined, ...(approved ? { imported: {} } : {}) })
@@ -457,7 +481,7 @@ async function runJob(job: Job): Promise<void> {
 export function retryPipeline(id: string): void {
   const meta = readMeta(id)
   if (!meta) return
-  enqueue(id, hasTranscript(id) ? 'summarize' : 'full')
+  enqueue(id, meta.error?.failedStep === 'transcribe' || !hasTranscript(id) ? 'full' : 'summarize')
 }
 
 /** Redo every summary the meeting has (e.g. after renaming speakers). */

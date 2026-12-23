@@ -21,7 +21,7 @@ const requests = {
     'developerInstructions',
     'config'
   ],
-  'turn/start': ['threadId', 'input', 'approvalPolicy', 'sandboxPolicy'],
+  'turn/start': ['threadId', 'input', 'effort', 'approvalPolicy', 'sandboxPolicy'],
   'account/read': ['refreshToken'],
   'model/list': []
 }
@@ -72,7 +72,17 @@ function appServer() {
       case 'model/list':
         return send({
           id,
-          result: { data: [{ model: 'gpt-5-codex' }, { model: 'gpt-5' }], nextCursor: null }
+          result: {
+            data: [
+              {
+                model: 'gpt-5-codex',
+                isDefault: true,
+                supportedReasoningEfforts: [{ reasoningEffort: 'high' }]
+              },
+              { model: 'gpt-5', supportedReasoningEfforts: [{ reasoningEffort: 'low' }] }
+            ],
+            nextCursor: null
+          }
         })
       case 'thread/start':
         return send({ id, result: { thread: { id: 'thread-1' } } })

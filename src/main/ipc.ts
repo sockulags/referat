@@ -15,6 +15,9 @@ export const IPC = {
   searchMeetings: 'meetings:search',
   renameMeeting: 'meetings:rename',
   retryPipeline: 'pipeline:retry',
+  retranscribe: 'pipeline:retranscribe',
+  feedMeeting: 'recording:feed',
+  meetingLive: 'recording:live',
   resummarize: 'pipeline:resummarize',
   openMinutes: 'minutes:open',
   saveMinutes: 'minutes:save',
@@ -75,7 +78,8 @@ export const IPC = {
   clearDictations: 'dictation:clear',
   testTranscriptionConnection: 'settings:test-transcription',
   testSummaryConnection: 'settings:test-summary',
-  updateCodex: 'settings:update-codex',
+  openCodexLogin: 'settings:codex-login',
+  listAgentModels: 'settings:agent-models',
   installClaudeRuntime: 'settings:install-claude',
   openClaudeLogin: 'settings:claude-login',
   detectAgents: 'settings:detect-agents',
@@ -125,6 +129,7 @@ export const IPC = {
 /** RendererApi methods that are requests to main, as opposed to event subscriptions. */
 export type InvokeName = Exclude<
   keyof RendererApi,
+  | 'onMeetingLive'
   | 'onPipelineProgress'
   | 'onQuestionProgress'
   | 'onUpdateDownloaded'

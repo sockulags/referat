@@ -162,19 +162,24 @@ class Transcriber:
         language: str | None = "sv",
         initial_prompt: str | None = None,
         beam_size: int | None = None,
+        low_priority: bool = False,
+        word_timestamps: bool = False,
     ) -> list:
         """Som transcribe(), men returnerar segmentlistan med tidsstämplar —
         liveläget behöver veta var i ljudet varje fras slutar.
 
         beam_size går att sänka per anrop: förhandsvisningen i flow-läget
-        skrivs aldrig in och behöver inte samma sökbredd som slutresultatet."""
+        skrivs aldrig in och behöver inte samma sökbredd som slutresultatet.
+        low_priority är mötesläget: en diktering som väntar går före.
+        word_timestamps ger varje segment ord med egna tider, och segmentets
+        tider från orden; Whispers egna segmenttider är grövre."""
         if language == "auto":
             language = None
         prompt = initial_prompt if initial_prompt is not None else self.initial_prompt
-        with self.gate.high():
-            return self._live_segments(audio, language, prompt, beam_size)
+        with self.gate.low() if low_priority else self.gate.high():
+            return self._live_segments(audio, language, prompt, beam_size, word_timestamps)
 
-    def _live_segments(self, audio, language, prompt, beam_size) -> list:
+    def _live_segments(self, audio, language, prompt, beam_size, word_timestamps=False) -> list:
         segments, _info = self._model.transcribe(
             audio,
             language=language,
@@ -187,6 +192,7 @@ class Transcriber:
             # sker bara i RMS-verifierad tystnad.
             vad_parameters={"min_silence_duration_ms": 300, "speech_pad_ms": 200},
             condition_on_previous_text=False,
+            word_timestamps=word_timestamps,
         )
         return list(segments)
 
@@ -257,6 +263,8 @@ def transcribe_long(
     bit tar modellen med låg prioritet, så att diktering hinner emellan."""
     if language == "auto":
         language = None
+    from viska.meeting import word_times
+
     prompt = initial_prompt if initial_prompt is not None else transcriber.initial_prompt
     result = []
     for start, end in chunk_bounds(audio):
@@ -270,11 +278,14 @@ def transcribe_long(
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                 condition_on_previous_text=False,
+                word_timestamps=True,
             )
             for seg in segments:
                 text = " ".join(seg.text.split())
                 if text:
-                    result.append(
-                        {"start": seg.start + offset, "end": seg.end + offset, "text": text}
-                    )
+                    item = {"start": seg.start + offset, "end": seg.end + offset, "text": text}
+                    times = word_times(getattr(seg, "words", None), text, offset)
+                    if times:
+                        item["word_times"] = times
+                    result.append(item)
     return result

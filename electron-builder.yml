@@ -3,20 +3,9 @@ productName: referat
 directories:
   buildResources: build
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!electron-builder.ci.yml'
-  - '!site/*'
-  - '!docs/*'
-  - '!transcription-server/**'
-  - '!dictation-engine/**'
-  - '!wiki-content/*'
-  - '!e2e/**'
-  - '!scripts/**'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - 'out/**'
+  - 'resources/**'
+  - '!node_modules/@openai/codex-win32-x64/**'
   # The Claude Code program the Agent SDK runs (335 MB) is downloaded on first
   # use instead (src/main/claudeRuntime.ts).
   - '!node_modules/@anthropic-ai/claude-agent-sdk-*/**'
@@ -30,6 +19,12 @@ publish:
   owner: sockulags
   repo: referat
 win:
+  extraResources:
+    - from: node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc
+      to: codex
+      filter:
+        - 'bin/codex.exe'
+        - 'codex-package.json'
   executableName: referat
   icon: build/icon.ico
   # Local and preview builds have no signing identity or automatic updates.

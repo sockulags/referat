@@ -4,10 +4,11 @@
 // was left on. REFERAT_DICTATION_ENGINE points at a locally built engine for
 // development.
 
+import { LiveMeeting } from './liveMeeting'
 import { BrowserWindow, Notification } from 'electron'
 import { isLocalAiComponentInstalled } from './localAiComponents'
 import { overlayChange, type OverlayAction } from '../shared/dictationOverlay'
-import type { DictationMicrophone, DictationSettings } from '../shared/types'
+import type { DictationMicrophone, DictationSettings, Transcript } from '../shared/types'
 import { avoidedHeadset, dictationEngineConfig, dictationGlossaryConfig } from './dictationConfig'
 import { glossaryPromptBlock, listGlossaryTerms } from './glossary'
 import {
@@ -17,7 +18,12 @@ import {
   markHeadsetNoticeShown
 } from './settings'
 import { rewriteDictation, rewriteTimeoutMs } from './providers/dictationRewrite'
-import { DictationEngineProcess, dictationEngineProgram, type EngineEvent } from './dictation'
+import {
+  DictationEngineProcess,
+  dictationEngineProgram,
+  type EngineConnection,
+  type EngineEvent
+} from './dictation'
 import { DictationOverlay } from './dictationOverlay'
 import { addDictation } from './dictationHistory'
 import { IPC } from './ipc'
@@ -67,7 +73,55 @@ function noticeAvoidedHeadset(event: EngineEvent): void {
   notification.show()
 }
 
+let meeting: LiveMeeting | null = null
+
+export function startLiveMeeting(
+  id: string,
+  language: string,
+  append: (id: string, segment: Transcript['segments'][number]) => void
+): boolean {
+  if (meeting) return false
+  meeting = new LiveMeeting(id, language, connectMeeting, append, (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.meetingLive, event)
+    }
+  })
+  return true
+}
+
+export async function feedMeeting(id: string, pcm: ArrayBuffer): Promise<void> {
+  if (meeting?.id === id) await meeting.feed(pcm)
+}
+
+export async function finishLiveMeeting(
+  id: string,
+  frames?: number
+): Promise<Transcript | undefined> {
+  if (meeting?.id !== id) return
+  const current = meeting
+  if (frames === undefined) meeting = null
+  try {
+    return await current.finish(frames)
+  } finally {
+    if (meeting === current) meeting = null
+  }
+}
+
+async function connectMeeting(): Promise<EngineConnection> {
+  if (!engine) await startDictation(engineConfig(getSettings().dictation))
+  if (!engine) throw new Error('Dikteringsmotorn saknas')
+  return engine.connection
+}
+
 function onEvent(event: EngineEvent): void {
+  if (event.event === 'error' && event.cmd === 'meeting_audio') {
+    meeting?.fail()
+    return
+  }
+  if (event.event.startsWith('meeting_')) {
+    meeting?.event(event)
+    return
+  }
   if (event.event === 'listening') dictating = true
   else if (event.event === 'idle') dictating = false
   if (event.event === 'level') {
@@ -105,7 +159,7 @@ async function answerRewrite(event: EngineEvent): Promise<void> {
       typeof event.text === 'string' ? event.text : '',
       getSettings().dictation.rewriteInstruction,
       glossaryPromptBlock(listGlossaryTerms().filter((term) => !term.projectId)),
-      getSummaryConfig(),
+      getSummaryConfig('correction'),
       rewriteTimeoutMs(event.timeout_s)
     )
     await running.connection.send('polished', { request, text })
@@ -127,6 +181,7 @@ function remember(text: string, appName: string | null): void {
 }
 
 function onExit(reason: string): void {
+  meeting?.fail()
   engine = null
   dictating = false
   transcriptionUrl = null
@@ -259,7 +314,8 @@ export function isDictationRunning(): boolean {
  * Without a running engine the update waits for the next start.
  */
 export async function restartDictationAfterUpdate(): Promise<void> {
-  while (engine && dictating) await new Promise((resolve) => setTimeout(resolve, 1_000))
+  while (engine && (dictating || meeting))
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
   if (!engine) return
   await stopDictation()
   await applyDictationSettings(getSettings().dictation)

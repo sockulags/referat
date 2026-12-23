@@ -425,6 +425,7 @@ export const strings = {
       'referat behöver tillgång till mikrofonen för att spela in. Tillåt mikrofon i Windows sekretessinställningar och försök igen.',
     starting: 'Startar inspelning…',
     liveTitle: 'Live-text',
+    streamingNote: 'Nedtonad text är preliminär.',
     liveNote: 'Förhandsvisning — hela transkriptet skapas när du stoppar.',
     liveWaiting: 'Texten dyker upp här efter en stund.',
     liveBehind: 'Transkriberingen hinner inte med, så vissa delar hoppas över.',
@@ -507,6 +508,12 @@ export const strings = {
     summaryGenerating: 'Skapar sammanfattningen…',
     summaryFocusLabel: (focus: string): string => `Fokus: ${focus}`,
     summaryKindLabel: (kind: string): string => `Tolkad som: ${kind}`,
+    transcriptMenu: 'Transkriptalternativ',
+    retranscribe: 'Transkribera om',
+    updatingTranscript: 'Bearbetar inspelningen …',
+    retranscribeTitle: 'Transkribera om hela inspelningen?',
+    retranscribeBody:
+      'Det nuvarande transkriptet ersätts och mallbaserade sammanfattningar görs om. Redigerade protokoll, sparade svar, actionpunkter och privata anteckningar behålls, men deras kopplingar till transkriptet försvinner. Det gör även namn från äldre talaridentifiering.',
     transcriptEmpty: 'Transkriptet är inte klart än.',
     searchTranscript: 'Sök i transkriptet',
     noMatches: 'Inga träffar',
@@ -757,20 +764,11 @@ export const strings = {
       agentNote:
         'Agenten får bara texten den ska bearbeta. Den har inga verktyg, kan inte läsa filer eller söka på webben, och inget sparas i dess historik.',
       service: 'Tjänst',
-      agentModel: 'Modell',
-      agentModelPlaceholder: 'Agentens standardmodell',
-      agentModelHint:
-        'Lämna tomt för att låta agenten välja. Testa anslutningen för att se vilka modeller kontot har.',
       status: {
         version: 'Version',
         account: 'Konto'
       },
-      updateCodex: 'Uppdatera Codex',
-      updatingCodex: 'Uppdaterar Codex…',
-      updateCodexManual:
-        'Uppdatera Codex med kommandot nedan, eller på samma sätt som det installerades:',
-      codexLogin: 'Öppna en terminal och kör codex login, och testa sedan igen.',
-      installCodex: 'Så installerar du Codex',
+      codexLogin: 'Logga in i webbläsaren och testa sedan anslutningen igen.',
       downloadClaude: 'Ladda ner Claude-programmet',
       downloadingClaude: 'Laddar ner…',
       downloadClaudeHint:
