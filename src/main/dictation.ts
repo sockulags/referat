@@ -52,9 +52,19 @@ export class EngineConnection {
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly timeoutMs = COMMAND_TIMEOUT_MS
   ) {
+    input.on('error', (error) => this.close(error))
     output.setEncoding('utf8')
     output.on('data', (chunk: string) => this.receive(chunk))
     output.on('end', () => this.close(new Error('Dikteringsmotorn stängde sin utdata')))
+  }
+
+  /** Audio packets have no individual reply. Bound the queue if stdin stalls. */
+  feed(pcm: ArrayBuffer): void {
+    if (this.closed || this.input.writableLength > 2_000_000)
+      throw new Error('Motorn tar inte emot ljud')
+    this.input.write(
+      JSON.stringify({ cmd: 'meeting_audio', pcm: Buffer.from(pcm).toString('base64') }) + '\n'
+    )
   }
 
   /** Send a command and wait for its reply. Rejects on "error" or timeout. */
@@ -162,8 +172,13 @@ export class DictationEngineProcess {
     })
     return new Promise((resolve, reject) => {
       let started = false
+      const startup = setTimeout(() => {
+        child.kill()
+        reject(new Error('Dikteringsmotorn startade inte i tid'))
+      }, COMMAND_TIMEOUT_MS)
       const connection = new EngineConnection(child.stdin!, child.stdout!, (event) => {
         if (!started && event.event === 'hello') {
+          clearTimeout(startup)
           started = true
           resolve(new DictationEngineProcess(child, connection))
           return
@@ -171,6 +186,7 @@ export class DictationEngineProcess {
         onEvent(event)
       })
       const fail = (reason: string): void => {
+        clearTimeout(startup)
         connection.close(new Error(reason))
         if (!started) reject(new Error(`${reason}\n${stderr}`.trim()))
         else onExit(`${reason}\n${stderr}`.trim())

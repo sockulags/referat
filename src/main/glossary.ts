@@ -254,31 +254,33 @@ export interface GlossaryResult {
 /**
  * Apply the glossary to a transcript, non-destructively.
  *
- * Every apply starts from the untouched provider text, so this is idempotent
- * and a removed term un-corrects the transcript on the next run. With an empty
- * glossary the transcript reverts to exactly what the provider returned.
+ * Every apply starts from the AI-corrected text, or the untouched provider
+ * text where there is no correction, so this is idempotent and a removed term
+ * un-corrects the transcript on the next run. With an empty glossary the
+ * transcript reverts to the corrected text, or exactly what the provider
+ * returned.
  */
 export function applyGlossary(transcript: Transcript, terms: GlossaryTerm[]): GlossaryResult {
   const compiled = compile(terms)
   let hits = 0
 
   const segments: TranscriptSegment[] = transcript.segments.map((seg) => {
-    const source = seg.originalText ?? seg.text
-    const result = replaceAll(source, compiled)
+    const heard = seg.originalText ?? seg.text
+    const result = replaceAll(seg.correctedText ?? heard, compiled)
     hits += result.hits
     const next: TranscriptSegment = { ...seg, text: result.text }
-    if (result.hits > 0) next.originalText = source
+    if (result.text !== heard) next.originalText = heard
     else delete next.originalText
     return next
   })
 
   // transcript.text can be the provider's own full text rather than the
   // segments joined, so correct it in place instead of rebuilding it.
-  const textSource = transcript.originalText ?? transcript.text
-  const fullText = replaceAll(textSource, compiled)
+  const heardText = transcript.originalText ?? transcript.text
+  const fullText = replaceAll(transcript.correctedText ?? heardText, compiled)
 
   const next: Transcript = { ...transcript, segments, text: fullText.text }
-  if (fullText.hits > 0) next.originalText = textSource
+  if (fullText.text !== heardText) next.originalText = heardText
   else delete next.originalText
   if (hits > 0) next.glossaryHits = hits
   else delete next.glossaryHits

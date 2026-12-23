@@ -5,25 +5,35 @@ import type { RendererApi } from '../shared/types'
 
 export const IPC = {
   // Meetings
+  beginImport: 'import:begin',
+  writeImportSegment: 'import:segment',
+  finishImport: 'import:finish',
+  cancelImport: 'import:cancel',
   listMeetings: 'meetings:list',
   getMeeting: 'meetings:get',
   deleteMeeting: 'meetings:delete',
   searchMeetings: 'meetings:search',
   renameMeeting: 'meetings:rename',
   retryPipeline: 'pipeline:retry',
+  retranscribe: 'pipeline:retranscribe',
+  feedMeeting: 'recording:feed',
+  meetingLive: 'recording:live',
   resummarize: 'pipeline:resummarize',
+  openMinutes: 'minutes:open',
+  saveMinutes: 'minutes:save',
+  rewriteMinutes: 'minutes:rewrite',
+  previewProtocol: 'export:preview',
   generateSummary: 'summaries:generate',
   deleteSummary: 'summaries:delete',
+  listQuestions: 'questions:list',
+  askQuestion: 'questions:ask',
+  saveAnswerAsSummary: 'questions:save-as-summary',
   extractActionItems: 'meetings:extract-action-items',
   updateActionItems: 'meetings:update-action-items',
   exportActionItems: 'meetings:export-action-items',
 
   // Speakers
   renameSpeaker: 'speakers:rename',
-  dismissSpeakerSuggestion: 'speakers:dismiss-suggestion',
-  listSpeakerProfiles: 'speakers:list-profiles',
-  deleteSpeakerProfile: 'speakers:delete-profile',
-  deleteAllSpeakerProfiles: 'speakers:delete-all-profiles',
 
   // Glossary
   listGlossaryTerms: 'glossary:list',
@@ -44,6 +54,10 @@ export const IPC = {
   copyProjectSummary: 'projects:copy-summary',
 
   // Recording
+  addRecordingNote: 'recording:add-note',
+  listRecordingNotes: 'recording:list-notes',
+  setNoteExcerpt: 'recording:note-excerpt',
+  deleteRecordingNote: 'recording:delete-note',
   startRecording: 'recording:start',
   appendAudioChunk: 'recording:append-chunk',
   finishRecording: 'recording:finish',
@@ -55,7 +69,6 @@ export const IPC = {
   getSettings: 'settings:get',
   saveTranscriptionSettings: 'settings:save-transcription',
   saveSummarySettings: 'settings:save-summary',
-  saveDiarizationSettings: 'settings:save-diarization',
   saveGeneralSettings: 'settings:save-general',
   saveDictationSettings: 'settings:save-dictation',
   listDictationMicrophones: 'dictation:list-microphones',
@@ -65,7 +78,11 @@ export const IPC = {
   clearDictations: 'dictation:clear',
   testTranscriptionConnection: 'settings:test-transcription',
   testSummaryConnection: 'settings:test-summary',
-  testDiarizationConnection: 'settings:test-diarization',
+  openCodexLogin: 'settings:codex-login',
+  listAgentModels: 'settings:agent-models',
+  installClaudeRuntime: 'settings:install-claude',
+  openClaudeLogin: 'settings:claude-login',
+  detectAgents: 'settings:detect-agents',
   listLocalAiComponents: 'local-ai:list',
   installLocalAiComponent: 'local-ai:install',
   removeLocalAiComponent: 'local-ai:remove',
@@ -76,11 +93,17 @@ export const IPC = {
   openFollowUpEmail: 'export:follow-up-email',
 
   // Calendar
-  listCalendarEvents: 'calendar:list',
-  getCalendarSelection: 'calendar:selection',
+  refreshCalendar: 'calendar:refresh',
+  getCalendarSnapshot: 'calendar:snapshot',
+  setCalendarDefaults: 'calendar:set-defaults',
+  getAgendaPreview: 'meetings:agenda-preview',
+  getInvitation: 'meetings:get-invitation',
+  removeInvitation: 'meetings:remove-invitation',
   setCalendarMeetingRecorded: 'calendar:set-meeting',
   setCalendarSeriesRecorded: 'calendar:set-series',
   getNextCalendarRecording: 'calendar:next',
+  confirmCalendarCall: 'calendar:confirm-call',
+  keepCalendarRecording: 'calendar:keep-recording',
 
   // Updates
   installUpdateNow: 'updater:install-now',
@@ -92,19 +115,23 @@ export const IPC = {
 
   // Events (main -> renderer)
   pipelineProgress: 'pipeline:progress',
+  questionProgress: 'questions:progress',
   updateDownloaded: 'updater:downloaded',
   localAiComponentProgress: 'local-ai:progress',
   callDetected: 'calls:detected',
   dictationAdded: 'dictation:added',
   openDictationSettings: 'dictation:open-settings',
   calendarRecordingDue: 'calendar:recording-due',
-  calendarChanged: 'calendar:changed'
+  calendarChanged: 'calendar:changed',
+  calendarRecordingEnd: 'calendar:recording-end'
 } as const
 
 /** RendererApi methods that are requests to main, as opposed to event subscriptions. */
 export type InvokeName = Exclude<
   keyof RendererApi,
+  | 'onMeetingLive'
   | 'onPipelineProgress'
+  | 'onQuestionProgress'
   | 'onUpdateDownloaded'
   | 'onLocalAiComponentProgress'
   | 'onCallDetected'
@@ -112,4 +139,5 @@ export type InvokeName = Exclude<
   | 'onOpenDictationSettings'
   | 'onCalendarRecordingDue'
   | 'onCalendarChanged'
+  | 'onCalendarRecordingEnd'
 >

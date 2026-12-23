@@ -1,19 +1,33 @@
 // Shared types for the IPC contract between main, preload and renderer.
 // This file is the single source of truth — both sides import from here.
 
+import type {
+  MinutesVersion,
+  MinutesEdit,
+  Proposal,
+  RewriteRequest,
+  ExportPreview
+} from './minutes'
+import type { ImportOptions } from './mediaImport'
+import type { RecordingNote } from './recordingNotes'
+import type { Evidence } from './evidence'
 import type { LevelEnvelope } from './levels'
 
 // ---------- Meetings ----------
 
 export type MeetingStatus =
-  'recording' | 'recorded' | 'transcribing' | 'diarizing' | 'summarizing' | 'done' | 'error'
+  'recording' | 'recorded' | 'transcribing' | 'summarizing' | 'done' | 'error'
 
 export interface MeetingMeta {
   id: string
   title: string
   createdAt: string // ISO 8601
   durationSec: number
+  /** Measured file boundaries on the pause-adjusted capture clock. */
+  recordingStartsSec?: number[]
   status: MeetingStatus
+  /** Only the approved routes' digest is retained during automatic processing. */
+  imported?: { routesHash?: string }
   /**
    * Template chosen when the recording started, used for the summary the
    * pipeline produces on its own. Absent on meetings recorded before templates
@@ -25,24 +39,35 @@ export interface MeetingMeta {
   /** Present when status === 'error'. Plain-language message + raw detail. */
   error?: { message: string; detail?: string; failedStep: 'transcribe' | 'summarize' }
   /**
-   * Non-fatal problem from the last pipeline run (e.g. speaker identification
-   * failed but the protocol still arrived). Plain-language message + raw detail.
+   * Non-fatal problem from the last pipeline run.
    */
   warning?: { message: string; detail?: string }
 }
 
 export interface TranscriptSegment {
+  /** Optional absolute word intervals, used when a phrase spans several turns. */
+  wordTimes?: [number, number][]
+  /** Stable across edits. A fresh transcription gets new identities. */
+  id?: string
+  /** Start supplied by the transcriber, not synthesized for plain text. */
+  timed?: boolean
   startSec: number
   endSec: number
   text: string
-  /** Canonical speaker id ('S1', 'S2', …) when diarization ran. */
+  /** Audio source or preserved speaker id from an older recording. */
   speaker?: string
   /**
    * What the transcription provider actually returned, kept only on segments
-   * the glossary rewrote. Correcting a transcript must stay reversible, and
-   * re-applying always starts from this text — never from a previous result.
+   * the AI correction or the glossary rewrote. Correcting a transcript must
+   * stay reversible, and re-applying always starts from this text, or from
+   * `correctedText` when there is one — never from a previous result.
    */
   originalText?: string
+  /**
+   * The AI correction of `originalText`, kept only when it changed something.
+   * The glossary applies on top of it.
+   */
+  correctedText?: string
 }
 
 export interface Transcript {
@@ -53,19 +78,16 @@ export interface Transcript {
   /** Speaker id -> display name ('S1' -> 'Talare 1' or a user-chosen name). */
   speakers?: Record<string, string>
   /**
-   * Speaker id -> voice embedding from the diarization server. Only present
-   * when voice recognition is enabled (biometric data — see produkt.md).
-   */
-  speakerEmbeddings?: Record<string, number[]>
-  /** Speaker id -> suggested display name from voice recognition ("Anna?"). */
-  speakerSuggestions?: Record<string, string>
-  /**
    * Where each recorded audio segment starts on the meeting's timeline, in
    * seconds. Absent on transcripts made before playback existed.
    */
   segmentStartsSec?: number[]
-  /** Uncorrected full text, kept only when the glossary rewrote something. */
+  /** Uncorrected full text, kept only when the correction or glossary rewrote something. */
   originalText?: string
+  /** The AI-corrected full text, kept only when the correction changed something. */
+  correctedText?: string
+  /** The AI correction has run on this transcript, whatever it changed. */
+  corrected?: boolean
   /** Number of glossary replacements in the last apply. Absent means none. */
   glossaryHits?: number
 }
@@ -90,16 +112,6 @@ export interface GlossaryTerm {
   projectId?: string
 }
 
-/** A locally stored voice profile (the embedding itself never crosses IPC). */
-export interface SpeakerProfile {
-  id: string
-  name: string
-  /** ISO 8601 timestamp of the last meeting that updated this profile. */
-  updatedAt: string
-  /** Number of meetings that have contributed to the voice profile. */
-  sampleCount: number
-}
-
 /**
  * A named prompt template. Global and shared by every meeting, like the
  * glossary — the same "Uppföljningsmejl" should mean the same thing everywhere.
@@ -116,6 +128,10 @@ export interface SummaryTemplate {
 
 /** One generated summary of a meeting. The markdown lives in its own file. */
 export interface MeetingSummary {
+  agendaUsed?: boolean
+  manual?: boolean
+  evidence?: Evidence
+  edited?: boolean
   id: string
   /** File inside the meeting folder, e.g. 'protocol-uppfoljningsmejl.md'. */
   fileName: string
@@ -125,6 +141,8 @@ export interface MeetingSummary {
   templateName: string
   /** What the user asked it to focus on. Empty means the whole meeting. */
   focus: string
+  /** What Automatisk took the recording for, e.g. "Föreläsning". */
+  kind?: string
   createdAt: string // ISO 8601
   markdown: string
 }
@@ -134,17 +152,20 @@ export interface MeetingSummary {
  * other tools and does not track them, so there is no status.
  */
 export interface ActionItem {
+  evidence?: Evidence
+  edited?: boolean
   id: string
   text: string
   /** Who does it, as named in the meeting. '' when it was not said. */
   owner: string
   /** Due date as YYYY-MM-DD. '' when none was mentioned. */
   due: string
-  /** Where in the recording it was agreed, in seconds. */
+  /** Legacy, approximate model time. Never used as evidence. */
   atSec?: number
 }
 
 export interface MeetingDetail extends MeetingMeta {
+  transcriptRevision?: string
   transcript?: Transcript
   /** Every summary generated for this meeting, oldest first. */
   summaries: MeetingSummary[]
@@ -196,8 +217,26 @@ export type ProjectOverviewResult =
 // ---------- Settings & providers ----------
 
 export type TranscriptionPreset = 'built-in' | 'local' | 'openai' | 'azure' | 'custom'
-export type SummaryPreset = 'local' | 'openai' | 'azure' | 'anthropic' | 'codex' | 'custom'
-export type SummaryBackend = 'http' | 'codex-cli'
+export type SummaryPreset =
+  'local' | 'openai' | 'azure' | 'anthropic' | 'codex' | 'claude' | 'custom'
+/**
+ * http calls a configured model endpoint. codex and claude run the user's
+ * logged-in agent (Codex app-server, Claude Agent SDK) and need no API key.
+ */
+export type SummaryBackend = 'http' | 'codex' | 'claude'
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = (typeof EFFORTS)[number]
+export interface AgentModel {
+  id: string
+  label: string
+  efforts: ReasoningEffort[]
+  isDefault?: boolean
+}
+export interface AgentPreferences {
+  effort?: ReasoningEffort
+  correctionModel?: string
+  correctionEffort?: ReasoningEffort
+}
 
 export interface TranscriptionSettings {
   preset: TranscriptionPreset
@@ -217,12 +256,10 @@ export interface TranscriptionSettings {
   live: boolean | null
 }
 
-export interface SummarySettings {
+export interface SummarySettings extends AgentPreferences {
+  /** Fingerprint of the current summary destination, computed by main. */
+  agendaRoute?: string
   preset: SummaryPreset
-  /**
-   * HTTP calls a configured model endpoint. codex-cli reuses an existing,
-   * locally authenticated Codex CLI session and never needs an API key.
-   */
   backend: SummaryBackend
   /** 'openai-compatible' covers OpenAI, Azure, Ollama, internal servers. */
   apiFlavor: 'openai-compatible' | 'anthropic'
@@ -233,20 +270,6 @@ export interface SummarySettings {
   templates: SummaryTemplate[]
   /** Template preselected when a recording starts — the last one used. */
   defaultTemplateId: string
-}
-
-export interface DiarizationSettings {
-  /** Off by default — speaker identification is a power feature. */
-  enabled: boolean
-  /** Built-in managed component or an externally managed server. */
-  backend: 'built-in' | 'server'
-  /** Base URL of the local diarization server, e.g. http://localhost:8300 */
-  baseUrl: string
-  /**
-   * Feature flag: recognize speakers across meetings via locally stored voice
-   * profiles. Off by default — voiceprints are biometric data (GDPR).
-   */
-  recognitionEnabled: boolean
 }
 
 /**
@@ -324,14 +347,12 @@ export interface AppSettings {
   transcription: TranscriptionSettings
   speechModel: SpeechModel
   summary: SummarySettings
-  diarization: DiarizationSettings
   dictation: DictationSettings
   /** Set once Viska's settings and replacement rules have been moved over. */
   viskaImport: { at: string; terms: number } | null
   /**
    * What to call the person at the microphone in transcripts and minutes.
-   * Empty falls back to 'Jag'; a real name is also what lets the user's own
-   * voice be enrolled as a profile without naming a speaker by hand.
+   * Empty falls back to 'Jag'.
    */
   userName: string
   /** Preferred input device id ('' = system default). */
@@ -359,22 +380,12 @@ export interface SaveTranscriptionSettings extends Omit<
   /** Absent keeps the stored choice; null goes back to the default. */
   live?: boolean | null
 }
-export interface SaveSummarySettings extends Omit<SummarySettings, 'hasApiKey'> {
+export interface SaveSummarySettings extends Omit<SummarySettings, 'hasApiKey' | 'agendaRoute'> {
   apiKey?: string
 }
-/**
- * The diarization server is local-only and unauthenticated, and the model
- * ships inside the component — there is nothing secret to handle.
- */
-export type SaveDiarizationSettings = DiarizationSettings
 
 export type LocalAiComponent =
-  | 'transcription-cpu'
-  | 'transcription-gpu'
-  | 'diarization-cpu'
-  | 'diarization-gpu'
-  | 'dictation-cpu'
-  | 'dictation-gpu'
+  'transcription-cpu' | 'transcription-gpu' | 'dictation-cpu' | 'dictation-gpu'
 export type LocalAiComponentState =
   'not-installed' | 'downloading' | 'installing' | 'installed' | 'starting' | 'running' | 'error'
 
@@ -392,11 +403,36 @@ export interface ConnectionTestResult {
   message: string
   /** Raw technical detail behind "visa detaljer". */
   detail?: string
+  /** An agent's own version (Codex, Claude Code), when it reported one. */
+  version?: string
+  /** The account an agent is logged in with. */
+  account?: string
+  /** The models an agent offers, for the model field's suggestions. */
+  models?: AgentModel[]
+  /** What the user can do about an agent that does not work yet. */
+  action?: AgentAction
+}
+
+export type AgentAction =
+  { kind: 'codex-login' } | { kind: 'claude-login' } | { kind: 'download-claude' }
+
+/** Which agents this computer has, for the onboarding's preselection. */
+export interface DetectedAgents {
+  codex: boolean
+  /** Claude Code is logged in and its program is downloaded. */
+  claude: boolean
 }
 
 // ---------- Recording ----------
 
+export type MeetingLiveEvent = { meetingId: string } & (
+  | { kind: 'segment'; segment: TranscriptSegment }
+  | { kind: 'partial'; text: string; behind: number }
+  | { kind: 'failed' }
+)
+
 export interface RecordingHandle {
+  streamPcm?: boolean
   meetingId: string
 }
 
@@ -407,6 +443,31 @@ export interface PipelineProgressEvent {
   status: MeetingStatus
   /** 0..1 within the current step, if known. */
   progress?: number
+}
+
+// ---------- Questions about a meeting ----------
+
+/** One question asked in the meeting's Fråga tab, with the answer it got. */
+export interface MeetingQuestion {
+  evidence?: Evidence
+  edited?: boolean
+  id: string
+  question: string
+  /** Markdown. */
+  answer: string
+  askedAt: string // ISO 8601
+  /** The summary the answer was saved as, if it was. */
+  savedAs?: string
+}
+
+/** A stored answer, or why there is none, in words the user can act on. */
+export type AskQuestionResult =
+  { ok: true; question: MeetingQuestion } | { ok: false; message: string; detail?: string }
+
+/** The answer so far, while it streams in. `text` is all of it, not a delta. */
+export interface QuestionProgressEvent {
+  meetingId: string
+  text: string
 }
 
 // ---------- Auto-update events (main -> renderer) ----------
@@ -430,6 +491,38 @@ export interface CallEvent {
 
 // ---------- Calendar ----------
 
+export interface CalendarDefaults {
+  /** Absent uses automatic filing, an empty id explicitly means no project. */
+  projectId?: string
+  templateId?: string
+  title: boolean
+  participants: boolean
+  agenda: boolean
+  /** Separate opt-in for the first summary. Absent for local-only invitations. */
+  agendaRoute?: string
+}
+
+/** Available only via the local invitation API, separate from meeting metadata. */
+export interface MeetingInvitation {
+  participants?: string[]
+  agenda?: string
+  truncated?: boolean
+}
+
+export type CalendarTiming = 'clock' | 'call'
+export type NextCalendarRecording = CalendarEvent & {
+  timing: CalendarTiming
+  offerId?: string
+}
+
+export interface CalendarCallOffer {
+  id: string
+  eventKey: string
+  app: 'teams' | 'zoom'
+  title: string
+  start: string
+}
+
 /** One meeting from the user's Outlook calendar, a single occurrence of a series included. */
 export interface CalendarEvent {
   /** Unique per occurrence: the series id plus the start time. */
@@ -447,13 +540,19 @@ export interface CalendarEvent {
 }
 
 /**
- * Which calendar meetings referat records by itself. A ticked series covers
+ * Which calendar meetings referat records or offers to record. A ticked series covers
  * every occurrence except the ones the user unticked (skipped).
  */
 export interface CalendarSelection {
+  /** Overrides are independent of whether the meeting is selected to record. */
+  seriesDefaults?: Record<string, CalendarDefaults>
+  occurrenceDefaults?: Record<string, CalendarDefaults>
   occurrences: string[]
   series: string[]
   skipped: string[]
+  /** Older files implicitly use the clock. Single occurrences can override the series. */
+  callSeries?: string[]
+  occurrenceTiming?: Record<string, CalendarTiming>
   /** The project each recurring series records into, created at its first recording. */
   seriesProjects: Record<string, string>
 }
@@ -464,8 +563,28 @@ export type CalendarFetch =
   | { status: 'unavailable' }
   | { status: 'error'; message: string }
 
-/** Main asks the window to start recording a ticked calendar meeting now. */
+/** Last successful read plus any problem with the latest refresh. In memory only. */
+export interface CalendarSnapshot {
+  offer: CalendarCallOffer | null
+  events: CalendarEvent[]
+  selection: CalendarSelection
+  problem: Exclude<CalendarFetch, { status: 'ok' }> | null
+}
+
+/** Always address the recording that prompted the notification, even if a
+ * different recording has since started. Only clock mode has a countdown. */
+export type CalendarRecordingEnd = { meetingId: string } & (
+  | { state: 'ask'; title: string; stopAt: string }
+  | { state: 'overtime'; title: string }
+  | { state: 'uncertain'; title: string }
+  | { state: 'kept' }
+  | { state: 'stop'; callEnded?: boolean }
+)
+
 export interface CalendarRecordingEvent {
+  templateId?: string
+  requestId: string
+  timing: CalendarTiming
   title: string
   /** '' records outside any project. */
   projectId: string
@@ -525,6 +644,10 @@ export interface ProjectPatch {
 
 export interface RendererApi {
   // Meetings
+  beginImport(options: ImportOptions): Promise<string>
+  writeImportSegment(id: string, startSec: number, data: ArrayBuffer): Promise<void>
+  finishImport(id: string, durationSec: number): Promise<void>
+  cancelImport(id: string): Promise<void>
   listMeetings(): Promise<MeetingMeta[]>
   getMeeting(id: string): Promise<MeetingDetail | null>
   deleteMeeting(id: string): Promise<void>
@@ -534,6 +657,8 @@ export interface RendererApi {
    */
   searchMeetings(query: string, filter: SearchFilter): Promise<SearchResult[]>
   renameMeeting(id: string, title: string): Promise<void>
+  /** Rebuild from all saved audio segments even if a transcript already exists. */
+  retranscribe(id: string): Promise<void>
   /** Re-run the pipeline after an error, from the failed step. */
   retryPipeline(id: string): Promise<void>
   /**
@@ -541,17 +666,35 @@ export interface RendererApi {
    * has (e.g. after renaming speakers, which makes all of them stale).
    */
   resummarize(id: string): Promise<void>
+  openMinutes(id: string, summaryId: string): Promise<MinutesVersion[]>
+  saveMinutes(id: string, summaryId: string, edit: MinutesEdit): Promise<MinutesVersion>
+  rewriteMinutes(id: string, summaryId: string, request: RewriteRequest): Promise<Proposal>
+  previewProtocol(id: string, summaryId: string): Promise<ExportPreview>
   /**
    * Queue one more summary of an existing meeting. `focus` narrows it to part
    * of the meeting; pass '' for the whole thing. Resolves once queued — the
    * result arrives as a pipeline progress event.
    */
-  generateSummary(meetingId: string, templateId: string, focus: string): Promise<void>
+  generateSummary(
+    meetingId: string,
+    templateId: string,
+    focus: string,
+    agendaApproval?: string
+  ): Promise<void>
   /**
    * Remove one summary and its file. Removing the last one is allowed — a new
    * one can always be generated from the transcript.
    */
   deleteSummary(meetingId: string, summaryId: string): Promise<void>
+  /** The meeting's questions and answers, oldest first. */
+  listQuestions(meetingId: string): Promise<MeetingQuestion[]>
+  /**
+   * Ask about the meeting. The answer streams in as question progress events
+   * and resolves, stored, once it is complete. One question at a time.
+   */
+  askQuestion(meetingId: string, question: string): Promise<AskQuestionResult>
+  /** Store an answer as a new summary named after its question; returns the question marked saved. */
+  saveAnswerAsSummary(meetingId: string, questionId: string): Promise<MeetingQuestion>
   /**
    * Take the action items from the meeting's transcript, for meetings recorded
    * before this ran in the pipeline. Takes as long as a model call.
@@ -566,16 +709,7 @@ export interface RendererApi {
   exportActionItems(meetingId: string, format: 'list' | 'csv'): Promise<{ savedTo: string | null }>
 
   // Speakers
-  /**
-   * Rename a diarized speaker; persisted to transcript.json. With voice
-   * recognition enabled this also saves/updates the local voice profile.
-   */
   renameSpeaker(meetingId: string, speakerId: string, name: string): Promise<void>
-  /** Reject a recognition suggestion; removed from transcript.json. */
-  dismissSpeakerSuggestion(meetingId: string, speakerId: string): Promise<void>
-  listSpeakerProfiles(): Promise<SpeakerProfile[]>
-  deleteSpeakerProfile(id: string): Promise<void>
-  deleteAllSpeakerProfiles(): Promise<void>
 
   // Glossary: one global list of misheard terms, shared by every meeting.
   listGlossaryTerms(): Promise<GlossaryTerm[]>
@@ -618,7 +752,12 @@ export interface RendererApi {
    * `templateId` decides which summary the pipeline produces; '' = default.
    * `projectId` files the meeting under a project; omitted = no project.
    */
-  startRecording(title: string, templateId?: string, projectId?: string): Promise<RecordingHandle>
+  startRecording(
+    title: string,
+    templateId?: string,
+    projectId?: string,
+    calendarRequestId?: string
+  ): Promise<RecordingHandle | null>
   /** segmentIndex identifies the rotated segment file; defaults to 0. */
   appendAudioChunk(meetingId: string, chunk: ArrayBuffer, segmentIndex?: number): Promise<void>
   /**
@@ -627,8 +766,24 @@ export interface RendererApi {
    * the system audio.
    */
   saveLevelEnvelope(meetingId: string, envelope: LevelEnvelope): Promise<void>
-  /** Finalize: closes file, sets duration, kicks off the pipeline. */
-  finishRecording(meetingId: string, durationSec: number): Promise<void>
+  onMeetingLive(cb: (event: MeetingLiveEvent) => void): () => void
+  feedMeeting(meetingId: string, pcm: ArrayBuffer): Promise<void>
+  /** Finalize the recording. Only a complete PCM stream can replace the files. */
+  finishRecording(
+    meetingId: string,
+    durationSec: number,
+    segmentStartsSec: number[],
+    live?: { frames: number; segmentStartsSec: number[] } | 'interrupted'
+  ): Promise<void>
+  addRecordingNote(meetingId: string, atSec: number, text: string): Promise<RecordingNote>
+  listRecordingNotes(meetingId: string): Promise<RecordingNote[]>
+  setNoteExcerpt(
+    meetingId: string,
+    noteId: string,
+    segmentId: string | null,
+    revision: string | undefined
+  ): Promise<RecordingNote>
+  deleteRecordingNote(meetingId: string, noteId: string): Promise<void>
   cancelRecording(meetingId: string): Promise<void>
   /**
    * Transcribe one live window (a complete webm file) and return its text.
@@ -641,7 +796,6 @@ export interface RendererApi {
   getSettings(): Promise<AppSettings>
   saveTranscriptionSettings(s: SaveTranscriptionSettings): Promise<void>
   saveSummarySettings(s: SaveSummarySettings): Promise<void>
-  saveDiarizationSettings(s: SaveDiarizationSettings): Promise<void>
   saveGeneralSettings(s: SaveGeneralSettings): Promise<void>
   /**
    * Save the dictation settings and apply them: start, reconfigure or stop
@@ -661,18 +815,25 @@ export interface RendererApi {
   clearDictations(): Promise<void>
   testTranscriptionConnection(): Promise<ConnectionTestResult>
   testSummaryConnection(): Promise<ConnectionTestResult>
-  testDiarizationConnection(): Promise<ConnectionTestResult>
+  listAgentModels(agent: 'codex' | 'claude'): Promise<AgentModel[]>
+  openCodexLogin(): Promise<void>
+  /** Download the Claude Code program the Agent SDK runs. */
+  installClaudeRuntime(): Promise<void>
+  /** A console window with Claude Code, to log in with /login. */
+  openClaudeLogin(): Promise<void>
+  detectAgents(): Promise<DetectedAgents>
   listLocalAiComponents(): Promise<LocalAiComponentStatus[]>
   installLocalAiComponent(component: LocalAiComponent): Promise<LocalAiComponentStatus>
   removeLocalAiComponent(component: LocalAiComponent): Promise<void>
 
-  // Export. summaryId defaults to the meeting's first summary.
+  // Export only the reviewed version.
   exportProtocol(
     id: string,
     format: 'md' | 'docx',
-    summaryId?: string
+    summaryId: string,
+    approved: ExportPreview
   ): Promise<{ savedTo: string | null }>
-  copyProtocol(id: string, summaryId?: string): Promise<void>
+  copyProtocol(id: string, summaryId: string, approved: ExportPreview): Promise<void>
   /**
    * Open a follow-up email summary as a draft in the mail program. copied is
    * true when the text was too long for that and went to the clipboard.
@@ -681,6 +842,8 @@ export interface RendererApi {
 
   // Events
   onPipelineProgress(cb: (e: PipelineProgressEvent) => void): () => void
+  /** Fires as an answer to a question streams in. */
+  onQuestionProgress(cb: (e: QuestionProgressEvent) => void): () => void
   /** Fires when a new version has been downloaded and is ready to install. */
   onUpdateDownloaded(cb: (e: UpdateDownloadedEvent) => void): () => void
   onLocalAiComponentProgress(cb: (e: LocalAiComponentStatus) => void): () => void
@@ -694,17 +857,42 @@ export interface RendererApi {
   onCalendarRecordingDue(cb: (e: CalendarRecordingEvent) => void): () => void
   /** Fires when the ticks or the meetings read from Outlook change. */
   onCalendarChanged(cb: () => void): () => void
+  /** Fires when the meeting of a recording the calendar started is over. */
+  onCalendarRecordingEnd(cb: (e: CalendarRecordingEnd) => void): () => void
 
   // Calendar
-  /** The coming days' meetings from classic Outlook; starts Outlook if needed. */
-  listCalendarEvents(): Promise<CalendarFetch>
-  getCalendarSelection(): Promise<CalendarSelection>
+  /** Only an explicit user action can start classic Outlook. */
+  refreshCalendar(mode: 'manual' | 'background'): Promise<void>
+  /** Returns the same meetings and selection the scheduler uses, without reading Outlook. */
+  getCalendarSnapshot(): Promise<CalendarSnapshot | null>
+  setCalendarDefaults(
+    key: string,
+    scope: 'series' | 'occurrence',
+    defaults: CalendarDefaults | null
+  ): Promise<void>
+  getAgendaPreview(
+    meetingId: string,
+    route: string
+  ): Promise<{ text: string; approval: string } | null>
+  getInvitation(meetingId: string): Promise<MeetingInvitation | null>
+  removeInvitation(meetingId: string): Promise<void>
   /** Tick or untick one meeting for recording. */
-  setCalendarMeetingRecorded(event: CalendarEvent, recorded: boolean): Promise<CalendarSelection>
+  setCalendarMeetingRecorded(
+    event: CalendarEvent,
+    recorded: boolean,
+    timing?: CalendarTiming
+  ): Promise<CalendarSelection>
   /** Tick or untick every meeting in a recurring series. */
-  setCalendarSeriesRecorded(seriesId: string, recorded: boolean): Promise<CalendarSelection>
+  setCalendarSeriesRecorded(
+    seriesId: string,
+    recorded: boolean,
+    timing?: CalendarTiming
+  ): Promise<CalendarSelection>
   /** The meeting referat will record next, from the meetings last read; never starts Outlook. */
-  getNextCalendarRecording(): Promise<CalendarEvent | null>
+  getNextCalendarRecording(): Promise<NextCalendarRecording | null>
+  confirmCalendarCall(offerId: string, eventKey: string): Promise<CalendarRecordingEvent | null>
+  /** Keep recording after the meeting ended; nothing more is asked for it. */
+  keepCalendarRecording(meetingId: string): Promise<void>
 
   // Updates
   /** Quit and install the downloaded update immediately (toast action). */

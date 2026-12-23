@@ -21,6 +21,27 @@ from viska.audio import SAMPLE_RATE
 
 log = logging.getLogger(__name__)
 
+# RMS-tröskel för "det är tyst här": tal ligger på ~0,02–0,1,
+# rumsbrus/andning under ~0,005.
+SILENCE_RMS = 0.005
+
+
+def followed_by_silence(audio: np.ndarray, end_s: float, silence_s: float) -> bool:
+    """Om ljudet efter end_s är tyst i minst silence_s sekunder."""
+    need = int(silence_s * SAMPLE_RATE)
+    start = int(end_s * SAMPLE_RATE)
+    window = audio[start : start + need]
+    if len(window) < need:
+        return False  # bufferten räcker inte ännu — avgörs nästa pass
+    return float(np.sqrt(np.mean(window**2))) < SILENCE_RMS
+
+
+def commit_silence_needed(text: str, commit_silence_s: float) -> float:
+    """Hur lång paus en fras behöver för att låsas. Slutar frasen med
+    skiljetecken har Whisper hört ett meningsslut: då räcker en kortare paus."""
+    ends_sentence = text.rstrip().endswith((".", "!", "?", "…"))
+    return max(0.25, commit_silence_s - 0.15) if ends_sentence else commit_silence_s
+
 
 class LiveWorker:
     def __init__(
@@ -65,10 +86,6 @@ class LiveWorker:
 
     def start(self) -> None:
         self._thread.start()
-
-    # RMS-tröskel för "det är tyst här": tal ligger på ~0,02–0,1,
-    # rumsbrus/andning under ~0,005.
-    _SILENCE_RMS = 0.005
 
     def stop(self) -> int:
         """Stoppar arbetaren och returnerar antal frames som redan skrivits in.
@@ -122,16 +139,9 @@ class LiveWorker:
             # Committa den längsta prefixen av segment som var och en följs
             # av verifierad tystnad i själva vågformen — tidsstämplar från
             # Whisper/VAD räcker inte för att veta att talet är färdigt.
-            # Slutar frasen med skiljetecken har Whisper hört ett meningsslut:
-            # då räcker en kortare paus — inskrivningen följer talrytmen.
             for s in segments:
-                ends_sentence = s.text.rstrip().endswith((".", "!", "?", "…"))
-                needed = (
-                    max(0.25, self.commit_silence_s - 0.15)
-                    if ends_sentence
-                    else self.commit_silence_s
-                )
-                if self._followed_by_silence(audio, s.end, needed):
+                needed = commit_silence_needed(s.text, self.commit_silence_s)
+                if followed_by_silence(audio, s.end, needed):
                     final.append(s)
                 else:
                     break
@@ -154,13 +164,3 @@ class LiveWorker:
             self.on_partial(partial)
         except Exception:
             log.exception("on_partial misslyckades")
-
-    def _followed_by_silence(
-        self, audio: np.ndarray, end_s: float, silence_s: float
-    ) -> bool:
-        need = int(silence_s * SAMPLE_RATE)
-        start = int(end_s * SAMPLE_RATE)
-        window = audio[start : start + need]
-        if len(window) < need:
-            return False  # bufferten räcker inte ännu — avgörs nästa pass
-        return float(np.sqrt(np.mean(window**2))) < self._SILENCE_RMS

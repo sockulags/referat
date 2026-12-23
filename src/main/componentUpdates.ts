@@ -18,7 +18,7 @@ export type UpdateDecision = 'current' | 'update' | 'adopt'
  * this version's release.
  *
  * Installs from before the record are from 0.11.0 or 0.12.0-beta.1. The
- * transcription and diarization builds have not changed since 0.11.0, so
+ * transcription builds have not changed since 0.11.0, so
  * those adopt this release's checksum without a download. The dictation
  * engine first shipped in 0.12.0-beta.1 and has changed since, so an
  * unrecorded dictation install is out of date.

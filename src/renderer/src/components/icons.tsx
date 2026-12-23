@@ -34,6 +34,18 @@ export const IconSettings = (p: IconProps): JSX.Element => (
   </Base>
 )
 
+export const IconBookmark = (p: IconProps): JSX.Element => (
+  <Base {...p}>
+    <path d="M6 4.5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4z" />
+  </Base>
+)
+
+export const IconImport = (p: IconProps): JSX.Element => (
+  <Base {...p}>
+    <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+  </Base>
+)
+
 export const IconMic = (p: IconProps): JSX.Element => (
   <Base {...p}>
     <rect x="9" y="2.5" width="6" height="11" rx="3" />
@@ -138,6 +150,14 @@ export const IconLaptop = (p: IconProps): JSX.Element => (
   <Base {...p}>
     <rect x="4" y="5" width="16" height="11" rx="2" />
     <path d="M2.5 20h19" />
+  </Base>
+)
+
+/** An agent that writes for you: a four-pointed spark. */
+export const IconSpark = (p: IconProps): JSX.Element => (
+  <Base {...p}>
+    <path d="M12 3.5c.6 4.4 2.1 5.9 6.5 6.5-4.4.6-5.9 2.1-6.5 6.5-.6-4.4-2.1-5.9-6.5-6.5 4.4-.6 5.9-2.1 6.5-6.5Z" />
+    <path d="M18.5 16v4M16.5 18h4" />
   </Base>
 )
 

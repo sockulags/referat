@@ -20,13 +20,25 @@ import {
   updateLocalAiComponents
 } from './localAiComponents'
 import { openExternalSafe } from './security'
+import { clearInterruptedImports } from './mediaImport'
 import { recoverPipeline } from './pipeline'
-import { isRecordingActive } from './storage'
+import { activeRecordingIds, isRecordingActive } from './storage'
 import { getSettings } from './settings'
 import { startedHidden } from './background'
 import { watchCalls } from './callDetection'
-import { watchCalendar } from './calendar'
-import type { CalendarRecordingEvent, CallApp } from '../shared/types'
+import {
+  observeCalendarCalls,
+  getCalendarSnapshot,
+  keepCalendarRecording,
+  setCalendarMeetingRecorded,
+  watchCalendar
+} from './calendar'
+import type {
+  CalendarEvent,
+  CalendarRecordingEnd,
+  CalendarRecordingEvent,
+  CallApp
+} from '../shared/types'
 import { initAutoUpdater, installUpdateNow } from './updater'
 import { IPC } from './ipc'
 import {
@@ -42,6 +54,7 @@ import { readViskaConfig, runViskaImport, viskaConfigPath } from './viskaImport'
 import { mergeImportedDictation, recordViskaImport } from './settings'
 import { addGlossaryEntry } from './glossary'
 import { applyNativeTheme, titleBarOverlay, trackTitleBar } from './titleBar'
+import { closeQuestionSession } from './questions'
 
 // Test hook: E2E harnesses point userData at a scratch directory so runs are
 // isolated and repeatable. Also keeps `electron out/main` dev runs from
@@ -87,12 +100,13 @@ const CALL_TITLES: Record<CallApp, string> = {
  * up with the offer.
  */
 function announceCall(callApp: CallApp): void {
+  if (getCalendarSnapshot()?.offer?.app === callApp) return
   mainWindow?.webContents.send(IPC.callDetected, { app: callApp, active: true })
   const inFront = mainWindow?.isVisible() && mainWindow.isFocused()
   if (inFront || !Notification.isSupported()) return
   const notification = new Notification({
     title: CALL_TITLES[callApp],
-    body: 'Klicka för att spela in det med referat.'
+    body: 'På Hem kan du starta en inspelning manuellt.'
   })
   notification.on('click', () => restoreWindow())
   notification.show()
@@ -119,6 +133,84 @@ function recordCalendarMeeting(e: CalendarRecordingEvent): void {
   })
   notification.on('click', () => restoreWindow())
   notification.show()
+}
+
+/**
+ * Notifications with buttons answer through their events, which stop firing
+ * once the object is garbage collected; these are held until they close.
+ */
+const openNotifications = new Set<Notification>()
+
+function showNotification(
+  options: Electron.NotificationConstructorOptions,
+  onAction?: (index: number) => void
+): void {
+  if (!Notification.isSupported()) return
+  const notification = new Notification(options)
+  openNotifications.add(notification)
+  notification.on('click', () => restoreWindow())
+  if (onAction) notification.on('action', (details) => onAction(details.actionIndex))
+  notification.on('close', () => openNotifications.delete(notification))
+  notification.show()
+}
+
+/** A minute before a ticked meeting starts, with a button that skips this occurrence. */
+function remindCalendarMeeting(event: CalendarEvent): void {
+  const title = event.subject || 'Mötet'
+  showNotification(
+    {
+      title: `”${title}” spelas in om 1 min`,
+      body: 'referat startar inspelningen när mötet börjar.',
+      actions: [{ type: 'button', text: 'Hoppa över' }]
+    },
+    () => setCalendarMeetingRecorded(event, false)
+  )
+}
+
+/** Passes on what to do now that a calendar recording's meeting is over, and asks with a notification. */
+function endCalendarRecording(e: CalendarRecordingEnd): void {
+  mainWindow?.webContents.send(IPC.calendarRecordingEnd, e)
+  if (e.state === 'stop' && e.callEnded) {
+    showNotification({
+      title: 'Inspelningen stoppades',
+      body: 'Samtalet använder inte längre mikrofonen.'
+    })
+  }
+  if (e.state === 'overtime' || e.state === 'uncertain') {
+    showNotification({
+      title: 'Inspelningen fortsätter',
+      body:
+        e.state === 'overtime'
+          ? 'Kalendertiden är slut. Inspelningen följer fortfarande samtalet.'
+          : 'Det går inte att följa samtalet just nu. Kontrollera inspelningen i referat.'
+    })
+  }
+  if (e.state !== 'ask') return
+  showNotification(
+    {
+      title: 'Mötet är slut – stoppa inspelningen?',
+      body: `”${e.title}” är slut. Inspelningen stoppas av sig själv om 5 minuter.`,
+      actions: [
+        { type: 'button', text: 'Stoppa' },
+        { type: 'button', text: 'Fortsätt' }
+      ]
+    },
+    (index) => {
+      if (!activeRecordingIds().includes(e.meetingId)) return
+      if (index === 0) {
+        mainWindow?.webContents.send(IPC.calendarRecordingEnd, {
+          state: 'stop',
+          meetingId: e.meetingId
+        })
+      } else {
+        keepCalendarRecording(e.meetingId)
+        mainWindow?.webContents.send(IPC.calendarRecordingEnd, {
+          state: 'kept',
+          meetingId: e.meetingId
+        })
+      }
+    }
+  )
 }
 
 function ensureTray(): void {
@@ -243,26 +335,43 @@ app.whenReady().then(() => {
   registerIpcHandlers()
   handleMediaRequests()
   ensureTray()
+  clearInterruptedImports()
   recoverPipeline()
 
   createWindow()
 
-  // Toast action: flip isQuitting first so the hide-to-tray close handler does
-  // not swallow the restart, then quit and install the staged update.
-  ipcMain.handle(IPC.installUpdateNow, () => {
-    isQuitting = true
-    installUpdateNow()
-  })
+  // before-quit sets isQuitting only if the verified update starts a restart.
+  ipcMain.handle(IPC.installUpdateNow, installUpdateNow)
 
+  // An isolated development walkthrough must never inspect real microphone use.
+  const callFixture =
+    !app.isPackaged && process.env.REFERAT_USER_DATA ? process.env.REFERAT_CALL_FIXTURE : undefined
   watchCalls({
+    fixture: callFixture,
     enabled: () => getSettings().detectCalls,
     recording: isRecordingActive,
+    onSample: (calls) => {
+      const offer = observeCalendarCalls(calls, activeRecordingIds(), endCalendarRecording)
+      if (offer && !mainWindow?.isFocused()) {
+        showNotification({
+          title: 'Bekräfta kalendermöte',
+          body: 'Kontrollera mötet på Hem eller i Kalender innan du spelar in.'
+        })
+      }
+    },
     onStart: (callApp) => announceCall(callApp),
     onEnd: (callApp) =>
       mainWindow?.webContents.send(IPC.callDetected, { app: callApp, active: false })
   })
 
-  watchCalendar({ recording: isRecordingActive, onDue: recordCalendarMeeting })
+  watchCalendar({
+    testing: !!callFixture,
+    recording: isRecordingActive,
+    activeRecordingIds,
+    onDue: recordCalendarMeeting,
+    onRemind: remindCalendarMeeting,
+    onEnd: endCalendarRecording
+  })
 
   // Background auto-updates. No-ops in dev / when not packaged.
   initAutoUpdater(() => mainWindow)
@@ -329,6 +438,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  closeQuestionSession()
   stopAllLocalAiComponents()
   shutdownDictation()
   isQuitting = true

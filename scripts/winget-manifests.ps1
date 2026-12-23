@@ -3,9 +3,8 @@
   Generate the winget manifests for a published referat release.
 
 .DESCRIPTION
-  Installing through winget avoids the SmartScreen prompt entirely: the download
-  never goes through the browser's reputation check. That matters more than a
-  code signing certificate at this scale, and it costs nothing.
+  Verify the publisher separately before submitting the manifests.
+  See docs/signering.md for the Windows signing checks.
 
   The manifests reference a published release asset and carry its SHA256, so the
   release has to exist before this runs. Point -Version at it, review the output,
@@ -90,9 +89,7 @@ Description: |-
 
   A meeting can be summarized through several templates - minutes, a quick recap, action items,
   a decision log or a follow-up email - and each summary can be narrowed to one part of the
-  meeting. The transcript separates you from the other participants automatically when system
-  audio is recorded; optional local speaker identification splits the others into individual
-  voices.
+  meeting. The transcript can distinguish microphone and system audio.
 
   The interface is currently Swedish.
 Moniker: referat

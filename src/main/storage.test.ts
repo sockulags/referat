@@ -1,19 +1,27 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+import { readClaims, revision } from './evidence'
+import { saveAnswerAsSummary } from './questions'
+import { parseActionItems, saveActionItems } from './actionItems'
+import { playable, resolveClaim } from '../shared/evidence'
+import { examples } from './evaluation/swedish'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { Transcript } from '../shared/types'
 import {
+  getMeeting,
+  addQuestion,
   addSummary,
   clearProject,
   createMeeting,
   deleteMeeting,
   deleteSummary,
-  dismissSpeakerSuggestion,
   listMeetings,
   listSummaries,
+  markQuestionSaved,
   readActionItems,
   readMeta,
+  readQuestions,
   readTranscript,
   renameSpeaker,
   setMeetingProject,
@@ -22,12 +30,7 @@ import {
   writeActionItems,
   writeTranscript
 } from './storage'
-import { saveDiarizationSettings } from './settings'
-import { listSpeakerProfiles, profilesWithEmbeddings } from './speakerProfiles'
 
-// storage/settings/speakerProfiles all resolve their files via
-// app.getPath('userData'); point that at a temp dir. safeStorage is imported
-// by settings but never touched by these tests.
 vi.mock('electron', async () => {
   const { mkdtempSync } = await import('node:fs')
   const { join } = await import('node:path')
@@ -52,33 +55,42 @@ function baseTranscript(): Transcript {
     language: 'sv',
     text: 'A B',
     segments: [
-      { startSec: 0, endSec: 5, text: 'A', speaker: 'S1' },
-      { startSec: 5, endSec: 10, text: 'B', speaker: 'S2' }
+      { id: 'first', startSec: 0, endSec: 5, text: 'A', speaker: 'S1' },
+      { id: 'second', startSec: 5, endSec: 10, text: 'B', speaker: 'S2' }
     ],
-    speakers: { S1: 'Talare 1', S2: 'Talare 2' },
-    speakerEmbeddings: { S1: [1, 0], S2: [0, 1] },
-    speakerSuggestions: { S1: 'Anna', S2: 'Bertil' }
+    speakers: { S1: 'Talare 1', S2: 'Talare 2' }
   }
-}
-
-function setRecognition(recognitionEnabled: boolean): void {
-  saveDiarizationSettings({
-    enabled: true,
-    backend: 'server',
-    baseUrl: 'http://localhost:8300',
-    recognitionEnabled
-  })
 }
 
 beforeEach(() => {
   rmSync(join(userData, 'meetings', MEETING_ID), { recursive: true, force: true })
-  rmSync(join(userData, 'speaker-profiles.json'), { force: true })
   mkdirSync(join(userData, 'meetings', MEETING_ID), { recursive: true })
   writeTranscript(MEETING_ID, baseTranscript())
 })
 
 afterAll(() => {
   rmSync(userData, { recursive: true, force: true })
+})
+
+it('keeps saved names but omits legacy voice data from the meeting view', () => {
+  const legacy = {
+    ...baseTranscript(),
+    speakers: { S1: 'Anna', S2: 'Talare 2' },
+    speakerEmbeddings: { S1: [1, 0] },
+    speakerSuggestions: { S2: 'Bertil' }
+  }
+  writeTranscript(MEETING_ID, legacy)
+  writeFileSync(
+    join(userData, 'meetings', MEETING_ID, 'meta.json'),
+    JSON.stringify({ id: MEETING_ID, status: 'diarizing' })
+  )
+  const detail = getMeeting(MEETING_ID)
+  expect(detail?.status).toBe('summarizing')
+  expect(detail?.transcript?.speakers).toEqual(legacy.speakers)
+  expect(detail?.transcript).not.toHaveProperty('speakerEmbeddings')
+  expect(detail?.transcript).not.toHaveProperty('speakerSuggestions')
+  expect(readTranscript(MEETING_ID)).toEqual(legacy)
+  deleteMeeting(MEETING_ID)
 })
 
 describe('action items', () => {
@@ -101,93 +113,52 @@ describe('action items', () => {
   })
 })
 
+describe('questions', () => {
+  it('appends to questions.json and reads the questions back, oldest first', () => {
+    expect(readQuestions(MEETING_ID)).toEqual([])
+    const first = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten (runt 1:20).')
+    const second = addQuestion(MEETING_ID, 'Och sedan?', 'Inget mer.')
+    expect(readQuestions(MEETING_ID)).toEqual([first, second])
+    expect(first).toMatchObject({ question: 'Vad sa Anna?', answer: 'Om budgeten (runt 1:20).' })
+    expect(existsSync(join(userData, 'meetings', MEETING_ID, 'questions.json'))).toBe(true)
+  })
+
+  it('marks the summary an answer was saved as', () => {
+    const first = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten.')
+    const second = addQuestion(MEETING_ID, 'Och sedan?', 'Inget mer.')
+    expect(markQuestionSaved(MEETING_ID, first.id, 'sum1')).toEqual({ ...first, savedAs: 'sum1' })
+    expect(readQuestions(MEETING_ID)).toEqual([{ ...first, savedAs: 'sum1' }, second])
+    expect(markQuestionSaved(MEETING_ID, 'gone', 'sum2')).toBeUndefined()
+  })
+
+  it('drops entries that are not questions', () => {
+    const kept = addQuestion(MEETING_ID, 'Vad sa Anna?', 'Om budgeten.')
+    writeFileSync(
+      join(userData, 'meetings', MEETING_ID, 'questions.json'),
+      JSON.stringify([kept, { id: 'q2', question: 'utan svar' }, 'text'])
+    )
+    expect(readQuestions(MEETING_ID)).toEqual([kept])
+  })
+})
+
 describe('renameSpeaker', () => {
-  it('clears the suggestion for the renamed speaker and keeps the rest', () => {
-    setRecognition(false)
+  it('renames saved speakers locally', () => {
     renameSpeaker(MEETING_ID, 'S1', 'Anna')
     const t = readTranscript(MEETING_ID)!
     expect(t.speakers).toEqual({ S1: 'Anna', S2: 'Talare 2' })
-    expect(t.speakerSuggestions).toEqual({ S2: 'Bertil' })
   })
 
-  it('enrolls a voice profile when recognition is enabled and an embedding exists', () => {
-    setRecognition(true)
-    renameSpeaker(MEETING_ID, 'S1', '  Anna  ')
-    const profiles = listSpeakerProfiles()
-    expect(profiles).toHaveLength(1)
-    expect(profiles[0].name).toBe('Anna')
-    expect(profiles[0].sampleCount).toBe(1)
-    expect(profilesWithEmbeddings()[0].embedding).toEqual([1, 0])
-  })
-
-  it('does not enroll a profile when recognition is disabled', () => {
-    setRecognition(false)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    expect(listSpeakerProfiles()).toEqual([])
-  })
-
-  it('does not enroll a profile when the speaker has no embedding', () => {
-    setRecognition(true)
-    const t = baseTranscript()
-    delete t.speakerEmbeddings
-    writeTranscript(MEETING_ID, t)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    expect(listSpeakerProfiles()).toEqual([])
-    expect(readTranscript(MEETING_ID)!.speakers).toEqual({ S1: 'Anna', S2: 'Talare 2' })
-  })
-
-  it('reverting to the default name keeps the suggestion and enrolls nothing', () => {
-    setRecognition(true)
+  it('reverts to the default name', () => {
     renameSpeaker(MEETING_ID, 'S1', '   ')
     const t = readTranscript(MEETING_ID)!
     expect(t.speakers).toEqual({ S1: 'Talare 1', S2: 'Talare 2' })
-    expect(t.speakerSuggestions).toEqual({ S1: 'Anna', S2: 'Bertil' })
-    expect(listSpeakerProfiles()).toEqual([])
   })
 
   it('is a no-op for an unknown speaker id', () => {
-    setRecognition(true)
     renameSpeaker(MEETING_ID, 'S9', 'Anna')
     expect(readTranscript(MEETING_ID)).toEqual(baseTranscript())
-    expect(listSpeakerProfiles()).toEqual([])
-  })
-
-  it('updates the same profile when the name is confirmed in a second meeting', () => {
-    setRecognition(true)
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    // Same name renamed again (e.g. next meeting): running average, count 2.
-    writeTranscript(MEETING_ID, baseTranscript())
-    renameSpeaker(MEETING_ID, 'S1', 'Anna')
-    const profiles = listSpeakerProfiles()
-    expect(profiles).toHaveLength(1)
-    expect(profiles[0].sampleCount).toBe(2)
   })
 })
-
-describe('dismissSpeakerSuggestion', () => {
-  it('removes only the dismissed suggestion from transcript.json', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S1')
-    const t = readTranscript(MEETING_ID)!
-    expect(t.speakerSuggestions).toEqual({ S2: 'Bertil' })
-    // Everything else is untouched.
-    expect(t.speakers).toEqual({ S1: 'Talare 1', S2: 'Talare 2' })
-    expect(t.speakerEmbeddings).toEqual({ S1: [1, 0], S2: [0, 1] })
-  })
-
-  it('drops the suggestions map entirely when the last one is dismissed', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S1')
-    dismissSpeakerSuggestion(MEETING_ID, 'S2')
-    expect(readTranscript(MEETING_ID)!).not.toHaveProperty('speakerSuggestions')
-  })
-
-  it('is a no-op when the suggestion or transcript is absent', () => {
-    dismissSpeakerSuggestion(MEETING_ID, 'S9')
-    expect(readTranscript(MEETING_ID)).toEqual(baseTranscript())
-    // Missing meeting: must not throw.
-    expect(() => dismissSpeakerSuggestion('20260101120000-none', 'S1')).not.toThrow()
-  })
-})
-
 describe('summaries', () => {
   function add(templateName: string, focus = '', markdown = '# Text'): string {
     return addSummary(MEETING_ID, {
@@ -228,6 +199,23 @@ describe('summaries', () => {
     expect(summaries.map((s) => s.markdown)).toEqual(['# Ny', '# Andra'])
     expect(summaries[0].fileName).toBe(target.fileName)
     expect(summaries[1].fileName).toBe(second)
+  })
+
+  it('keeps the kind a summary was taken for, and the kind of its re-run', () => {
+    const first = addSummary(MEETING_ID, {
+      templateId: 'automatisk',
+      templateName: 'Automatisk',
+      focus: '',
+      kind: 'Föreläsning',
+      markdown: '# Ett'
+    })
+    add('Protokoll', '', '# Två')
+    expect(listSummaries(MEETING_ID).map((s) => s.kind)).toEqual(['Föreläsning', undefined])
+
+    updateSummaryMarkdown(MEETING_ID, first.id, '# Ny', 'Intervju')
+    expect(listSummaries(MEETING_ID)[0]).toMatchObject({ kind: 'Intervju', markdown: '# Ny' })
+    updateSummaryMarkdown(MEETING_ID, first.id, '# Utan typ')
+    expect(listSummaries(MEETING_ID)[0]).not.toHaveProperty('kind')
   })
 
   it('shows a meeting recorded before templates existed as one summary', () => {
@@ -333,5 +321,113 @@ describe('meta cache', () => {
     deleteMeeting(m.id)
     expect(readMeta(m.id)).toBeNull()
     expect(listMeetings().some((x) => x.id === m.id)).toBe(false)
+  })
+})
+
+describe('reviewing saved material', () => {
+  const example = examples[1]
+  const dir = join(userData, 'meetings', MEETING_ID)
+  const source = (): ReturnType<typeof readClaims> =>
+    readClaims(
+      MEETING_ID,
+      example.transcript,
+      'Piloten flyttas till 19 juni. [[beslut|referat|ok|3,6]]'
+    )
+  beforeEach(() => {
+    writeFileSync(join(dir, 'meta.json'), JSON.stringify({ ...example.meta, id: MEETING_ID }))
+    writeTranscript(MEETING_ID, example.transcript)
+  })
+
+  it('uses the same evidence in history and saved answers even after deleting audio', () => {
+    const audio = join(dir, 'audio.webm')
+    writeFileSync(audio, 'fixture')
+    const { markdown, evidence } = source()
+    const q = addQuestion(MEETING_ID, 'När?', markdown, evidence)
+    saveAnswerAsSummary(MEETING_ID, q.id)
+    expect(readQuestions(MEETING_ID)[0].evidence).toEqual(evidence)
+    expect(listSummaries(MEETING_ID)[0].evidence).toEqual(evidence)
+    const segment = example.transcript.segments[2]
+    expect(playable(getMeeting(MEETING_ID)!, segment)).toBe(true)
+    rmSync(audio)
+    const meeting = getMeeting(MEETING_ID)!
+    expect(playable(meeting, segment)).toBe(false)
+    expect(resolveClaim(meeting, evidence, evidence.claims[0]).excerpts).toHaveLength(2)
+    rmSync(join(dir, 'transcript.json'))
+    expect(resolveClaim(getMeeting(MEETING_ID)!, evidence, evidence.claims[0]).missing).toBe(2)
+  })
+
+  it('preserves the agenda version and its references when refreshing without the invitation', () => {
+    const original = addSummary(MEETING_ID, {
+      templateName: 'Protokoll',
+      templateId: 'protokoll',
+      focus: '',
+      agendaUsed: true,
+      ...source()
+    })
+    updateSummaryMarkdown(MEETING_ID, original.id, original.markdown, undefined, original.evidence)
+    const saved = listSummaries(MEETING_ID)
+    expect(saved).toHaveLength(2)
+    expect(saved[0]).toMatchObject({ ...source(), agendaUsed: true })
+    expect(saved[1].agendaUsed).toBeUndefined()
+    expect(saved[1].id).not.toBe(original.id)
+  })
+  it('replaces generated references, but forks rather than overwriting a manual edit', () => {
+    const original = addSummary(MEETING_ID, {
+      templateName: 'Protokoll',
+      templateId: 'protokoll',
+      focus: '',
+      ...source()
+    })
+    const revised = readClaims(
+      MEETING_ID,
+      example.transcript,
+      'Nattdrift avslogs. [[avslag|referat|ok|1,2]]'
+    )
+    updateSummaryMarkdown(MEETING_ID, original.id, revised.markdown, undefined, revised.evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([revised])
+    writeFileSync(join(dir, original.fileName), 'Min text')
+    updateSummaryMarkdown(MEETING_ID, original.id, original.markdown, undefined, original.evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([
+      { edited: true, markdown: 'Min text' },
+      source()
+    ])
+  })
+
+  it('keeps main-owned references when the owner is corrected and rejects renderer metadata', () => {
+    const [item] = parseActionItems(
+      '[{"text":"Rapport","owner":"Anna","sources":[4,5]}]',
+      MEETING_ID,
+      example.transcript
+    )
+    writeActionItems(MEETING_ID, [item])
+    saveActionItems(MEETING_ID, [
+      { ...item, owner: 'Anne Berg', evidence: { meetingId: 'wrong' }, atSec: 11 }
+    ])
+    const [saved] = readActionItems(MEETING_ID)!
+    expect(saved).toMatchObject({ owner: 'Anne Berg', edited: true, evidence: item.evidence })
+    expect(saved.atSec).toBeUndefined()
+  })
+
+  it('reads legacy files without writing, retains identity through rename and preserves the old protocol', () => {
+    const path = join(dir, 'transcript.json')
+    const legacy = {
+      ...example.transcript,
+      segments: example.transcript.segments.map((s) => ({ ...s, id: undefined, timed: undefined }))
+    }
+    writeFileSync(path, JSON.stringify(legacy))
+    writeFileSync(join(dir, 'protocol.md'), 'Manuellt')
+    const t = readTranscript(MEETING_ID)!
+    expect(t.segments[0].id).toBeTruthy()
+    expect(readTranscript(MEETING_ID)).toEqual(t)
+    renameSpeaker(MEETING_ID, 'A', 'Ann')
+    const next = readTranscript(MEETING_ID)!
+    expect(next.segments[0].id).toBe(t.segments[0].id)
+    expect(revision(next)).not.toBe(revision(t))
+    const { markdown, evidence } = readClaims(MEETING_ID, next, 'Rapport [[uppgift|referat|ok|4]]')
+    updateSummaryMarkdown(MEETING_ID, 'legacy', markdown, undefined, evidence)
+    expect(listSummaries(MEETING_ID)).toMatchObject([
+      { markdown: 'Manuellt' },
+      { markdown, evidence }
+    ])
   })
 })

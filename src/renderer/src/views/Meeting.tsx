@@ -7,9 +7,17 @@ import type {
   TranscriptSegment
 } from '../../../shared/types'
 import { useApp } from '../store'
+import { summaryDestination } from '../../../shared/mediaImport'
+import { Toggle } from '../components/ui/Toggle'
+import { Invitation } from '../components/MeetingInvitation'
 import { strings } from '../strings'
 import { formatRelativeDate, formatDuration, formatTimestamp } from '../format'
+import { RecordingNotes } from '../components/RecordingNotes'
+import type { RecordingNote } from '../../../shared/recordingNotes'
+import { MinutesEditor } from '../components/MinutesEditor'
 import { Markdown } from '../components/Markdown'
+import type { MinutesVersion, ExportPreview } from '../../../shared/minutes'
+import { ReviewText } from '../components/ReviewText'
 import { ProgressSteps } from '../components/ui/ProgressSteps'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -19,6 +27,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { ErrorDetail } from '../components/ErrorDetail'
 import { Spinner } from '../components/ui/Spinner'
 import {
+  IconPencil,
   IconCopy,
   IconCheck,
   IconDownload,
@@ -27,17 +36,18 @@ import {
   IconRetry,
   IconClock,
   IconTrash,
-  IconX,
   IconExternal
 } from '../components/icons'
 import { FOLLOW_UP_TEMPLATE_ID } from '../../../shared/templates'
 import { useAutofocusHeading } from '../components/useAutofocusHeading'
 import { AudioPlayer } from '../components/AudioPlayer'
 import { ActionItems } from '../components/ActionItems'
+import { QuestionsTab } from '../components/QuestionsTab'
 import { useMeetingAudio } from '../audio/meetingAudio'
 import { cn } from '../components/ui/cn'
+import { diffWords } from '../../../shared/wordDiff'
 
-type Tab = 'protocol' | 'transcript'
+type Tab = 'protocol' | 'transcript' | 'questions' | 'notes'
 
 /** The DOM id of a transcript segment, so a search hit can scroll to it. */
 function segmentDomId(startSec: number): string {
@@ -49,10 +59,29 @@ export function Meeting(): JSX.Element {
   const toast = useApp((s) => s.toast)
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [privateNotes, setPrivateNotes] = useState<{ id: string; items: RecordingNote[] }>()
+  useEffect(() => {
+    if (!meetingId) return
+    let cancelled = false
+    window.api
+      .listRecordingNotes(meetingId)
+      .then((items) => {
+        if (!cancelled) setPrivateNotes({ id: meetingId, items })
+      })
+      .catch(() => {
+        if (!cancelled) toast(strings.notes.loadFailed, 'error')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [meetingId, toast])
   const focus = useApp((s) => s.meetingFocus)
   const clearMeetingFocus = useApp((s) => s.clearMeetingFocus)
   // Opened from a search hit: start on its tab.
   const [tab, setTab] = useState<Tab>(focus?.tab ?? 'protocol')
+  // The Fråga tab reads its questions only once it has been opened.
+  const [questionsOpened, setQuestionsOpened] = useState(false)
+  if (tab === 'questions' && !questionsOpened) setQuestionsOpened(true)
   const audio = useMeetingAudio(meeting)
   const focusAt = focus?.atSec
   const seek = audio.available ? audio.seek : undefined
@@ -121,31 +150,84 @@ export function Meeting(): JSX.Element {
   const hasSummaries = meeting.summaries.length > 0
   const inProgress = !done && !isError && !hasSummaries
   const showResult = done || hasSummaries
+  const notes = privateNotes?.id === meeting.id ? privateNotes.items : []
+  const notePanel = (
+    <RecordingNotes
+      key={meeting.id}
+      meeting={meeting}
+      notes={notes}
+      onPlayFrom={playFrom}
+      onChanged={(items) => {
+        setPrivateNotes({ id: meeting.id, items })
+        if (!items.length) setTab('protocol')
+      }}
+    />
+  )
 
   return (
     <div className="mx-auto max-w-3xl px-5 py-8">
       <MeetingHeader meeting={meeting} onRenamed={load} />
+      <Invitation key={meeting.id} meetingId={meeting.id} />
 
       {inProgress && <PipelinePanel meeting={meeting} />}
       {isError && <ErrorPanel meeting={meeting} onRetried={load} />}
 
+      {!showResult && notes.length > 0 && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm text-fg-muted">
+            {strings.notes.title} ({notes.length})
+          </summary>
+          {notePanel}
+          {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
+        </details>
+      )}
       {showResult && (
         <>
           {meeting.warning && <WarningPanel warning={meeting.warning} />}
 
-          <div className="mt-6 flex items-center gap-1 border-b border-border">
+          <div className="mt-6 flex flex-wrap items-center gap-1 border-b border-border">
             <TabButton active={tab === 'protocol'} onClick={() => setTab('protocol')}>
               {strings.meeting.tabProtocol}
             </TabButton>
             <TabButton active={tab === 'transcript'} onClick={() => setTab('transcript')}>
               {strings.meeting.tabTranscript}
             </TabButton>
+            <TabButton active={tab === 'questions'} onClick={() => setTab('questions')}>
+              {strings.meeting.tabQuestions}
+            </TabButton>
+            {notes.length > 0 && (
+              <TabButton active={tab === 'notes'} onClick={() => setTab('notes')}>
+                {strings.notes.title} ({notes.length})
+              </TabButton>
+            )}
           </div>
 
-          {tab === 'protocol' ? (
-            <ProtocolTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
-          ) : (
+          {tab === 'protocol' && (
+            <ProtocolTab
+              notes={notes}
+              onPause={audio.playing ? audio.toggle : undefined}
+              meeting={meeting}
+              onChanged={load}
+              onPlayFrom={playFrom}
+            />
+          )}
+          {tab === 'notes' && notePanel}
+          {tab === 'transcript' && (
             <TranscriptTab meeting={meeting} onChanged={load} onPlayFrom={playFrom} />
+          )}
+          {/* Mounted once opened, then kept while hidden, so an answer still streaming is there to come back to. */}
+          {questionsOpened && (
+            <div hidden={tab !== 'questions'}>
+              <QuestionsTab
+                onPlayFrom={playFrom}
+                meeting={meeting}
+                onChanged={load}
+                onSummaryStarted={async () => {
+                  setTab('protocol')
+                  await load()
+                }}
+              />
+            </div>
           )}
 
           {audio.available && <AudioPlayer audio={audio} transcript={meeting.transcript} />}
@@ -212,6 +294,7 @@ function MeetingHeader({
       )}
       <div className="mt-1.5 flex items-center gap-3 text-sm text-fg-muted">
         <span>{formatRelativeDate(meeting.createdAt)}</span>
+        {meeting.imported && <span>{strings.importRecording.imported}</span>}
         {meeting.durationSec > 0 && (
           <span className="inline-flex items-center gap-1 tabular-nums">
             <IconClock size={14} />
@@ -224,24 +307,6 @@ function MeetingHeader({
 }
 
 function PipelinePanel({ meeting }: { meeting: MeetingDetail }): JSX.Element {
-  // The diarizing step is only relevant when speaker identification is enabled.
-  const [showDiarizing, setShowDiarizing] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    window.api
-      .getSettings()
-      .then((s) => {
-        if (!cancelled) setShowDiarizing(s.diarization.enabled)
-      })
-      .catch(() => {
-        /* fall back to the base steps */
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
   return (
     <Card className="mt-6 px-6 py-8 animate-fade-in">
       <div className="text-center mb-8">
@@ -251,7 +316,7 @@ function PipelinePanel({ meeting }: { meeting: MeetingDetail }): JSX.Element {
         </div>
         <p className="text-sm text-fg-muted max-w-sm mx-auto">{strings.meeting.pipelineBody}</p>
       </div>
-      <ProgressSteps status={meeting.status} showDiarizing={showDiarizing} />
+      <ProgressSteps status={meeting.status} />
     </Card>
   )
 }
@@ -329,12 +394,16 @@ function ErrorPanel({
 }
 
 function ProtocolTab({
+  notes,
+  onPause,
   meeting,
   onChanged,
   onPlayFrom
 }: {
   meeting: MeetingDetail
   onChanged: () => Promise<void>
+  notes: RecordingNote[]
+  onPause?: () => void
   /** Absent when the meeting has no recording to play. */
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
@@ -358,15 +427,51 @@ function ProtocolTab({
 
   const selected = summaries.find((s) => s.id === selectedId) ?? summaries[0]
 
-  const copy = async (): Promise<void> => {
-    if (!selected) return
-    await window.api.copyProtocol(meeting.id, selected.id)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1800)
+  const actions = useRef<{ flush: () => Promise<boolean> }>(null)
+  const [editor, setEditor] = useState<{ id: string; versions: MinutesVersion[] }>()
+  type Format = 'md' | 'docx' | 'copy'
+  const [preview, setPreview] = useState<{ id: string; format: Format; content: ExportPreview }>()
+  const [sharing, setSharing] = useState(false)
+  const edit = async (): Promise<void> => {
+    try {
+      const versions = await window.api.openMinutes(meeting.id, selected.id)
+      setEditor({ id: selected.id, versions })
+    } catch {
+      toast(strings.minutes.openError, 'error')
+    }
+  }
+  const prepare = async (format: Format): Promise<void> => {
+    if (actions.current && !(await actions.current.flush())) return
+    try {
+      const content = await window.api.previewProtocol(meeting.id, selected.id)
+      setPreview({ id: selected.id, format, content })
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    }
+  }
+  const share = async (): Promise<void> => {
+    if (!preview || sharing) return
+    setSharing(true)
+    const { id, format, content } = preview
+    try {
+      if (format === 'copy') {
+        await window.api.copyProtocol(meeting.id, id, content)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1800)
+      } else {
+        const res = await window.api.exportProtocol(meeting.id, format, id, content)
+        if (res.savedTo) toast(strings.meeting.exported)
+      }
+    } catch {
+      toast(strings.minutes.exportError, 'error')
+    } finally {
+      setSharing(false)
+      setPreview(undefined)
+    }
   }
 
   const openEmail = async (): Promise<void> => {
-    if (!selected) return
+    if (!selected || (actions.current && !(await actions.current.flush()))) return
     try {
       const { copied } = await window.api.openFollowUpEmail(meeting.id, selected.id)
       if (copied) toast(strings.meeting.emailCopied)
@@ -375,14 +480,12 @@ function ProtocolTab({
     }
   }
 
-  const save = async (format: 'md' | 'docx'): Promise<void> => {
-    if (!selected) return
-    const res = await window.api.exportProtocol(meeting.id, format, selected.id)
-    if (res.savedTo) toast(strings.meeting.exported)
-  }
-
-  const create = async (templateId: string, focus: string): Promise<void> => {
-    await window.api.generateSummary(meeting.id, templateId, focus)
+  const create = async (
+    templateId: string,
+    focus: string,
+    agendaApproval?: string
+  ): Promise<void> => {
+    await window.api.generateSummary(meeting.id, templateId, focus, agendaApproval)
     setCreating(false)
     // Pick the new status up right away instead of waiting for the progress
     // event, so the spinner appears the moment the dialog closes.
@@ -430,9 +533,18 @@ function ProtocolTab({
         <>
           <div className="flex flex-wrap items-center gap-2 pb-4">
             <Button
+              variant="secondary"
+              size="sm"
+              onClick={edit}
+              disabled={generating}
+              iconLeft={<IconPencil size={16} />}
+            >
+              {strings.minutes.edit}
+            </Button>
+            <Button
               variant={copied ? 'primary' : 'secondary'}
               size="sm"
-              onClick={copy}
+              onClick={() => prepare('copy')}
               iconLeft={copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
             >
               {copied ? strings.meeting.copied : strings.meeting.copy}
@@ -440,7 +552,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('md')}
+              onClick={() => prepare('md')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveMarkdown}
@@ -448,7 +560,7 @@ function ProtocolTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => save('docx')}
+              onClick={() => prepare('docx')}
               iconLeft={<IconDownload size={16} />}
             >
               {strings.meeting.saveWord}
@@ -474,15 +586,28 @@ function ProtocolTab({
             </Button>
           </div>
 
-          {selected.focus && (
-            <p className="pb-3 text-sm text-fg-muted">
-              {strings.meeting.summaryFocusLabel(selected.focus)}
-            </p>
+          {(selected.kind || selected.focus || selected.agendaUsed) && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 pb-3 text-sm text-fg-muted">
+              {selected.agendaUsed && (
+                <p data-testid="summary-agenda">{strings.calendar.agendaNotice}</p>
+              )}
+              {selected.kind && (
+                <p data-testid="summary-kind">{strings.meeting.summaryKindLabel(selected.kind)}</p>
+              )}
+              {selected.focus && <p>{strings.meeting.summaryFocusLabel(selected.focus)}</p>}
+            </div>
           )}
 
           <Card className="px-8 py-9 sm:px-10">
             <article className="mx-auto max-w-[70ch] text-[15px]">
-              <Markdown source={selected.markdown} />
+              <ReviewText
+                key={selected.id}
+                source={selected.markdown}
+                meeting={meeting}
+                evidence={selected.evidence}
+                edited={selected.edited}
+                onPlayFrom={onPlayFrom}
+              />
             </article>
           </Card>
         </>
@@ -494,14 +619,77 @@ function ProtocolTab({
         )
       )}
 
+      {editor && (
+        <MinutesEditor
+          notes={notes}
+          onPlayFrom={onPlayFrom}
+          onPause={onPause}
+          meeting={meeting}
+          summaryId={editor.id}
+          initial={editor.versions}
+          onClose={() => setEditor(undefined)}
+          onChanged={onChanged}
+        />
+      )}
+      {preview && (
+        <Modal
+          open
+          title={
+            strings.minutes.preview +
+            ' · ' +
+            (preview.format === 'copy'
+              ? strings.meeting.copy
+              : preview.format === 'md'
+                ? 'Markdown'
+                : 'Word')
+          }
+          onClose={() => {
+            if (!sharing) setPreview(undefined)
+          }}
+          widthClass="max-w-3xl"
+          footer={
+            <>
+              <Button variant="secondary" disabled={sharing} onClick={() => setPreview(undefined)}>
+                {strings.common.cancel}
+              </Button>
+              <Button loading={sharing} onClick={share}>
+                {preview.format === 'copy'
+                  ? strings.minutes.approveCopy
+                  : strings.minutes.approveSave}
+              </Button>
+            </>
+          }
+        >
+          <p className="mb-3 text-sm text-fg-muted">{strings.minutes.shareNote}</p>
+          <div className="max-h-[56vh] overflow-y-auto rounded-xl bg-surface-2 p-5 text-sm text-fg break-words">
+            {preview.format === 'docx' ? (
+              <>
+                <h2 className="font-semibold text-lg">{preview.content.title}</h2>
+                <p className="italic mb-4">{preview.content.date}</p>
+                <Markdown source={preview.content.markdown} />
+              </>
+            ) : (
+              <pre className="whitespace-pre-wrap">{preview.content.markdown}</pre>
+            )}
+          </div>
+        </Modal>
+      )}
       <ActionItems
+        ref={actions}
         key={`${meeting.id}:${meeting.actionItems ? 'items' : 'none'}`}
         meeting={meeting}
         onChanged={onChanged}
         onPlayFrom={onPlayFrom}
       />
 
-      <NewSummaryModal open={creating} onClose={() => setCreating(false)} onCreate={create} />
+      {creating && (
+        <NewSummaryModal
+          key={meeting.id}
+          meetingId={meeting.id}
+          onClose={() => setCreating(false)}
+          onCreate={create}
+        />
+      )}
       <ConfirmModal
         open={deleting}
         onClose={() => setDeleting(false)}
@@ -538,6 +726,8 @@ function SummaryChip({
       )}
     >
       {summary.templateName}
+      {summary.agendaUsed && <span className="opacity-70"> · {strings.calendar.agenda}</span>}
+      {summary.manual && <span className="opacity-70"> · {strings.evidence.edited}</span>}
       {summary.focus && <span className="opacity-70"> · {summary.focus}</span>}
     </button>
   )
@@ -549,13 +739,13 @@ function SummaryChip({
  * the part this reader actually cares about.
  */
 function NewSummaryModal({
-  open,
+  meetingId,
   onClose,
   onCreate
 }: {
-  open: boolean
+  meetingId: string
   onClose: () => void
-  onCreate: (templateId: string, focus: string) => Promise<void>
+  onCreate: (templateId: string, focus: string, agendaApproval?: string) => Promise<void>
 }): JSX.Element | null {
   const settings = useApp((s) => s.settings)
   const templates = settings?.summary.templates ?? []
@@ -563,13 +753,36 @@ function NewSummaryModal({
   const [focus, setFocus] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const route = settings?.summary.agendaRoute
+  const [preview, setPreview] = useState<{ route: string; text: string; approval: string }>()
+  const [approval, setApproval] = useState<string>()
+  const excerpt = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (approval) excerpt.current?.scrollIntoView({ block: 'nearest' })
+  }, [approval])
+  useEffect(() => {
+    if (!route) return
+    let current = true
+    void window.api
+      .getAgendaPreview(meetingId, route)
+      .then((value) => {
+        if (current && value) setPreview({ ...value, route })
+      })
+      .catch(() => {
+        /* An optional invitation must never prevent an ordinary summary. */
+      })
+    return () => {
+      current = false
+    }
+  }, [meetingId, route])
+  const agenda = preview?.route === route ? preview : undefined
   const chosen = templateId || templates[0]?.id || ''
 
   const submit = async (): Promise<void> => {
     if (!chosen) return
     setBusy(true)
     try {
-      await onCreate(chosen, focus.trim())
+      await onCreate(chosen, focus.trim(), approval === agenda?.approval ? approval : undefined)
       setFocus('')
     } finally {
       setBusy(false)
@@ -578,8 +791,9 @@ function NewSummaryModal({
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
+      widthClass="max-w-lg"
       title={strings.meeting.newSummaryTitle}
       footer={
         <>
@@ -592,27 +806,52 @@ function NewSummaryModal({
         </>
       }
     >
-      <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
-      <div className="mt-4 flex flex-col gap-4">
-        <Select
-          label={strings.meeting.newSummaryTemplate}
-          value={chosen}
-          onChange={(e) => setTemplateId(e.target.value)}
-        >
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </Select>
-        <Textarea
-          label={strings.meeting.newSummaryFocus}
-          hint={strings.meeting.newSummaryFocusHint}
-          placeholder={strings.meeting.newSummaryFocusPlaceholder}
-          value={focus}
-          onChange={(e) => setFocus(e.target.value)}
-          rows={3}
-        />
+      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto p-1 -m-1">
+        <p className="text-sm text-fg-muted">{strings.meeting.newSummaryIntro}</p>
+        <div className="mt-4 flex flex-col gap-4">
+          <Select
+            label={strings.meeting.newSummaryTemplate}
+            value={chosen}
+            onChange={(e) => setTemplateId(e.target.value)}
+          >
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </Select>
+          <Textarea
+            label={strings.meeting.newSummaryFocus}
+            hint={strings.meeting.newSummaryFocusHint}
+            placeholder={strings.meeting.newSummaryFocusPlaceholder}
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+            rows={agenda ? 2 : 3}
+          />
+          {agenda && settings && (
+            <div className="space-y-2 border-t border-border pt-3">
+              <Toggle
+                checked={approval === agenda.approval}
+                onChange={(on) => setApproval(on ? agenda.approval : undefined)}
+                label={strings.calendar.useAgendaOnce}
+                description={strings.calendar.agendaDestination(
+                  summaryDestination(settings.summary)
+                )}
+              />
+              {approval === agenda.approval && (
+                <div ref={excerpt} className="rounded-lg bg-surface-2 p-3 text-xs">
+                  <p className="font-medium mb-1">{strings.calendar.agendaPreview}</p>
+                  <p
+                    tabIndex={0}
+                    className="max-h-28 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  >
+                    {agenda.text}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Modal>
   )
@@ -680,6 +919,7 @@ function TranscriptTab({
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
   const toast = useApp((s) => s.toast)
+  const [confirmRedo, setConfirmRedo] = useState(false)
   const [query, setQuery] = useState('')
   const [renamed, setRenamed] = useState(false)
   const [glossaryChanged, setGlossaryChanged] = useState(false)
@@ -689,7 +929,6 @@ function TranscriptTab({
   const [selection, clearSelection] = useTranscriptSelection(listRef)
   const segments = useMemo(() => meeting.transcript?.segments ?? [], [meeting.transcript])
   const speakers = meeting.transcript?.speakers
-  const suggestions = meeting.transcript?.speakerSuggestions
 
   const [projectName, setProjectName] = useState<string | undefined>(undefined)
   const projectId = meeting.projectId
@@ -739,11 +978,6 @@ function TranscriptTab({
     await onChanged()
   }
 
-  const dismissSuggestion = async (speakerId: string): Promise<void> => {
-    await window.api.dismissSpeakerSuggestion(meeting.id, speakerId)
-    await onChanged()
-  }
-
   const resummarize = async (): Promise<void> => {
     // The pipeline-progress events flip the meeting to 'summarizing' and back.
     await window.api.resummarize(meeting.id)
@@ -765,22 +999,65 @@ function TranscriptTab({
     else toast(strings.meeting.glossaryNoChange)
   }
 
-  if (segments.length === 0) {
-    return (
-      <p className="py-12 text-center text-sm text-fg-muted">{strings.meeting.transcriptEmpty}</p>
-    )
-  }
-
   return (
     <div className="animate-fade-in">
-      <div className="py-4">
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={strings.meeting.searchTranscript}
-          iconLeft={<IconSearch size={17} />}
-        />
+      <div className="py-4 flex items-center gap-2">
+        <div className="flex-1">
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={strings.meeting.searchTranscript}
+            iconLeft={<IconSearch size={17} />}
+          />
+        </div>
+        {meeting.status !== 'done' && meeting.status !== 'error' && (
+          <span role="status" className="flex items-center gap-2 text-sm text-fg-muted">
+            <Spinner size={14} />
+            {strings.meeting.updatingTranscript}
+          </span>
+        )}
+        {meeting.status === 'done' && meeting.audioSegments > 0 && (
+          <details
+            className="relative"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') e.currentTarget.open = false
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
+            }}
+          >
+            <summary
+              className="list-none cursor-pointer rounded-lg border border-border px-3 py-1 hover:bg-surface-2"
+              aria-label={strings.meeting.transcriptMenu}
+            >
+              •••
+            </summary>
+            <div className="absolute z-10 right-0 mt-1 rounded-lg bg-surface shadow-lg border border-border whitespace-nowrap p-1">
+              <Button
+                variant="ghost"
+                onClick={(e) => {
+                  e.currentTarget.closest('details')?.removeAttribute('open')
+                  setConfirmRedo(true)
+                }}
+              >
+                {strings.meeting.retranscribe}
+              </Button>
+            </div>
+          </details>
+        )}
       </div>
+      <ConfirmModal
+        open={confirmRedo}
+        onClose={() => setConfirmRedo(false)}
+        title={strings.meeting.retranscribeTitle}
+        confirmLabel={strings.meeting.retranscribe}
+        onConfirm={() => {
+          setConfirmRedo(false)
+          void window.api.retranscribe(meeting.id)
+        }}
+      >
+        {strings.meeting.retranscribeBody}
+      </ConfirmModal>
 
       {renamed && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-surface-2 px-4 py-2.5 animate-fade-in">
@@ -801,28 +1078,21 @@ function TranscriptTab({
       )}
 
       {filtered.length === 0 ? (
-        <p className="py-10 text-center text-sm text-fg-muted">{strings.meeting.noMatches}</p>
+        <p className="py-10 text-center text-sm text-fg-muted">
+          {segments.length ? strings.meeting.noMatches : strings.meeting.transcriptEmpty}
+        </p>
       ) : (
         <div ref={listRef}>
           <Card className="divide-y divide-border">
             {filtered.map((seg, i) => {
               const name = seg.speaker ? (speakers?.[seg.speaker] ?? seg.speaker) : undefined
-              // A suggestion is only shown while the speaker still has its
-              // default name — a confirmed rename always wins.
-              const suggestedName =
-                seg.speaker && name && isDefaultSpeakerName(name)
-                  ? suggestions?.[seg.speaker]
-                  : undefined
               return (
                 <SegmentRow
                   key={`${seg.startSec}-${i}`}
                   segment={seg}
                   query={query}
-                  terms={terms}
                   speakerName={name}
-                  suggestedName={suggestedName}
                   onRenameSpeaker={renameSpeaker}
-                  onDismissSuggestion={dismissSuggestion}
                   onPlayFrom={onPlayFrom}
                 />
               )
@@ -952,35 +1222,17 @@ function GlossaryModal({
   )
 }
 
-/**
- * Matches the default display names assigned by diarization ('Talare 1',
- * 'Talare 2', … — see src/main/diarize.ts). Voice-recognition suggestions are
- * only rendered for speakers that still carry such a default name.
- */
-function isDefaultSpeakerName(name: string): boolean {
-  return /^Talare \d+$/.test(name)
-}
-
 function SegmentRow({
   segment,
   query,
-  terms,
   speakerName,
-  suggestedName,
   onRenameSpeaker,
-  onDismissSuggestion,
   onPlayFrom
 }: {
   segment: TranscriptSegment
   query: string
-  /** Glossary terms, used to mark the words this segment had corrected. */
-  terms?: GlossaryTerm[]
-  /** Display name for the segment's speaker, when diarization ran. */
   speakerName?: string
-  /** Name suggested by voice recognition, when the speaker is still unnamed. */
-  suggestedName?: string
   onRenameSpeaker?: (speakerId: string, name: string) => Promise<void>
-  onDismissSuggestion?: (speakerId: string) => Promise<void>
   onPlayFrom?: (sec: number) => void
 }): JSX.Element {
   const [editing, setEditing] = useState(false)
@@ -1029,31 +1281,6 @@ function SegmentRow({
                 }}
                 className="h-6 w-44 rounded-md border border-border-strong bg-surface px-1.5 text-xs font-medium text-fg placeholder:text-fg-subtle focus:border-accent focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ring"
               />
-            ) : suggestedName ? (
-              <span className="inline-flex items-center gap-1">
-                <button
-                  onClick={() => {
-                    // Same inline rename input, prefilled with the suggestion;
-                    // Enter/blur confirms it as the speaker's name.
-                    setValue(suggestedName)
-                    setEditing(true)
-                  }}
-                  title={strings.meeting.speakerSuggestionHint}
-                  className="text-xs font-medium text-accent underline decoration-dashed decoration-1 underline-offset-2 hover:text-accent-hover transition-colors rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {`${suggestedName}?`}
-                </button>
-                <button
-                  onClick={() => {
-                    if (segment.speaker) void onDismissSuggestion?.(segment.speaker)
-                  }}
-                  title={strings.meeting.speakerSuggestionDismiss}
-                  aria-label={strings.meeting.speakerSuggestionDismiss}
-                  className="inline-flex h-4 w-4 items-center justify-center rounded text-fg-subtle hover:text-fg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                >
-                  <IconX size={12} />
-                </button>
-              </span>
             ) : (
               <button
                 onClick={() => {
@@ -1072,7 +1299,7 @@ function SegmentRow({
           {query.trim()
             ? highlight(segment.text, query)
             : segment.originalText
-              ? markCorrections(segment.text, terms ?? [])
+              ? markChanges(segment.originalText, segment.text)
               : segment.text}
         </p>
       </div>
@@ -1081,41 +1308,25 @@ function SegmentRow({
 }
 
 /**
- * Mark the glossary's spellings in a segment the glossary rewrote, so a
- * correction is visible rather than silent. Only runs when the segment
- * actually changed, and search highlighting takes precedence.
+ * Mark the words the AI correction or the glossary changed, with what was
+ * heard on hover, so a correction is visible rather than silent. Only runs
+ * when the segment actually changed, and search highlighting takes precedence.
  */
-function markCorrections(text: string, terms: GlossaryTerm[]): JSX.Element[] | string {
-  const names = terms.map((t) => t.canonical).filter(Boolean)
-  if (names.length === 0) return text
-  // Longest first so "Azure DevOps" is marked as one term, not two.
-  const pattern = [...names]
-    .sort((a, b) => b.length - a.length)
-    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-    .join('|')
-  const re = new RegExp(`(?<![\\p{L}\\p{N}_])(${pattern})(?![\\p{L}\\p{N}_])`, 'gu')
-
-  const parts: JSX.Element[] = []
-  let idx = 0
-  let key = 0
-  let m = re.exec(text)
-  if (!m) return text
-  while (m) {
-    if (m.index > idx) parts.push(<span key={key++}>{text.slice(idx, m.index)}</span>)
-    parts.push(
+function markChanges(heard: string, text: string): (JSX.Element | string)[] {
+  return diffWords(heard, text).flatMap((part, n) => {
+    const space = n > 0 ? [' '] : []
+    if (part.heard === undefined) return [...space, part.text]
+    return [
+      ...space,
       <span
-        key={key++}
-        title={strings.meeting.glossaryCorrectedTitle}
+        key={n}
+        title={part.heard ? strings.meeting.heardAs(part.heard) : strings.meeting.addedWords}
         className="underline decoration-dotted decoration-1 underline-offset-2 decoration-fg-subtle"
       >
-        {m[0]}
+        {part.text}
       </span>
-    )
-    idx = m.index + m[0].length
-    m = re.exec(text)
-  }
-  if (idx < text.length) parts.push(<span key={key}>{text.slice(idx)}</span>)
-  return parts
+    ]
+  })
 }
 
 /** Highlight query matches without dangerouslySetInnerHTML. */

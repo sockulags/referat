@@ -38,6 +38,17 @@ function fakeEngine(answer: (command: Record<string, unknown>) => Record<string,
 }
 
 describe('EngineConnection', () => {
+  it('sends PCM without queuing a command that expects a reply', async () => {
+    const engine = fakeEngine((cmd) =>
+      cmd.cmd === 'meeting_audio' ? null : { event: 'ok', stopped: true }
+    )
+    engine.connection.feed(new Uint8Array([0, 128, 255, 127]).buffer)
+    await engine.connection.send('meeting_stop')
+    expect(engine.sent).toEqual([
+      { cmd: 'meeting_audio', pcm: 'AID/fw==' },
+      { cmd: 'meeting_stop', id: 1 }
+    ])
+  })
   it('settles a command with the reply that carries its id', async () => {
     const engine = fakeEngine((command) => ({ event: 'ok', cmd: command.cmd, items: [] }))
     const reply = await engine.connection.send('history')

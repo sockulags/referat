@@ -1,5 +1,14 @@
 import { describe, it, expect, vi } from 'vitest'
-import { cancelRecording, createMeeting, finishRecording, whenNoRecording } from './storage'
+import { readFileSync } from 'node:fs'
+import {
+  appendAudioChunk,
+  audioSegmentPaths,
+  cancelRecording,
+  createMeeting,
+  finishRecording,
+  readMeta,
+  whenNoRecording
+} from './storage'
 
 // Kept apart from storage.test.ts: that suite leaves its meetings in the
 // recording state, and this one needs to see recording start and end.
@@ -19,6 +28,19 @@ const settled = async (promise: Promise<void>): Promise<boolean> => {
 }
 
 describe('whenNoRecording', () => {
+  it('keeps already written audio and releases a failed recording without scheduling it', async () => {
+    const { id } = createMeeting('Interrupted')
+    await appendAudioChunk(id, new Uint8Array([1, 2, 3]).buffer)
+    await finishRecording(id, 12, [0], 'interrupted')
+    expect(await settled(whenNoRecording())).toBe(true)
+    expect(readMeta(id)).toMatchObject({
+      status: 'error',
+      durationSec: 12,
+      error: { failedStep: 'transcribe' }
+    })
+    expect([...readFileSync(audioSegmentPaths(id)[0])]).toEqual([1, 2, 3])
+  })
+
   it('resolves at once when nothing is being recorded', async () => {
     expect(await settled(whenNoRecording())).toBe(true)
   })

@@ -10,14 +10,16 @@ export const TRANSCRIPTION_PRESETS: TranscriptionPreset[] = [
   'azure',
   'custom'
 ]
-export const SUMMARY_PRESETS: SummaryPreset[] = [
-  'local',
-  'openai',
-  'azure',
-  'anthropic',
-  'codex',
-  'custom'
-]
+/** The services behind the "API-nyckel" card in the summary settings. */
+export const SUMMARY_API_PRESETS: SummaryPreset[] = ['openai', 'azure', 'anthropic', 'custom']
+
+/** The four cards the summary settings show; each preset belongs to one. */
+export type SummaryKind = 'codex' | 'claude' | 'local' | 'api'
+
+export function summaryKind(preset: SummaryPreset): SummaryKind {
+  if (preset === 'codex' || preset === 'claude' || preset === 'local') return preset
+  return 'api'
+}
 
 export function presetLabel(preset: TranscriptionPreset | SummaryPreset): string {
   return strings.settings.presets[preset]
@@ -99,8 +101,9 @@ export function summaryDefaults(preset: SummaryPreset): SummaryDefaults {
         needsKey: true
       }
     case 'codex':
+    case 'claude':
       return {
-        backend: 'codex-cli',
+        backend: preset,
         baseUrl: '',
         model: '',
         apiFlavor: 'openai-compatible',

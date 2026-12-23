@@ -5,10 +5,12 @@
 // two sources apart afterwards.
 // The MediaRecorder is rotated into a fresh segment every 10 min so each
 // segment file stays under provider size caps and is independently decodable.
-// For live transcription a second MediaRecorder on the same mixed stream is
-// cut into short, self-contained windows at pauses in the speech.
+
+import pcmModule from './meetingPcm.js?url&no-inline'
 
 interface RecorderOptions {
+  onPcm?: (pcm: ArrayBuffer) => Promise<void>
+  onPcmError?: () => void
   microphoneId: string
   captureSystemAudio: boolean
   /**
@@ -34,6 +36,7 @@ export function isMicPermissionError(e: unknown): e is MicPermissionError {
   return typeof e === 'object' && e !== null && (e as { kind?: string }).kind === 'mic-denied'
 }
 
+import { RecordingClock } from './recordingClock'
 import type { LevelEnvelope } from '../../../shared/levels'
 import { encodeLevel, LEVEL_RATE_HZ } from '../../../shared/levels'
 import { LIVE_QUIET_LEVEL, LIVE_SPEECH_LEVEL, shouldCutWindow, type LiveWindow } from './live'
@@ -87,6 +90,7 @@ export class MeetingRecorder {
   private onChunk: ((c: ArrayBuffer, seg: number) => Promise<void> | void) | null = null
 
   private segmentIndex = 0
+  private rotating: Promise<void> | undefined
   private rotateTimer: ReturnType<typeof setInterval> | null = null
   private envelopeTimer: ReturnType<typeof setInterval> | null = null
   private micLevels: number[] = []
@@ -99,6 +103,20 @@ export class MeetingRecorder {
   private sampling = false
   /** Serialize chunk writes so ordering survives the async arrayBuffer()/IPC. */
   private writeChain: Promise<void> = Promise.resolve()
+  private writeFailed = false
+  private pcm?: AudioWorkletNode
+  private pcmFrames = 0
+  /** File starts on the PCM stream, which keeps running while a file rotates. */
+  private readonly pcmStartsSec = [0]
+  private pcmFailed = false
+  private pcmWrites = Promise.resolve()
+  private flushed = Promise.resolve()
+
+  get liveCapture(): { frames: number; segmentStartsSec: number[] } | undefined {
+    if (!this.pcm || this.pcmFailed) return
+    return { frames: this.pcmFrames, segmentStartsSec: this.pcmStartsSec }
+  }
+
   private stopped = false
 
   // Live windows. Time is counted only while sampling, so window offsets match
@@ -107,7 +125,11 @@ export class MeetingRecorder {
   private liveWindow: OpenLiveWindow | null = null
   private liveTimer: ReturnType<typeof setInterval> | null = null
   private liveLastTick = 0
-  private recordedMs = 0
+  private readonly clock = new RecordingClock()
+  readonly segmentStartsSec: number[] = []
+  get elapsedSec(): number {
+    return this.clock.milliseconds / 1000
+  }
 
   hasSystemAudio = false
 
@@ -151,30 +173,67 @@ export class MeetingRecorder {
     }
 
     // Mix sources into one stream for recording; tap each for metering.
-    this.ctx = new AudioContext()
+    this.ctx = new AudioContext(opts.onPcm ? { sampleRate: 48000 } : undefined)
     this.mixDest = this.ctx.createMediaStreamDestination()
 
     const micSource = this.ctx.createMediaStreamSource(this.micStream)
     micSource.connect(this.mixDest)
     this.micMeter = this.makeMeter(micSource)
 
-    if (this.systemStream) {
-      const sysSource = this.ctx.createMediaStreamSource(this.systemStream)
+    const sysSource = this.systemStream ? this.ctx.createMediaStreamSource(this.systemStream) : null
+    if (sysSource) {
       sysSource.connect(this.mixDest)
       this.systemMeter = this.makeMeter(sysSource)
     }
 
+    this.sampling = true
+    if (opts.onPcm) {
+      const fail = (): void => {
+        this.pcmFailed = true
+        opts.onPcmError?.()
+      }
+      try {
+        await this.ctx.audioWorklet.addModule(pcmModule)
+        const node = new AudioWorkletNode(this.ctx, 'meeting-pcm', {
+          numberOfOutputs: 0,
+          channelCount: 1,
+          channelCountMode: 'explicit'
+        })
+        this.pcm = node
+        node.onprocessorerror = fail
+        const send = opts.onPcm
+        this.flushed = new Promise<void>((resolve) => {
+          node.port.onmessage = ({ data }: { data: ArrayBuffer | number | null }) => {
+            if (data === null) {
+              resolve()
+              return
+            }
+            if (this.pcmFailed) return
+            if (typeof data === 'number') {
+              this.pcmStartsSec.push((this.pcmFrames + data) / 16000)
+              return
+            }
+            this.pcmFrames += data.byteLength / 2
+            this.pcmWrites = this.pcmWrites.then(() => send(data)).catch(fail)
+          }
+        })
+        micSource.connect(node)
+        sysSource?.connect(node)
+        node.port.postMessage('resume')
+      } catch {
+        fail()
+      }
+    }
     this.startSegment(0)
     this.rotateTimer = setInterval(() => {
-      void this.rotate()
+      this.rotating = this.rotate()
     }, SEGMENT_MS)
-    this.sampling = true
     this.envelopeTimer = setInterval(() => this.sampleEnvelope(), 1000 / LEVEL_RATE_HZ)
 
     if (opts.onLiveWindow) {
       this.onLiveWindow = opts.onLiveWindow
       this.startLiveWindow()
-      this.liveLastTick = performance.now()
+      this.liveLastTick = this.clock.milliseconds
       this.liveTimer = setInterval(() => this.liveTick(), LIVE_TICK_MS)
     }
   }
@@ -184,11 +243,12 @@ export class MeetingRecorder {
     if (!this.mixDest) return
     const mimeType = MediaRecorder.isTypeSupported(MIME) ? MIME : 'audio/webm'
     const recorder = new MediaRecorder(this.mixDest.stream, { mimeType })
+    const startMs = this.clock.milliseconds
     const win: OpenLiveWindow = {
       recorder,
       parts: [],
-      startMs: this.recordedMs,
-      endMs: this.recordedMs,
+      startMs,
+      endMs: startMs,
       peak: 0,
       quietMs: 0
     }
@@ -208,17 +268,16 @@ export class MeetingRecorder {
   }
 
   private liveTick(): void {
-    const now = performance.now()
+    const now = this.clock.milliseconds
     const dt = now - this.liveLastTick
     this.liveLastTick = now
     const win = this.liveWindow
     if (!win || !this.sampling || this.stopped) return
-    this.recordedMs += dt
     const level = Math.max(this.rawRms(this.micMeter), this.rawRms(this.systemMeter))
     win.peak = Math.max(win.peak, level)
     win.quietMs = level < LIVE_QUIET_LEVEL ? win.quietMs + dt : 0
-    if (shouldCutWindow(this.recordedMs - win.startMs, win.quietMs)) {
-      win.endMs = this.recordedMs
+    if (shouldCutWindow(now - win.startMs, win.quietMs)) {
+      win.endMs = now
       // Start the next window before stopping this one so no audio falls
       // between them; the old recorder flushes in the background.
       this.startLiveWindow()
@@ -248,14 +307,22 @@ export class MeetingRecorder {
         const blob = ev.data
         // Enqueue synchronously so chunk order is preserved even though
         // arrayBuffer() and the IPC append are async.
-        this.writeChain = this.writeChain.then(async () => {
-          const buf = await blob.arrayBuffer()
-          await this.onChunk?.(buf, index)
-        })
+        this.writeChain = this.writeChain
+          .then(async () => {
+            if (this.writeFailed) return
+            const buf = await blob.arrayBuffer()
+            await this.onChunk?.(buf, index)
+          })
+          .catch(() => {
+            this.writeFailed = true
+          })
       }
     }
     this.recorder = recorder
+    this.segmentStartsSec.push(this.elapsedSec)
     recorder.start(TIMESLICE_MS)
+    if (this.sampling) this.clock.resume()
+    else recorder.pause()
   }
 
   /** Stop the current segment (flushing its final chunk) and open the next one. */
@@ -263,11 +330,13 @@ export class MeetingRecorder {
     const rec = this.recorder
     // Only rotate an actively recording segment; skip while paused/stopped.
     if (this.stopped || !rec || rec.state !== 'recording') return
+    this.clock.pause()
     await new Promise<void>((resolve) => {
       rec.addEventListener('stop', () => resolve(), { once: true })
       rec.stop()
     })
     if (this.stopped) return
+    this.pcm?.port.postMessage('boundary')
     this.segmentIndex += 1
     this.startSegment(this.segmentIndex)
   }
@@ -315,27 +384,29 @@ export class MeetingRecorder {
     return {
       rate: LEVEL_RATE_HZ,
       mic: this.micLevels,
-      system: this.systemMeter ? this.systemLevels : []
+      system: this.hasSystemAudio ? this.systemLevels : []
     }
   }
 
   pause(): void {
-    if (this.recorder?.state === 'recording') {
-      this.recorder.pause()
-      if (this.liveWindow?.recorder.state === 'recording') this.liveWindow.recorder.pause()
-      // No audio is written while paused, so the envelope must not advance
-      // either — otherwise it slides against the transcript by the length of
-      // the pause.
-      this.sampling = false
-    }
+    if (!this.sampling || this.stopped) return
+    this.sampling = false
+    this.clock.pause()
+    if (this.recorder?.state === 'recording') this.recorder.pause()
+    if (this.liveWindow?.recorder.state === 'recording') this.liveWindow.recorder.pause()
+    this.pcm?.port.postMessage('pause')
   }
 
   resume(): void {
+    if (this.sampling || this.stopped) return
+    this.sampling = true
+    this.pcm?.port.postMessage('resume')
+    // During file rotation, startSegment resumes the clock with the next file.
     if (this.recorder?.state === 'paused') {
       this.recorder.resume()
-      if (this.liveWindow?.recorder.state === 'paused') this.liveWindow.recorder.resume()
-      this.sampling = true
+      this.clock.resume()
     }
+    if (this.liveWindow?.recorder.state === 'paused') this.liveWindow.recorder.resume()
   }
 
   get state(): 'inactive' | 'recording' | 'paused' {
@@ -344,6 +415,8 @@ export class MeetingRecorder {
 
   /** Flush the final chunk, stop everything and release devices/context. */
   async stop(): Promise<void> {
+    this.pcm?.port.postMessage('stop')
+    this.clock.pause()
     this.stopped = true
     this.sampling = false
     this.stopLive()
@@ -362,13 +435,31 @@ export class MeetingRecorder {
         rec.stop()
       })
     }
+    // A rotating recorder becomes inactive before its last dataavailable
+    // event. Stopping at that boundary must still wait for the chunk.
+    await this.rotating
     // Wait for every enqueued chunk (including the final one) to be written
     // before resolving — otherwise finishRecording could close the file first.
     await this.writeChain
+    if (this.writeFailed) throw new Error('Kunde inte spara ljudet')
+    if (this.pcm && !this.pcmFailed) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        this.flushed.then(() => this.pcmWrites),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            this.pcmFailed = true
+            resolve()
+          }, 2000)
+        })
+      ])
+      clearTimeout(timer)
+    }
     this.cleanup()
   }
 
   cleanup(): void {
+    this.clock.pause()
     this.stopped = true
     this.sampling = false
     this.stopLive()
@@ -380,6 +471,7 @@ export class MeetingRecorder {
       clearInterval(this.envelopeTimer)
       this.envelopeTimer = null
     }
+    this.pcm?.port.close()
     this.micStream?.getTracks().forEach((t) => t.stop())
     this.systemStream?.getTracks().forEach((t) => t.stop())
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close()

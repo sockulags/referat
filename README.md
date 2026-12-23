@@ -34,9 +34,9 @@ explicitly configure an external endpoint.
 
 ## From conversation to decisions
 
-| 1. Record                                                    | 2. Process                                                                  | 3. Use the result                                                |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Capture microphone and Windows system audio with one button. | Transcribe, optionally identify speakers, then generate structured minutes. | Review the transcript and export the result as Markdown or Word. |
+| 1. Record                                                    | 2. Process                                  | 3. Use the result |
+| ------------------------------------------------------------ | ------------------------------------------- | ----------------- |
+| Capture microphone and Windows system audio with one button. | Transcribe and generate structured minutes. |
 
 <p align="center">
   <img src="docs/screenshots/home.png" alt="referat home screen with recording action and previous meetings" width="48%">
@@ -48,7 +48,7 @@ explicitly configure an external endpoint.
 - **No meeting bot.** System-audio capture works across meeting tools and for in-person
   conversations.
 - **Deployment is a product choice.** Install managed local components, use OpenAI-compatible services, internal
-  endpoints, OpenAI, Azure OpenAI, Anthropic, or a local Codex CLI for minutes generation.
+  endpoints, OpenAI, Azure OpenAI, Anthropic, or your own Codex or Claude login for minutes generation.
 - **Local-first data handling.** Meeting files live under the user's Windows app-data
   directory. API keys are encrypted with Windows DPAPI through Electron `safeStorage`.
 - **Useful output, not just a transcript.** The default flow produces a summary, decisions,
@@ -64,7 +64,7 @@ explicitly configure an external endpoint.
 flowchart LR
     A[Microphone + system audio] --> B[Local recording]
     B --> C[Transcription]
-    C --> D{Speaker labels:\nmic vs system, or\noptional diarization}
+    C --> D[Microphone and system audio labels]
     D --> E[Minutes generation]
     E --> F[Markdown / Word / clipboard]
 
@@ -72,7 +72,7 @@ flowchart LR
       L[Local machine]
       I[Internal server]
       P[Cloud provider]
-      K[Local Codex CLI]
+      K[Codex or Claude login]
     end
 
     Choice -. OpenAI-compatible APIs .-> C
@@ -84,7 +84,7 @@ flowchart LR
 | ----------------------- | ------------------------------------------------------------------------------------- |
 | Audio and meeting files | Stored locally by default; uploaded only to the transcription endpoint you configure. |
 | API credentials         | Encrypted with Windows DPAPI; plaintext keys are never sent back to the renderer.     |
-| Codex CLI               | Runs ephemerally with shell, apps, plugins and web search disabled.                   |
+| Codex and Claude        | Text only: no tools, files, shell, web search, MCP servers or stored history.         |
 | Renderer access         | Sandboxed Electron renderer with context isolation and a typed preload boundary.      |
 | Provider redirects      | Authentication-bearing requests reject redirects instead of forwarding credentials.   |
 | Telemetry               | None.                                                                                 |
@@ -94,16 +94,38 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 ## Features
 
 - Microphone and Windows WASAPI loopback recording
+- **Dagens möten** on Home lists today's classic Outlook meetings. Schedule
+  recording by time or choose **Bekräfta samtal** for supported Teams and Zoom
+  desktop calls. Choose per meeting on Home or per series in
+  [Calendar](wiki-content/Configuration.md#calendar-recordings).
+- **Serieval** sets the project, minutes template and invitation fields for a
+  series. Override a single occurrence with **Mötesval**. Invitee lists stay
+  local. Separately opt in to using the agenda to structure the first summary
+  or preview it for one **Ny sammanfattning**. The minutes and exports note
+  when the selected provider received this background.
+- **Importera inspelning** on Home previews WAV, MP3 and MP4 files, the meeting date,
+  project, template and processing destinations. Playback and retries use a local audio
+  copy. The original stays untouched.
 - Swedish and multilingual transcription through configurable providers
 - Live text while recording, as a preview of the transcript
+- Private bookmarks (Ctrl+B) and short notes (Ctrl+N) in the recording window. Jump
+  back to the audio, attach a nearby transcript excerpt locally and choose which text
+  to include in a minutes draft.
 - Projects that group meetings, with their own default template, glossary terms, background
   for the summary model and an overview across all their meetings
 - Automatic "me and everyone else" labels whenever system audio is recorded
-- Optional local speaker diarization for individual voices
 - Glossary for terms the transcriber mishears, filled by selecting a word in the transcript
 - Customizable prompt/template for meeting minutes
-- Optional minutes generation through a locally installed Codex CLI
-- Markdown and `.docx` export, plus clipboard copy
+- **Granska källor** in new minutes and single-meeting answers. Compare decisions, figures
+  and action items with transcript excerpts and play them when reliable timing and audio
+  are available. An excerpt can still contradict the AI's interpretation.
+- Separate model and reasoning settings for rewriting and summaries through Codex or Claude.
+  On Windows x64, referat bundles Codex and downloads the matching Claude runtime on demand.
+  Sign in with your account. No separate CLI installation is required.
+- Edit minutes by section, lock approved wording, keep private comments and restore
+  earlier versions locally. Compare an optional AI rewrite of selected text before saving.
+- Preview and approve Markdown, Word and clipboard exports with corrected action items.
+  [Editing and review guide in Swedish](docs/kallor.md)
 - Provider connection tests in the app
 - Crash recovery and per-step retry
 - Automatic update support
@@ -117,9 +139,9 @@ Read the full [architecture and security model](https://github.com/sockulags/ref
 
 Download the Windows installer from the [latest release](https://github.com/sockulags/referat/releases/latest).
 
-The installer is not currently code-signed, so Windows SmartScreen may show a warning on
-first launch. The [installation guide](https://github.com/sockulags/referat/wiki/Installation)
-explains the limitation and the exact steps. Windows 10 and 11 are supported.
+Windows 10 and 11 are supported. Older packages may be unsigned or self-signed.
+Check the [installation guide](wiki-content/Installation.md) for publisher and
+timestamp verification. SmartScreen can warn even when a signature is valid.
 
 <p align="center">
   <img src="docs/screenshots/onboarding.png" alt="referat onboarding explaining local and configurable AI processing" width="720">
@@ -136,11 +158,6 @@ then uses CUDA and falls back to the CPU runtime if the GPU cannot be used.
 When system audio is recorded, referat separates you from everyone else on its own — the
 microphone and the system audio are measured separately while recording, and each
 transcript segment is labelled from whichever side was loud. No setup, no server.
-
-Splitting the other side into individual voices is a separate optional component under
-**Settings → Speakers**. Choose CPU or NVIDIA GPU and install — the pyannote weights ship
-inside the component, so there is no account to create and no token to paste, and the
-component runs offline. Pyannote telemetry is disabled.
 
 Advanced deployments can still use standard `/v1` APIs. For example, use Speaches for
 transcription and Ollama for minutes generation:
@@ -167,8 +184,6 @@ selection and troubleshooting, use the complete
   models, endpoints, and minutes templates
 - [Local AI setup](https://github.com/sockulags/referat/wiki/Local-AI-Setup) — private local
   transcription and summarization
-- [Speaker diarization](https://github.com/sockulags/referat/wiki/Speaker-Diarization) —
-  optional local "who said what" labels
 - [Architecture](https://github.com/sockulags/referat/wiki/Architecture) — process model,
   persistence, recovery, and security boundaries
 - [FAQ](https://github.com/sockulags/referat/wiki/FAQ) and
@@ -192,6 +207,9 @@ npm test
 npm run build:win
 ```
 
+The Swedish [evidence and evaluation guide](docs/kallor.md) covers offline tests and
+the separate, opt-in `npm run eval:sv` provider evaluation.
+
 Built with Electron, React 19, TypeScript, Tailwind CSS, Zustand, and Vitest.
 
 ## Project status
@@ -203,3 +221,7 @@ planned work are kept in the public [roadmap](https://github.com/sockulags/refer
 ## License
 
 [MIT](LICENSE) © Lucas Skog
+
+File import uses [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8)
+under [MPL 2.0](https://mozilla.org/MPL/2.0/). The [published package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz)
+includes its unmodified source.

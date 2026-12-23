@@ -1,6 +1,6 @@
 // Renderer state: the tiny router + app-wide settings/theme. No react-router.
 import { create } from 'zustand'
-import type { AppSettings, CallApp } from '../../shared/types'
+import type { AppSettings, CallApp, CalendarTiming } from '../../shared/types'
 
 type View =
   | 'home'
@@ -49,6 +49,13 @@ interface Toast {
   tone: 'success' | 'error'
 }
 
+interface RecordingStart {
+  templateId: string
+  projectId: string
+  calendarRequestId?: string
+  timing?: CalendarTiming
+}
+
 interface AppState {
   view: View
   meetingId?: string
@@ -60,7 +67,7 @@ interface AppState {
    */
   pendingTemplateId: string
   /** What the recording starts with, resolved on Home when Start is pressed. */
-  pendingStart: { templateId: string; projectId: string }
+  pendingStart: RecordingStart
   projectFilter: ProjectFilter
   settings?: AppSettings
   toasts: Toast[]
@@ -68,6 +75,8 @@ interface AppState {
   meetingFocus?: MeetingFocus
   /** A call going on in a meeting app, which Home offers to record. */
   call?: CallApp
+  dismissedCallOffer?: string
+  dismissCallOffer: (id: string) => void
   settingsTab: SettingsTab
 
   navigate: (view: View, meetingId?: string) => void
@@ -80,7 +89,7 @@ interface AppState {
   setSettingsTab: (tab: SettingsTab) => void
   setPendingTitle: (title: string) => void
   setPendingTemplateId: (templateId: string) => void
-  setPendingStart: (start: { templateId: string; projectId: string }) => void
+  setPendingStart: (start: RecordingStart) => void
   setProjectFilter: (filter: ProjectFilter) => void
   setSettings: (settings: AppSettings) => void
   patchSettings: (partial: Partial<AppSettings>) => void
@@ -105,6 +114,7 @@ export const useApp = create<AppState>((set) => ({
     set({ view: 'meeting', meetingId, meetingFocus }),
   clearMeetingFocus: (): void => set({ meetingFocus: undefined }),
   setCall: (call): void => set({ call }),
+  dismissCallOffer: (id): void => set({ dismissedCallOffer: id, call: undefined }),
   openSettings: (settingsTab): void =>
     set({ view: 'settings', settingsTab, meetingId: undefined, meetingFocus: undefined }),
   setSettingsTab: (settingsTab): void => set({ settingsTab }),

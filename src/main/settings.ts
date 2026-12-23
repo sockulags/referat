@@ -3,15 +3,15 @@
 // the plaintext key never crosses back to the renderer.
 
 import { app, safeStorage } from 'electron'
+import { EFFORTS, type AgentPreferences, type ReasoningEffort } from '../shared/types'
 import { join } from 'path'
 import { readFileSync, existsSync } from 'fs'
+import { summaryRoute } from './agenda'
 import type {
   AppSettings,
-  DiarizationSettings,
   DictationSettings,
   SaveTranscriptionSettings,
   SaveSummarySettings,
-  SaveDiarizationSettings,
   SaveGeneralSettings,
   SpeechModel,
   SummaryTemplate
@@ -20,6 +20,7 @@ import {
   builtInTemplates,
   DEFAULT_PROMPT_TEMPLATE,
   DEFAULT_TEMPLATE_ID,
+  PROTOCOL_TEMPLATE_ID,
   SUPERSEDED_PROMPTS
 } from './summaryTemplates'
 import { isLiveTranscriptionOn } from '../shared/live'
@@ -37,7 +38,7 @@ interface StoredTranscription {
   live?: boolean
 }
 
-interface StoredSummary {
+interface StoredSummary extends AgentPreferences {
   preset: AppSettings['summary']['preset']
   backend: AppSettings['summary']['backend']
   apiFlavor: AppSettings['summary']['apiFlavor']
@@ -48,13 +49,9 @@ interface StoredSummary {
   apiKeyEnc?: string
 }
 
-/** Local unauthenticated companion server — no API key to store. */
-type StoredDiarization = DiarizationSettings
-
 interface StoredSettings {
   transcription: StoredTranscription
   summary: StoredSummary
-  diarization: StoredDiarization
   dictation: DictationSettings
   viskaImport?: { at: string; terms: number }
   /** Bluetooth headsets the user has been told dictation leaves alone. */
@@ -98,7 +95,7 @@ function normalizeTemplates(stored: unknown, legacyPrompt?: string): SummaryTemp
   if (list.length === 0) {
     if (legacyPrompt && legacyPrompt !== DEFAULT_PROMPT_TEMPLATE) {
       return builtIns.map((t) =>
-        t.id === DEFAULT_TEMPLATE_ID ? { ...t, promptTemplate: legacyPrompt } : t
+        t.id === PROTOCOL_TEMPLATE_ID ? { ...t, promptTemplate: legacyPrompt } : t
       )
     }
     return builtIns
@@ -118,7 +115,15 @@ function normalizeTemplates(stored: unknown, legacyPrompt?: string): SummaryTemp
   return [...merged, ...custom]
 }
 
-/** Fall back to the protocol template when the stored id no longer exists. */
+/**
+ * Before 0.15 Codex ran as `codex exec` under the backend 'codex-cli'. It is
+ * the same choice now, through the app-server, with the same model.
+ */
+function migratedBackend(stored: unknown): Partial<StoredSummary> {
+  return stored === 'codex-cli' ? { backend: 'codex' } : {}
+}
+
+/** Fall back to the default template when the stored id no longer exists. */
 function resolveDefaultId(templates: SummaryTemplate[], stored: unknown): string {
   if (typeof stored === 'string' && templates.some((t) => t.id === stored)) return stored
   return templates.some((t) => t.id === DEFAULT_TEMPLATE_ID) ? DEFAULT_TEMPLATE_ID : templates[0].id
@@ -140,12 +145,6 @@ function defaults(): StoredSettings {
       model: '',
       templates: builtInTemplates(),
       defaultTemplateId: DEFAULT_TEMPLATE_ID
-    },
-    diarization: {
-      enabled: false,
-      backend: 'built-in',
-      baseUrl: 'http://127.0.0.1:8300',
-      recognitionEnabled: false
     },
     dictation: {
       enabled: false,
@@ -198,10 +197,15 @@ function load(): StoredSettings {
         summary: {
           ...base.summary,
           ...parsed.summary,
+          ...migratedBackend(parsed.summary?.backend),
           templates,
-          defaultTemplateId: resolveDefaultId(templates, storedSummary?.defaultTemplateId)
+          // A 0.5 user had only the protocol, so that is the template they chose.
+          defaultTemplateId: resolveDefaultId(
+            templates,
+            storedSummary?.defaultTemplateId ??
+              (storedSummary?.promptTemplate !== undefined ? PROTOCOL_TEMPLATE_ID : undefined)
+          )
         },
-        diarization: { ...base.diarization, ...parsed.diarization },
         dictation: { ...base.dictation, ...parsed.dictation },
         ...(parsed.viskaImport ? { viskaImport: parsed.viskaImport } : {}),
         ...(Array.isArray(parsed.headsetNotices)
@@ -293,15 +297,11 @@ export function getSettings(): AppSettings {
       apiFlavor: s.summary.apiFlavor,
       baseUrl: s.summary.baseUrl,
       model: s.summary.model,
+      ...agentPreferences(s.summary),
       hasApiKey: !!s.summary.apiKeyEnc,
+      agendaRoute: summaryRoute(s.summary),
       templates: s.summary.templates,
       defaultTemplateId: s.summary.defaultTemplateId
-    },
-    diarization: {
-      enabled: s.diarization.enabled,
-      backend: s.diarization.backend,
-      baseUrl: s.diarization.baseUrl,
-      recognitionEnabled: s.diarization.recognitionEnabled
     },
     dictation: { ...s.dictation },
     viskaImport: s.viskaImport ?? null,
@@ -331,6 +331,17 @@ export function saveTranscriptionSettings(payload: SaveTranscriptionSettings): v
   persist(s)
 }
 
+function agentPreferences(s: AgentPreferences & Pick<StoredSummary, 'backend'>): AgentPreferences {
+  if (s.backend !== 'codex' && s.backend !== 'claude') return {}
+  return {
+    effort: s.effort && EFFORTS.includes(s.effort) ? s.effort : undefined,
+    correctionModel:
+      typeof s.correctionModel === 'string' ? s.correctionModel.trim() || undefined : undefined,
+    correctionEffort:
+      s.correctionEffort && EFFORTS.includes(s.correctionEffort) ? s.correctionEffort : undefined
+  }
+}
+
 export function saveSummarySettings(payload: SaveSummarySettings): void {
   const s = load()
   // The renderer may send a list that dropped a built-in or renamed one;
@@ -342,6 +353,7 @@ export function saveSummarySettings(payload: SaveSummarySettings): void {
     apiFlavor: payload.apiFlavor,
     baseUrl: payload.baseUrl,
     model: payload.model,
+    ...agentPreferences(payload),
     templates,
     defaultTemplateId: resolveDefaultId(templates, payload.defaultTemplateId),
     apiKeyEnc: resolveKey(payload.apiKey, s.summary.apiKeyEnc)
@@ -372,17 +384,6 @@ export function setDefaultSummaryTemplate(id: string): void {
   if (!s.summary.templates.some((t) => t.id === id)) return
   if (s.summary.defaultTemplateId === id) return
   s.summary = { ...s.summary, defaultTemplateId: id }
-  persist(s)
-}
-
-export function saveDiarizationSettings(payload: SaveDiarizationSettings): void {
-  const s = load()
-  s.diarization = {
-    enabled: payload.enabled,
-    backend: payload.backend,
-    baseUrl: payload.baseUrl,
-    recognitionEnabled: payload.recognitionEnabled
-  }
   persist(s)
 }
 
@@ -478,6 +479,7 @@ export interface SummaryConfig {
   apiFlavor: AppSettings['summary']['apiFlavor']
   baseUrl: string
   model: string
+  effort?: ReasoningEffort
   apiKey: string
 }
 
@@ -497,30 +499,23 @@ export function getTranscriptionConfig(): TranscriptionConfig {
   }
 }
 
-export type DiarizationConfig = DiarizationSettings
-
 /** What to call the person at the microphone. Empty when never set. */
 export function getUserName(): string {
   return load().userName
 }
 
-export function getDiarizationConfig(): DiarizationConfig {
+export function getSummaryConfig(task: 'summary' | 'correction' = 'summary'): SummaryConfig {
   const s = load()
-  return {
-    enabled: s.diarization.enabled,
-    backend: s.diarization.backend,
-    baseUrl: s.diarization.baseUrl,
-    recognitionEnabled: s.diarization.recognitionEnabled
-  }
-}
-
-export function getSummaryConfig(): SummaryConfig {
-  const s = load()
+  const prefs = agentPreferences(s.summary)
+  const correction = task === 'correction'
   return {
     backend: s.summary.backend,
     apiFlavor: s.summary.apiFlavor,
     baseUrl: s.summary.baseUrl,
-    model: s.summary.model,
+    model: (correction && prefs.correctionModel) || s.summary.model,
+    effort: correction
+      ? (prefs.correctionEffort ?? (prefs.correctionModel ? undefined : prefs.effort))
+      : prefs.effort,
     apiKey: decryptKey(s.summary.apiKeyEnc)
   }
 }

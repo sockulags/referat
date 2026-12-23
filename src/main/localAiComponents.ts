@@ -23,8 +23,6 @@ interface ComponentDefinition {
    */
   port?: number
   args: string[]
-  /** GitHub release assets must stay below 2 GiB. */
-  parts?: number
 }
 
 const DEFINITIONS: Record<LocalAiComponent, ComponentDefinition> = {
@@ -52,19 +50,6 @@ const DEFINITIONS: Record<LocalAiComponent, ComponentDefinition> = {
       'KBLab/kb-whisper-large'
     ]
   },
-  'diarization-cpu': {
-    asset: 'referat-diarization-cpu-win-x64.zip',
-    executable: 'referat-diarization.exe',
-    port: 8300,
-    args: ['--host', '127.0.0.1', '--port', '8300', '--device', 'cpu']
-  },
-  'diarization-gpu': {
-    asset: 'referat-diarization-gpu-win-x64.zip',
-    executable: 'referat-diarization.exe',
-    port: 8300,
-    args: ['--host', '127.0.0.1', '--port', '8300', '--device', 'cuda'],
-    parts: 2
-  },
   // The dictation engine, built from dictation-engine/ by
   // scripts/build-local-ai-components.ps1.
   'dictation-cpu': {
@@ -83,7 +68,7 @@ const states = new Map<LocalAiComponent, LocalAiComponentStatus>()
 const children = new Map<LocalAiComponent, ChildProcess>()
 const starting = new Map<LocalAiComponent, Promise<void>>()
 
-function componentsRoot(): string {
+export function componentsRoot(): string {
   const localBase = process.env.LOCALAPPDATA || app.getPath('userData')
   return join(localBase, 'referat', 'local-ai')
 }
@@ -165,9 +150,7 @@ async function download(
   url: string,
   destination: string,
   component: LocalAiComponent,
-  message: string,
-  progressStart = 0,
-  progressSpan = 1
+  message: string
 ): Promise<void> {
   const response = await fetch(url)
   assertTrustedDownloadUrl(response.url)
@@ -182,7 +165,7 @@ async function download(
     emit({
       component,
       state: 'downloading',
-      progress: total > 0 ? progressStart + (received / total) * progressSpan : undefined,
+      progress: total > 0 ? received / total : undefined,
       message
     })
   })
@@ -196,33 +179,8 @@ async function downloadPackage(
   definition: ComponentDefinition,
   message: string
 ): Promise<string> {
-  if (!definition.parts) {
-    await download(releaseUrl(definition.asset), archive, component, message)
-    return verifySha256(archive, definition.asset)
-  }
-
-  const partPaths: string[] = []
-  try {
-    for (let index = 0; index < definition.parts; index += 1) {
-      const suffix = `part${String(index + 1).padStart(2, '0')}`
-      const asset = `${definition.asset}.${suffix}`
-      const partPath = `${archive}.${suffix}`
-      partPaths.push(partPath)
-      await download(
-        releaseUrl(asset),
-        partPath,
-        component,
-        message,
-        index / definition.parts,
-        1 / definition.parts
-      )
-      await verifySha256(partPath, asset)
-      await pipeline(createReadStream(partPath), createWriteStream(archive, { flags: 'a' }))
-    }
-    return await verifySha256(archive, definition.asset)
-  } finally {
-    await Promise.all(partPaths.map((partPath) => rm(partPath, { force: true })))
-  }
+  await download(releaseUrl(definition.asset), archive, component, message)
+  return verifySha256(archive, definition.asset)
 }
 
 /** The checksum this version's release gives for an asset. */
@@ -258,7 +216,7 @@ function assertTrustedDownloadUrl(rawUrl: string): void {
   }
 }
 
-async function extractZip(archive: string, destination: string): Promise<void> {
+export async function extractZip(archive: string, destination: string): Promise<void> {
   await mkdir(destination, { recursive: true })
   await new Promise<void>((resolvePromise, reject) => {
     // Windows' own tar by its full path: GNU tar from Git, often earlier on
@@ -530,14 +488,7 @@ async function startComponent(component: LocalAiComponent): Promise<void> {
     stdio: ['ignore', 'ignore', 'pipe'],
     env: {
       ...process.env,
-      PYANNOTE_METRICS_ENABLED: '0',
-      // Diarization ships its model inside the component, so point the cache
-      // at it and forbid network lookups: no account, no token, works offline.
-      // Transcription still fetches its model on first start, so it keeps the
-      // shared cache it has already filled.
-      ...(component.startsWith('diarization-')
-        ? { HF_HOME: join(componentDir(component), 'models'), HF_HUB_OFFLINE: '1' }
-        : { HF_HOME: localAiModelCache() })
+      HF_HOME: localAiModelCache()
     }
   })
   children.set(component, child)

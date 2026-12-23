@@ -6,8 +6,14 @@
 
 import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
-import type { CalendarEvent, CalendarFetch } from '../shared/types'
-import { eventKey } from '../shared/calendar'
+import type {
+  CalendarEvent,
+  CalendarFetch,
+  CalendarSelection,
+  MeetingInvitation,
+  CalendarDefaults
+} from '../shared/types'
+import { calendarDefaults, eventKey } from '../shared/calendar'
 
 /** How many days ahead the calendar view and the scheduler look. */
 export const CALENDAR_DAYS = 7
@@ -15,16 +21,67 @@ export const CALENDAR_DAYS = 7
 const TEAMS_URL_PROP =
   'http://schemas.microsoft.com/mapi/string/{00020329-0000-0000-C000-000000000046}/SkypeTeamsMeetingUrl'
 
-/**
- * Prints the default calendar's meetings from today to `days` ahead as JSON,
- * recurring ones expanded into occurrences. With $launch false it only talks
- * to an Outlook that is already running. Exit code 3: no classic Outlook.
- * Body and recipients are never read; those trigger Outlook's security prompt.
- */
-function script(days: number, launch: boolean): string {
+const MAX_NAMES = 200
+const MAX_AGENDA = 20000
+
+// A schedule read must never touch protected invitation properties. Read
+// just the selected fields for one exact occurrence in a separate process.
+function script(launch: boolean, details: boolean): string {
+  const operation = details
+    ? `
+  if (($id + '|' + $start) -cne $request.key) { continue }
+  $result = @{}
+  if ($request.participants) {
+    $names = New-Object System.Collections.ArrayList
+    try {
+      foreach ($recipient in $a.Recipients) {
+        if ($recipient.Type -eq 3) { continue }
+        if ($names.Count -ge ${MAX_NAMES}) { $result.truncated = $true; break }
+        $name = [string]$recipient.Name
+        if ($name) { [void]$names.Add($name) }
+      }
+    } catch { $names.Clear() }
+    $result.participants = @($names)
+  }
+  if ($request.agenda) {
+    try {
+      $body = [string]$a.Body
+      if ($body.Length -gt ${MAX_AGENDA}) {
+        $body = $body.Substring(0,${MAX_AGENDA})
+        $result.truncated = $true
+      }
+      $result.agenda = $body
+    } catch {}
+  }
+  [void]$out.Add($result)
+  break
+`
+    : `
+  $key = $id + '|' + $start
+  $subject = ''
+  if ($request.visible -ccontains $key -or
+      ($request.hidden -cnotcontains $key -and
+       (-not $a.IsRecurring -or $request.hiddenSeries -cnotcontains $id))) {
+    try { $subject = [string]$a.Subject } catch {}
+  }
+  $location = ''
+  try { $location = [string]$a.Location } catch {}
+  $teams = ''
+  try { $teams = [string]$a.PropertyAccessor.GetProperty('${TEAMS_URL_PROP}') } catch {}
+  [void]$out.Add([ordered]@{
+    id = $id
+    subject = $subject
+    start = $start
+    end = $a.End.ToUniversalTime().ToString('o')
+    recurring = [bool]$a.IsRecurring
+    location = $location
+    teamsUrl = $teams
+  })
+`
   return `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$request = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())) | ConvertFrom-Json
 try {
   $ol = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application')
 } catch {
@@ -34,26 +91,17 @@ try {
 $items = $ol.GetNamespace('MAPI').GetDefaultFolder(9).Items
 $items.Sort('[Start]')
 $items.IncludeRecurrences = $true
-$from = (Get-Date).Date
-$to = $from.AddDays(${days})
+$from = ${details ? '[DateTimeOffset]::FromUnixTimeMilliseconds($request.startMs).LocalDateTime.Date' : '(Get-Date).Date'}
+$to = $from.AddDays(${details ? 1 : CALENDAR_DAYS})
 $filter = "[Start] < '" + $to.ToString('g') + "' AND [End] > '" + $from.ToString('g') + "'"
 $out = New-Object System.Collections.ArrayList
 foreach ($a in $items.Restrict($filter)) {
   if ($out.Count -ge 500) { break }
-  $teams = ''
-  try { $teams = [string]$a.PropertyAccessor.GetProperty('${TEAMS_URL_PROP}') } catch {}
-  [void]$out.Add([ordered]@{
-    id = [string]$a.GlobalAppointmentID
-    entryId = [string]$a.EntryID
-    subject = [string]$a.Subject
-    start = $a.Start.ToUniversalTime().ToString('o')
-    end = $a.End.ToUniversalTime().ToString('o')
-    recurring = [bool]$a.IsRecurring
-    allDay = [bool]$a.AllDayEvent
-    meetingStatus = [int]$a.MeetingStatus
-    location = [string]$a.Location
-    teamsUrl = $teams
-  })
+  if ($a.AllDayEvent -or $a.MeetingStatus -in @(5,7)) { continue }
+  $id = [string]$a.GlobalAppointmentID
+  if (-not $id) { $id = [string]$a.EntryID }
+  $start = $a.Start.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'.000Z'", [Globalization.CultureInfo]::InvariantCulture)
+  ${operation}
 }
 ConvertTo-Json -InputObject @($out) -Depth 3 -Compress
 `
@@ -101,43 +149,103 @@ export function eventsFromOutlookJson(json: string): CalendarEvent[] {
   return events.sort((a, b) => a.start.localeCompare(b.start))
 }
 
-/**
- * The coming days' meetings. `launch` lets the read start Outlook when it is
- * not running; the background scheduler passes false so it never does.
- */
-export function readOutlookCalendar(launch: boolean): Promise<CalendarFetch> {
-  // REFERAT_CALENDAR_FIXTURE: a JSON file shaped like the script's output,
-  // read instead of Outlook, to try the calendar on a machine without it.
+/** Data travels on stdin. Calendar ids and user text are never interpolated
+ * into executable PowerShell or exposed as command line arguments. */
+function query(launch: boolean, details: boolean, input: object): Promise<string | null> {
   const fixture = process.env.REFERAT_CALENDAR_FIXTURE?.trim()
-  if (fixture) {
-    try {
-      return Promise.resolve({
-        status: 'ok',
-        events: eventsFromOutlookJson(readFileSync(fixture, 'utf-8'))
-      })
-    } catch (err) {
-      return Promise.resolve({ status: 'error', message: String(err) })
-    }
-  }
-  if (process.platform !== 'win32') return Promise.resolve({ status: 'unavailable' })
-  const command = Buffer.from(script(CALENDAR_DAYS, launch), 'utf16le').toString('base64')
-  return new Promise((resolve) => {
-    execFile(
+  if (fixture) return Promise.resolve(readFileSync(fixture, 'utf-8'))
+  if (process.platform !== 'win32') return Promise.resolve(null)
+  const command = Buffer.from(script(launch, details), 'utf16le').toString('base64')
+  return new Promise((resolve, reject) => {
+    const child = execFile(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', command],
       { windowsHide: true, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 },
       (err, stdout, stderr) => {
-        if (err) {
-          const code = (err as { code?: unknown }).code
-          if (code === 3) return resolve({ status: 'unavailable' })
-          return resolve({ status: 'error', message: (stderr || err.message).trim() })
-        }
-        try {
-          resolve({ status: 'ok', events: eventsFromOutlookJson(stdout) })
-        } catch (parseErr) {
-          resolve({ status: 'error', message: String(parseErr) })
-        }
+        if (err?.code === 3) return resolve(null)
+        if (err) return reject(new Error(details ? 'Outlook' : (stderr || err.message).trim()))
+        resolve(stdout)
       }
     )
+    child.stdin?.on('error', reject)
+    child.stdin?.end(Buffer.from(JSON.stringify(input)).toString('base64') + '\n')
   })
+}
+
+export function titlePolicy(selection: CalendarSelection): {
+  hidden: string[]
+  visible: string[]
+  hiddenSeries: string[]
+} {
+  const keys = (rules: Record<string, CalendarDefaults> = {}, show = false): string[] =>
+    Object.keys(rules).filter((key) => rules[key].title === show)
+  return {
+    hidden: keys(selection.occurrenceDefaults),
+    visible: keys(selection.occurrenceDefaults, true),
+    hiddenSeries: keys(selection.seriesDefaults)
+  }
+}
+
+export async function readOutlookCalendar(
+  launch: boolean,
+  selection: CalendarSelection
+): Promise<CalendarFetch> {
+  try {
+    const json = await query(launch, false, titlePolicy(selection))
+    if (json === null) return { status: 'unavailable' }
+    const events = eventsFromOutlookJson(json).map((e) =>
+      calendarDefaults(e, selection).title ? e : { ...e, subject: '' }
+    )
+    return { status: 'ok', events }
+  } catch (error) {
+    return { status: 'error', message: String(error) }
+  }
+}
+
+export function invitationFields(
+  row: Partial<MeetingInvitation>,
+  fields: CalendarDefaults
+): MeetingInvitation {
+  const result: MeetingInvitation = {}
+  if (fields.participants) {
+    const names = Array.isArray(row.participants) ? row.participants : []
+    result.participants = names
+      .slice(0, MAX_NAMES)
+      .filter((name): name is string => typeof name === 'string')
+      .map((name) => name.trim())
+      .filter(Boolean)
+    if (names.length > MAX_NAMES) result.truncated = true
+  }
+  if (fields.agenda) {
+    const text = typeof row.agenda === 'string' ? row.agenda : ''
+    result.agenda = text.slice(0, MAX_AGENDA).trim()
+    if (text.length > MAX_AGENDA) result.truncated = true
+  }
+  if (row.truncated === true) result.truncated = true
+  return result
+}
+
+/** Never launch Outlook to retrieve protected fields. Failure leaves just
+ * the requested empty fields, so the meeting view can explain missing data. */
+export async function readOutlookInvitation(
+  event: CalendarEvent,
+  fields: CalendarDefaults
+): Promise<MeetingInvitation> {
+  if (!fields.participants && !fields.agenda) return {}
+  try {
+    const json = await query(false, true, {
+      key: event.key,
+      startMs: Date.parse(event.start),
+      participants: fields.participants,
+      agenda: fields.agenda
+    })
+    const parsed = JSON.parse(json || '[]')
+    const rows = Array.isArray(parsed) ? parsed : [parsed]
+    const row = process.env.REFERAT_CALENDAR_FIXTURE?.trim()
+      ? rows.find((item) => eventsFromOutlookJson(JSON.stringify(item))[0]?.key === event.key)
+      : rows[0]
+    return invitationFields(row ?? {}, fields)
+  } catch {
+    return invitationFields({}, fields)
+  }
 }

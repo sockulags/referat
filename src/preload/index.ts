@@ -1,10 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  MeetingLiveEvent,
   RendererApi,
   PipelineProgressEvent,
+  QuestionProgressEvent,
   UpdateDownloadedEvent,
   LocalAiComponentStatus,
   CallEvent,
+  CalendarRecordingEnd,
   CalendarRecordingEvent,
   DictationEntry
 } from '../shared/types'
@@ -26,25 +29,35 @@ function listen<T>(channel: string): (cb: (e: T) => void) => () => void {
 
 const api: RendererApi = {
   // Meetings
+  beginImport: invoke('beginImport'),
+  writeImportSegment: invoke('writeImportSegment'),
+  finishImport: invoke('finishImport'),
+  cancelImport: invoke('cancelImport'),
   listMeetings: invoke('listMeetings'),
   getMeeting: invoke('getMeeting'),
   deleteMeeting: invoke('deleteMeeting'),
   searchMeetings: invoke('searchMeetings'),
   renameMeeting: invoke('renameMeeting'),
   retryPipeline: invoke('retryPipeline'),
+  retranscribe: invoke('retranscribe'),
+  feedMeeting: invoke('feedMeeting'),
+  onMeetingLive: listen<MeetingLiveEvent>(IPC.meetingLive),
   resummarize: invoke('resummarize'),
+  openMinutes: invoke('openMinutes'),
+  saveMinutes: invoke('saveMinutes'),
+  rewriteMinutes: invoke('rewriteMinutes'),
+  previewProtocol: invoke('previewProtocol'),
   generateSummary: invoke('generateSummary'),
   deleteSummary: invoke('deleteSummary'),
+  listQuestions: invoke('listQuestions'),
+  askQuestion: invoke('askQuestion'),
+  saveAnswerAsSummary: invoke('saveAnswerAsSummary'),
   extractActionItems: invoke('extractActionItems'),
   updateActionItems: invoke('updateActionItems'),
   exportActionItems: invoke('exportActionItems'),
 
   // Speakers
   renameSpeaker: invoke('renameSpeaker'),
-  dismissSpeakerSuggestion: invoke('dismissSpeakerSuggestion'),
-  listSpeakerProfiles: invoke('listSpeakerProfiles'),
-  deleteSpeakerProfile: invoke('deleteSpeakerProfile'),
-  deleteAllSpeakerProfiles: invoke('deleteAllSpeakerProfiles'),
 
   // Glossary
   listGlossaryTerms: invoke('listGlossaryTerms'),
@@ -65,6 +78,10 @@ const api: RendererApi = {
   copyProjectSummary: invoke('copyProjectSummary'),
 
   // Recording
+  addRecordingNote: invoke('addRecordingNote'),
+  listRecordingNotes: invoke('listRecordingNotes'),
+  setNoteExcerpt: invoke('setNoteExcerpt'),
+  deleteRecordingNote: invoke('deleteRecordingNote'),
   startRecording: invoke('startRecording'),
   appendAudioChunk: invoke('appendAudioChunk'),
   saveLevelEnvelope: invoke('saveLevelEnvelope'),
@@ -76,7 +93,6 @@ const api: RendererApi = {
   getSettings: invoke('getSettings'),
   saveTranscriptionSettings: invoke('saveTranscriptionSettings'),
   saveSummarySettings: invoke('saveSummarySettings'),
-  saveDiarizationSettings: invoke('saveDiarizationSettings'),
   saveGeneralSettings: invoke('saveGeneralSettings'),
   saveDictationSettings: invoke('saveDictationSettings'),
   listDictationMicrophones: invoke('listDictationMicrophones'),
@@ -86,7 +102,11 @@ const api: RendererApi = {
   clearDictations: invoke('clearDictations'),
   testTranscriptionConnection: invoke('testTranscriptionConnection'),
   testSummaryConnection: invoke('testSummaryConnection'),
-  testDiarizationConnection: invoke('testDiarizationConnection'),
+  openCodexLogin: invoke('openCodexLogin'),
+  listAgentModels: invoke('listAgentModels'),
+  installClaudeRuntime: invoke('installClaudeRuntime'),
+  openClaudeLogin: invoke('openClaudeLogin'),
+  detectAgents: invoke('detectAgents'),
   listLocalAiComponents: invoke('listLocalAiComponents'),
   installLocalAiComponent: invoke('installLocalAiComponent'),
   removeLocalAiComponent: invoke('removeLocalAiComponent'),
@@ -98,6 +118,7 @@ const api: RendererApi = {
 
   // Events
   onPipelineProgress: listen<PipelineProgressEvent>(IPC.pipelineProgress),
+  onQuestionProgress: listen<QuestionProgressEvent>(IPC.questionProgress),
   onUpdateDownloaded: listen<UpdateDownloadedEvent>(IPC.updateDownloaded),
   onLocalAiComponentProgress: listen<LocalAiComponentStatus>(IPC.localAiComponentProgress),
   onCallDetected: listen<CallEvent>(IPC.callDetected),
@@ -105,13 +126,20 @@ const api: RendererApi = {
   onOpenDictationSettings: listen<void>(IPC.openDictationSettings),
   onCalendarRecordingDue: listen<CalendarRecordingEvent>(IPC.calendarRecordingDue),
   onCalendarChanged: listen<void>(IPC.calendarChanged),
+  onCalendarRecordingEnd: listen<CalendarRecordingEnd>(IPC.calendarRecordingEnd),
 
   // Calendar
-  listCalendarEvents: invoke('listCalendarEvents'),
-  getCalendarSelection: invoke('getCalendarSelection'),
+  refreshCalendar: invoke('refreshCalendar'),
+  getCalendarSnapshot: invoke('getCalendarSnapshot'),
+  setCalendarDefaults: invoke('setCalendarDefaults'),
+  getAgendaPreview: invoke('getAgendaPreview'),
+  getInvitation: invoke('getInvitation'),
+  removeInvitation: invoke('removeInvitation'),
   setCalendarMeetingRecorded: invoke('setCalendarMeetingRecorded'),
   setCalendarSeriesRecorded: invoke('setCalendarSeriesRecorded'),
   getNextCalendarRecording: invoke('getNextCalendarRecording'),
+  confirmCalendarCall: invoke('confirmCalendarCall'),
+  keepCalendarRecording: invoke('keepCalendarRecording'),
 
   // Updates
   installUpdateNow: invoke('installUpdateNow'),

@@ -3,12 +3,10 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import {
-  getDiarizationConfig,
   getSettings,
   saveGeneralSettings,
   getSummaryConfig,
   getTranscriptionConfig,
-  saveDiarizationSettings,
   saveDictationSettings,
   mergeImportedDictation,
   recordViskaImport,
@@ -39,10 +37,11 @@ afterAll(() => {
 })
 
 describe('summary backend settings', () => {
-  it('migrates legacy HTTP settings and persists the Codex CLI backend', () => {
+  it('migrates legacy HTTP settings and persists the Codex backend', () => {
     writeFileSync(
       join(userData, 'settings.json'),
       JSON.stringify({
+        diarization: { enabled: true, recognitionEnabled: true },
         summary: {
           preset: 'openai',
           apiFlavor: 'openai-compatible',
@@ -56,12 +55,14 @@ describe('summary backend settings', () => {
     expect(getSettings().summary).toMatchObject({
       preset: 'openai',
       backend: 'http',
-      baseUrl: 'https://api.openai.com/v1'
+      baseUrl: 'https://api.openai.com/v1',
+      // The protocol was all 0.5 had, so new recordings keep starting with it.
+      defaultTemplateId: 'protokoll'
     })
 
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',
@@ -71,20 +72,19 @@ describe('summary backend settings', () => {
 
     expect(getSettings().summary).toMatchObject({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       hasApiKey: false,
       defaultTemplateId: 'sammandrag'
     })
     expect(getSummaryConfig()).toMatchObject({
-      backend: 'codex-cli',
+      backend: 'codex',
       apiKey: ''
     })
   })
 
   it('turns a hand-edited 0.5 prompt into the protocol template', () => {
     // The single promptTemplate is what 0.5 wrote; it must not be discarded.
-    expect(getSettings().summary.templates[0]).toMatchObject({
-      id: 'protokoll',
+    expect(getSettings().summary.templates.find((t) => t.id === 'protokoll')).toMatchObject({
       builtIn: true,
       promptTemplate: 'Sammanfatta {{transcript}}'
     })
@@ -101,7 +101,7 @@ describe('summary backend settings', () => {
     }
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',
@@ -119,7 +119,7 @@ describe('summary backend settings', () => {
     const save = (promptTemplate: string): void =>
       saveSummarySettings({
         preset: 'codex',
-        backend: 'codex-cli',
+        backend: 'codex',
         apiFlavor: 'openai-compatible',
         baseUrl: '',
         model: '',
@@ -138,17 +138,17 @@ describe('summary backend settings', () => {
     expect(protocol()).toBe(edited)
   })
 
-  it('falls back to the protocol template when the default id no longer exists', () => {
+  it('falls back to Automatisk when the default id no longer exists', () => {
     saveSummarySettings({
       preset: 'codex',
-      backend: 'codex-cli',
+      backend: 'codex',
       apiFlavor: 'openai-compatible',
       baseUrl: '',
       model: '',
       templates: [],
       defaultTemplateId: 'borttagen'
     })
-    expect(getSettings().summary.defaultTemplateId).toBe('protokoll')
+    expect(getSettings().summary.defaultTemplateId).toBe('automatisk')
   })
 
   it('has a text about the recording until the user changes or clears it', () => {
@@ -175,23 +175,43 @@ describe('summary backend settings', () => {
     saveGeneralSettings({ runInBackground: false, openAtLogin: false })
   })
 
-  it('migrates diarization defaults and carries no Hugging Face token forward', () => {
-    // 0.8 and earlier stored an encrypted token here so the user could download
-    // the gated model. It ships inside the component now, so the field is gone
-    // and a save must not write it back.
-    expect(getSettings().diarization).toMatchObject({ backend: 'built-in' })
-    expect(getSettings().diarization).not.toHaveProperty('hasHfToken')
+  it('drops retired settings on save', () => {
+    saveGeneralSettings({ userName: 'Lucas' })
+    expect(getSettings()).not.toHaveProperty('diarization')
+    expect(readFileSync(join(userData, 'settings.json'), 'utf8')).not.toContain('diarization')
+  })
+})
 
-    saveDiarizationSettings({
-      enabled: true,
-      backend: 'built-in',
-      baseUrl: 'http://127.0.0.1:8300',
-      recognitionEnabled: false
-    })
-
-    expect(getDiarizationConfig()).toMatchObject({ enabled: true, backend: 'built-in' })
-    expect(getDiarizationConfig()).not.toHaveProperty('hfToken')
-    expect(readFileSync(join(userData, 'settings.json'), 'utf8')).not.toContain('hfTokenEnc')
+describe('agent preferences', () => {
+  it('uses the summary settings by default, with separate overrides for rewriting', () => {
+    const saved = getSettings().summary
+    const summary = {
+      ...saved,
+      preset: 'codex' as const,
+      backend: 'codex' as const,
+      model: 'main',
+      effort: 'high' as const
+    }
+    try {
+      saveSummarySettings(summary)
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'main', effort: 'high' })
+      saveSummarySettings({ ...summary, correctionEffort: 'low' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'main', effort: 'low' })
+      saveSummarySettings({ ...summary, correctionModel: 'fast' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'fast', effort: undefined })
+      saveSummarySettings({ ...summary, correctionModel: 'fast', correctionEffort: 'low' })
+      expect(getSummaryConfig()).toMatchObject({ model: 'main', effort: 'high' })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'fast', effort: 'low' })
+      saveSummarySettings({
+        ...getSettings().summary,
+        backend: 'http',
+        preset: 'custom',
+        model: 'local'
+      })
+      expect(getSummaryConfig('correction')).toMatchObject({ model: 'local', effort: undefined })
+    } finally {
+      saveSummarySettings(saved)
+    }
   })
 })
 

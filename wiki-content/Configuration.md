@@ -1,9 +1,7 @@
 # Configuration
 
-All settings live under **Settings** in the app. There are six groups: **Audio**,
-**Transcription**, **Summarization**, **Ordlista** (glossary), **Speakers** and
-**Appearance**. This page explains every field, and [projects](#projects), which are managed
-from the home screen.
+Configure audio, transcription, summaries and your glossary in **Settings**.
+Manage [projects](#projects) from the home screen.
 
 referat uses two independent providers: **transcription** (speech → text) and
 **summarization** (text → minutes). You configure them separately, so you can mix modes —
@@ -13,6 +11,100 @@ for example transcribe locally and summarize in the cloud.
 > via Electron `safeStorage` and stored as ciphertext in `%APPDATA%\referat\settings.json`.
 > The plaintext key is never sent back to the app's interface, and referat refuses to store
 > a key if OS encryption is unavailable rather than writing it in plaintext.
+
+## Calendar recordings
+
+**Hem → Dagens möten** shows meetings from the default classic Outlook calendar
+on Windows. referat reads it locally and never changes invitations. Opening Home
+checks for an already running Outlook. Opening **Kalender** or clicking **Läs in
+igen** can start it. The new Outlook and Outlook on the web do not support this
+connection. You can always start a recording manually.
+
+- Use **Spela in automatiskt** for one occurrence, including an exception to a
+  series. The first three current or upcoming meetings are shown first. Expand
+  the list for more, or open **Tidigare idag** for meetings that have ended.
+- Open **Kalender** to schedule a whole series, skip its next meeting or undo
+  skips. The sidebar shows the next scheduled recording. A moved start time
+  counts as a new occurrence. Check individual choices again after a move.
+- Keep referat running. **Vid kalendertid** starts at the scheduled time, even
+  if you have not joined a call. This is how existing selections and in-person
+  meetings work. You can still select a meeting in the first ten minutes if it
+  has not ended. At the end, respond within five minutes to keep recording.
+- Both views refresh while visible, normally every ten minutes. Selected meetings
+  also refresh in the background. Use **Läs in igen** for a recent cancellation.
+  If a read fails, a notice marks the last known schedule, which still applies
+  until a successful refresh. Turn off a meeting if you no longer want it recorded.
+
+### Choose defaults and invitation fields
+
+Open **Kalender → Serieval** to choose a project and minutes template. Under
+**Gäller**, choose the whole series or a particular date. On Home the gear
+next to a meeting opens **Mötesval** for that occurrence. Save the choices
+and separately select when to record. Changing these choices leaves existing
+recordings intact.
+
+- A saved exception keeps its own project, template and privacy choices.
+  Use **Följ serien** and **Spara** to remove the exception. A moved meeting
+  has a new start time and inherits the series choices again.
+- Automatic filing reuses the known series project or finds or creates one by
+  title. Without a title it only reuses an existing link. Select **Utan projekt**
+  to opt out. A deleted explicit project also leaves the meeting unfiled.
+- The selected template wins over the project default. A missing template
+  falls back to the project's default or the usual recording template.
+- **Mötesrubrik** is initially on. Turning it off hides the title and uses
+  “Möte från kalendern” for future recordings. The calendar initially reads
+  titles so you can identify the meeting before making this choice.
+- **Namn på inbjudna** and **Dagordning** are off by default. When enabled,
+  referat queries the selected occurrence after audio capture begins. Outlook
+  may ask permission. Recording continues if a field is unavailable. The
+  agenda is the invitation body as plain text, including links and potentially
+  sensitive content. Limits are 200 invitees and 20,000 characters.
+
+Open **Från inbjudan** in a saved meeting to inspect or remove these local
+fields. The invitee list stays local and does not prove attendance. Removing
+the invitation leaves existing summaries intact and cannot recall sent text.
+The meeting title and project description follow their usual processing rules.
+
+**Use an agenda for structure**
+
+Saving the agenda alone keeps it local. Enable **Använd i första
+sammanfattningen** to use it for the first summary of each selected recording
+with that provider and model. A different destination needs its own approval.
+For a one-time choice, open **Ny sammanfattning** and turn on **Använd
+dagordningen den här gången** to review the text and recipient before creating
+the summary. This also works for an older saved invitation.
+
+Up to 4,000 characters are sent to the configured summary provider. Common
+links, email addresses and join codes are filtered, but the body can still
+include sensitive data. The agenda helps order topics discussed in the
+recording. Check claims against the transcript. A note in the minutes and
+their exports identifies versions generated with this background. A regular
+refresh preserves those versions and updates a separate copy without the agenda.
+
+### Follow a desktop call
+
+Choose **Bekräfta samtal** for a meeting or **Serie · bekräfta samtal** for
+a series. Turn on **Fråga när ett möte börjar** in Settings. referat looks for
+a Teams join link in the existing Outlook meeting link or location field, or
+a Zoom join link in the location field. Call matching never reads the invitation body.
+
+1. Join in the desktop app from ten minutes before the scheduled start until
+   the scheduled end. Windows reports microphone activity by app. It cannot
+   tell which meeting you joined.
+2. On **Hem** or **Kalender**, check the meeting title and time, tell the
+   participants and choose **Ja, spela in**. Recording starts at confirmation.
+   If the call never happens, nothing starts. With overlapping candidates,
+   browser calls, a missing link or a failed calendar refresh, use manual
+   recording on **Hem** if needed. The clock will not start the recording.
+3. Watch the recording indicator. The recording continues past the scheduled
+   end. Two checks without the microphone session (about 5–10 seconds) or
+   a replacement session end the recording. A new call needs confirmation.
+   If Windows cannot be read, recording continues with a warning. Choose
+   **Ta över manuellt** in the warning to take control of the end time.
+
+Muting can release the microphone, and the same app may keep it open between
+calls. Check the indicator when switching meetings. You can always use
+**Stoppa och spara**. No microphone activity history is stored.
 
 ## Transcription
 
@@ -56,11 +148,44 @@ recording once you stop, with the same quality as before.
 - **Glossary** — your [glossary](#glossary) corrections apply to the live text too.
 - **Nothing is stored** — the live text disappears when you stop.
 
+### Import an existing recording
+
+On Home, choose **Importera inspelning** beside the meeting list. Select one WAV,
+MP3 or MP4, listen locally and check the title and meeting time. The suggested
+time is the file's last modification time. Set the actual meeting date so that
+relative deadlines have the right reference. Choose a project and template,
+then review where the audio and text will be processed.
+
+**Importera och bearbeta** creates a local copy of the primary audio track.
+You can cancel during conversion. If the app closes at this stage, select
+the file again. Once the meeting appears, use **Försök igen** on that meeting
+after a processing failure, even if the original has moved. Starting a new
+import creates another meeting. If processing destinations have changed,
+review them again when retrying.
+
+Playback starts at the beginning of the audio track. Video and embedded
+tags stay in the original file. Codec support depends on Electron. If an
+audio track cannot be read, try exporting it to a PCM WAV. Deleting the
+meeting leaves the original intact.
+
+### Private bookmarks and notes
+
+With the recording window active, use **Ctrl+B** to add a bookmark or **Ctrl+N**
+to start a private note. The time is captured when the field opens. Press **Enter**
+to save or **Esc** to discard. Stopping the recording saves a pending note too.
+
+Under **Mina anteckningar**, click a time to play the audio or **Lägg till utdrag**
+to attach a nearby transcript excerpt locally. Your original text stays intact.
+Private notes stay out of automatic processing, search and exports. To include a
+specific note or excerpt, use **Redigera → Infoga anteckning**. The chosen text
+becomes part of the minutes when saved and may then be shared or sent to AI.
+
 ## Summarization
 
-The service that turns the transcript into the actual minutes. HTTP providers support
-**OpenAI-compatible** chat completions and **Anthropic** messages. The separate **Codex CLI**
-preset can instead run the summarization through a locally installed Codex CLI.
+The service that turns the transcript into the actual minutes. Settings shows four cards:
+**Codex** and **Claude** run the summarization through your own logged-in agent and need no API
+key; **Local model** and **API key** are HTTP providers for **OpenAI-compatible** chat
+completions and **Anthropic** messages.
 
 **Fields**
 
@@ -80,35 +205,46 @@ preset can instead run the summarization through a locally installed Codex CLI.
 | OpenAI       | OpenAI-compatible | `https://api.openai.com/v1`                     | `gpt-4o-mini`              | yes     |
 | Azure OpenAI | OpenAI-compatible | `https://<resource>.openai.azure.com/openai/v1` | `gpt-4o`                   | yes     |
 | Anthropic    | Anthropic         | `https://api.anthropic.com`                     | `claude-3-5-sonnet-latest` | yes     |
-| Codex CLI    | Codex CLI         | _(uses the installed CLI)_                      | _(CLI default)_            | no      |
+| Codex        | Codex app-server  | _(bundled on Windows x64)_                      | _(Codex default)_          | no      |
+| Claude       | Claude Agent SDK  | _(downloaded once by referat)_                  | _(Claude default)_         | no      |
 | Custom       | OpenAI-compatible | _(empty — enter your own)_                      | _(empty)_                  | depends |
 
-### Codex CLI preset
+### Codex and Claude
 
-Choose **Codex CLI** when Codex CLI is installed and authenticated on the machine. Verify the
-prerequisite in PowerShell:
+Both agents get only the text they are to process: no tools, no files, no shell, no web search,
+no MCP servers or plugins, and nothing is kept in their history. Each run starts in an empty
+temporary folder that is removed afterwards. The agent still sends the prompt and transcript on
+under its own login, subject to that account's policies and usage limits. referat stores no key
+for either; keys saved for HTTP providers stay encrypted and are never sent to an agent.
 
-```powershell
-codex login status
-codex exec --ephemeral --skip-git-repo-check "Svara endast OK"
-```
+**Codex** uses the version included with referat on Windows x64. You can sign in from
+**Logga in i Codex** or use an existing login. Updating referat does not change the Codex CLI
+on your system. Each run is an ephemeral thread with a read-only sandbox and every
+switchable Codex tool turned off for that thread. Codex still reads your `config.toml`, but the
+thread overrides its MCP servers, tools, web search, history, `notify` program and service tier.
+Codex also still reads your global instructions in `~/.codex/AGENTS.md`; app-server has no
+setting that turns them off, so put nothing there you would not want in a summary prompt. **Testa
+anslutning** checks the bundled protocol and runs a short test with the selected settings.
 
-referat sends the rendered minutes prompt through stdin and reads only the final message from
-stdout. Each run is ephemeral and uses an empty temporary working directory. User config,
-rules, shell commands, apps, plugins, web search and local Codex history are disabled for the
-run. The temporary directory is removed afterwards. The CLI still sends the prompt and
-transcript onward under its own login, subject to that account's policies and usage limits.
+**Claude** runs through the Claude Agent SDK with the Claude Code program built for that SDK
+version. The program (about 335 MB) is not part of the installer: the first test offers to
+download it from npm, checked against the integrity hash in referat's lockfile, into
+`%LOCALAPPDATA%\referat\local-ai`. Claude uses the login of Claude Code on the computer; when
+there is none, **Logga in** opens a console with the program, where `/login` signs in.
 
-No API key is stored by referat for this preset. Keys previously saved for HTTP presets remain
-encrypted so switching provider does not erase them, but they are never sent to Codex. Use
-**Test Codex** in Settings to perform a small authenticated end-to-end request.
+Under **Inställningar → AI-tjänst**, choose a model and reasoning level for summaries and
+questions. **Renskrivning** controls transcript correction and AI dictation rewrites within
+the same provider. It inherits the summary settings until you change them. Choosing another
+model uses that model's default effort unless you select a level. Low can reduce latency.
+Higher effort may take longer. The available levels depend on the model.
 
-**If the test reports that the CLI was not found** while `codex` works in your terminal, the
-app was started with an environment that does not carry the Codex directory on `PATH` — a
-shortcut or launcher created before the install, for instance. referat therefore also looks in
-the standard install locations (`%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, `~/.codex/bin`, the
-global npm directory, and Homebrew on macOS). The error detail lists every location tried. For
-an install outside those, set `REFERAT_CODEX_PATH` to the full path of the executable.
+For a faster recording workflow, choose Low for both correction and summaries.
+After recording stops, Claude and Codex process up to four sections at once and
+return only changed lines. Referat retries an incomplete or misnumbered response
+by requesting all lines in that section. The meeting minutes and action items
+then run in parallel on the corrected transcript. Both must finish before the
+meeting is marked complete. Response times vary with meeting length, model
+and provider load.
 
 ### Azure OpenAI specifics
 
@@ -180,10 +316,18 @@ all of it is often too thin for any one of them; the focus text narrows the same
 one part of the meeting ("bara upphandlingen") and leaves the rest out. Leave it empty to
 summarize the whole meeting.
 
-Renaming a speaker or editing the glossary makes every summary stale, so **Uppdatera
-sammanfattningarna** regenerates all of them — one model call per summary.
+Choose **Redigera** to move, split or merge sections, lock wording, or add a private
+comment. Save before requesting an AI rewrite. **Skriv om med AI** shows the selection
+and destination. **Hämta förslag** sends the instruction, selected text and complete
+transcript to the configured summary service. Compare the changes before applying them
+to the draft. **Historik** lets you restore up to 20 earlier saved versions.
 
-**Ta bort** removes the summary you are looking at, and its file, after a confirmation.
+After a speaker or glossary change, **Uppdatera sammanfattningarna** preserves manually
+edited minutes and updates or creates a separate generated copy. Review the corrected
+action items before approving a Markdown, Word or clipboard export. Private comments
+stay in local version history and are excluded from exports and AI requests.
+
+**Ta bort** removes the selected summary, its file and private history after confirmation.
 Removing the last one is allowed: the transcript stays, so you can generate a new summary
 from any template afterwards.
 
@@ -229,43 +373,12 @@ the project name. Open one to fix the spelling, add or remove variants (one per 
 between a project and every meeting (**Gäller för**), or delete the term. The glossary lives in
 `%APPDATA%\referat\glossary.json`.
 
-## Speakers
+## Microphone and system audio
 
-Optional speaker identification ("who said what") — transcript segments are labelled
-**Talare 1**, **Talare 2**, … and the labels can be renamed; the names flow into the minutes
-when the protocol is regenerated. Off by default. Install the managed CPU or NVIDIA component
-in Settings, or use an external companion server. The managed component carries its model
-weights inside the package: no account, no token, and no network access after install. See
-[Speaker Diarization](Speaker-Diarization) for the full setup. In the app's Swedish UI the
-group is called **Talare**.
-
-**Fields**
-
-- **Your name** (_Ditt namn_) — what to call you in transcripts and minutes. referat knows
-  which parts came from your microphone, so this name is applied for you; leave it empty
-  and the label is simply _Jag_. It applies whether or not speaker identification is on,
-  and with voice recognition on it is also the name your own voice profile is saved under.
-- **Identify speakers** (_Identifiera talare_) — the on/off toggle. When off, meetings are
-  processed exactly as before.
-- **Run speaker identification** — choose the managed component or an external server.
-- **Server address** (_Serveradress_) — the external diarization server's address. Default
-  `http://localhost:8300`.
-- **Test connection** (_Testa anslutning_) — checks the server's `/health` endpoint; a
-  network error means the address is wrong or the server isn't running.
-- **Recognize speakers across meetings** (_Känn igen talare mellan möten_) — optional
-  sub-toggle, off by default; only shown when speaker identification is on. When on,
-  renaming a speaker saves a local voiceprint, and in later meetings a matching voice is
-  suggested with a question mark ("Anna?") for you to confirm or dismiss. Voiceprints are
-  biometric data and everything is stored locally — see
-  [Speaker Diarization](Speaker-Diarization) for details, data locations and the GDPR
-  notes.
-- **Saved voices** (_Sparade röster_) — the list of saved voice profiles, shown when
-  recognition is on. Each entry has a **"Glöm rösten"** button that removes that voice;
-  **"Glöm alla röster"** removes all of them (with a confirmation — it can't be undone).
-  Names already written in transcripts are unaffected.
-
-A diarization failure never blocks the minutes: the meeting gets a warning note and the
-protocol is still produced, just without speaker labels.
+Under **Settings → Möten → Namn i transkriptet**, enter your name to replace
+_Jag_ in new transcripts. When system audio is recorded, referat compares the
+levels of the two sources. System audio is labelled _Övriga_. Participants
+on that channel share one label. Existing transcripts keep their saved names.
 
 ## Projects
 
@@ -330,6 +443,5 @@ choice, connection test and microphone test.
 ## Related pages
 
 - **[Local AI Setup](Local-AI-Setup)** — concrete local values and the Docker command.
-- **[Speaker Diarization](Speaker-Diarization)** — the optional speaker server in detail.
 - **[Architecture](Architecture)** — how keys and settings are stored.
 - **[FAQ](FAQ)** — common questions.

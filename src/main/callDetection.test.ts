@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CallApp } from '../shared/types'
-import { CallTracker, classifyApp, micUsersFromReg } from './callDetection'
+import { CallTracker, classifyApp, micUsersFromReg, callSignalsFromReg } from './callDetection'
 
 const ROOT =
   'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone'
@@ -81,5 +81,23 @@ describe('CallTracker', () => {
     tracker.update(set('teams'), true)
     expect(tracker.update(set('teams'), true).started).toEqual([])
     expect(tracker.update(set('teams'), false).started).toEqual([])
+  })
+})
+
+describe('Windows microphone sessions', () => {
+  it('keeps only the app and FILETIME converted to UTC milliseconds', () => {
+    expect(callSignalsFromReg(output)).toEqual([
+      { app: 'teams', startedAt: 1781114527779 },
+      { app: 'zoom', startedAt: 1784407194909 }
+    ])
+  })
+
+  it('distinguishes a failed read from an idle microphone', () => {
+    expect(callSignalsFromReg('ERROR: Access denied')).toBeNull()
+    expect(callSignalsFromReg(output.replace('LastUsedTimeStop', 'missing'))).toBeNull()
+    expect(callSignalsFromReg(ROOT)).toEqual([])
+    expect(
+      callSignalsFromReg(output.replaceAll('REG_QWORD    0x0', 'REG_QWORD    0x1234'))
+    ).toEqual([])
   })
 })
