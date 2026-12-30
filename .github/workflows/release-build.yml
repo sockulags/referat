@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   preview:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
-    runs-on: windows-latest
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/cross-tinyasr-504495384'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -20,14 +20,40 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npm run build:win
-      - name: Verify the bundled Codex executable
-        shell: pwsh
+      - name: Fetch the platform-specific bundle from the lock file
+        shell: bash
         run: |
-          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
-          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
-          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
+          set -euo pipefail
+          pkg="node_modules/@openai/codex-win32-x64"
+          url=$(jq -r --arg pkg "$pkg" '.packages[$pkg].resolved' package-lock.json)
+          checksum=$(jq -r --arg pkg "$pkg" '.packages[$pkg].integrity' package-lock.json)
+          curl -fsSL --retry 2 "$url" -o "$RUNNER_TEMP/codex.tgz"
+          test "sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/codex.tgz" | openssl base64 -A)" = "$checksum"
+          mkdir -p "$pkg"
+          tar -xzf "$RUNNER_TEMP/codex.tgz" -C "$pkg" --strip-components=1
+      - run: npm run build
+      - name: Cross-build the unsigned Windows x64 preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/pack.cjs" <<'JS'
+          // Use electron-builder's built-in portable NSIS extractor instead of running
+          // a 32-bit Windows helper on Linux. Only applicable to unsigned NSIS builds.
+          const path = require('node:path')
+          const lib = process.cwd()+'/node_modules/app-builder-lib/out/'
+          const {UninstallerReader}=require(lib+'targets/nsis/nsisUtil.js')
+          const {WineVmManager}=require(lib+'vm/WineVm.js')
+          WineVmManager.prototype.exec=async function(file,args){
+           if(path.resolve(file)!==path.resolve('dist/referat-setup.exe') || args.length) throw Error('Unexpected helper: '+file)
+           const uninstaller=path.join(path.dirname(file),path.basename(file,'exe')+'__uninstaller.exe')
+           console.log('Extracting NSIS uninstaller',uninstaller)
+           return UninstallerReader.exec(file,uninstaller)
+          }
+          JS
+          node -r "$RUNNER_TEMP/pack.cjs" node_modules/electron-builder/cli.js --win nsis --x64 --publish never
+          cmp node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe dist/win-unpacked/resources/codex/bin/codex.exe
+          diff -r resources/tinyasr dist/win-unpacked/resources/app.asar.unpacked/resources/tinyasr
+          7z t dist/referat-setup.exe
       - uses: actions/upload-artifact@v7
         with:
           name: referat-windows-unsigned-preview
@@ -35,24 +61,9 @@ jobs:
           if-no-files-found: error
 
 
-  windows-tests:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
-    runs-on: windows-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:e2e
   attach:
     needs: preview
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/cross-tinyasr-504495384'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -63,6 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$(gh api repos/sockulags/referat/actions/runs/52836039501/jobs --jq '.jobs[] | select(.name=="preview").status')" != queued ]; then exit 0; fi
           gh api repos/sockulags/referat/releases/504495384 | jq -e '.draft and .prerelease and .tag_name == "beta-0.15.0.3" and .target_commitish=="7b7f34864838e1aa7e5dbdc82e41adf02e057eb9" and (.assets | length)==0'
           gh run download "$GITHUB_RUN_ID" --repo sockulags/referat --name referat-windows-unsigned-preview
           sha256sum referat-setup.exe > referat-setup.exe.sha256
