@@ -3,7 +3,15 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../store'
 import { strings } from '../strings'
 import type { NextCalendarRecording } from '../../../shared/types'
-import { Wordmark, IconHome, IconSettings, IconSearch, IconMic, IconCalendar } from './icons'
+import {
+  Wordmark,
+  IconHome,
+  IconSettings,
+  IconSearch,
+  IconMic,
+  IconWave,
+  IconCalendar
+} from './icons'
 import { cn } from './ui/cn'
 import { calendarCallApp } from '../../../shared/calendar'
 import { when } from '../calendarTime'
@@ -60,6 +68,13 @@ export function SideMenu(): JSX.Element {
             {strings.nav.dictations}
           </MenuItem>
         )}
+        <MenuItem
+          icon={<IconWave size={18} />}
+          active={view === 'lab'}
+          onClick={() => navigate('lab')}
+        >
+          {strings.nav.lab}
+        </MenuItem>
         <div className="hidden flex-1 md:block" />
         <NextRecording onOpen={() => navigate('calendar')} />
         <MenuItem

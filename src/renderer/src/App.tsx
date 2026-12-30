@@ -10,6 +10,7 @@ import { Meeting } from './views/Meeting'
 import { Settings } from './views/Settings'
 import { Search } from './views/Search'
 import { Dictations } from './views/Dictations'
+import { TinyLab } from './lab/TinyLab'
 import { Calendar } from './views/Calendar'
 import { useCalendarRecordings } from './useCalendarRecordings'
 import { Onboarding } from './views/Onboarding'
@@ -143,6 +144,7 @@ function App(): JSX.Element {
           {view === 'settings' && <Settings />}
           {view === 'search' && <Search />}
           {view === 'dictations' && <Dictations />}
+          {view === 'lab' && <TinyLab />}
           {view === 'calendar' && <Calendar />}
         </main>
         <Toasts />

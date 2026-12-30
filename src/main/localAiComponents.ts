@@ -143,7 +143,10 @@ export function listLocalAiComponents(): LocalAiComponentStatus[] {
 function releaseUrl(asset: string): string {
   const override = trimBaseUrl(process.env.REFERAT_COMPONENT_BASE_URL ?? '')
   if (override) return `${override}/${asset}`
-  return `https://github.com/sockulags/referat/releases/download/v${app.getVersion()}/${asset}`
+  // This preview, like beta.1, uses the published 0.14.0 speech components.
+  const version = app.getVersion()
+  const source = version === '0.15.0-beta.2' ? '0.14.0' : version
+  return `https://github.com/sockulags/referat/releases/download/v${source}/${asset}`
 }
 
 async function download(

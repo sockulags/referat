@@ -1,6 +1,6 @@
 {
   "name": "referat",
-  "version": "0.15.0",
+  "version": "0.15.0-beta.2",
   "description": "Mötesanteckningar som stannar hos dig — lokal mötesinspelning, transkribering och protokoll.",
   "main": "./out/main/index.js",
   "author": "Lucas Skog <lucasskog@gmail.com>",
@@ -16,6 +16,8 @@
     "eval:sv": "vitest run --config vitest.eval.config.ts --reporter=verbose",
     "test:e2e": "node e2e/runner.mjs",
     "start": "electron-vite preview",
+    "predev": "node scripts/tinyasr/models.mjs",
+    "prebuild": "node scripts/tinyasr/models.mjs",
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "install-electron && electron-builder install-app-deps",

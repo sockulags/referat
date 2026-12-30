@@ -153,6 +153,7 @@ export const strings = {
     search: 'Sök i möten',
     calendar: 'Kalender',
     dictations: 'Diktat',
+    lab: 'TinyASR-labb',
     settings: 'Inställningar'
   },
 

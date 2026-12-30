@@ -10,6 +10,7 @@ type View =
   | 'onboarding'
   | 'search'
   | 'dictations'
+  | 'lab'
   | 'calendar'
 
 /** Where a meeting opens: a tab, and in the transcript a moment to go to. */

@@ -227,6 +227,32 @@ async function main() {
   )
   await initialImport.getByRole('button', { name: 'Avbryt' }).click()
 
+  // Real offline WASM and packaged models. The fixture contains tones, so
+  // assert which passes ran rather than requiring particular words.
+  await page.getByRole('button', { name: 'TinyASR-labb' }).click()
+  const clip = path.join(userData, 'lab.wav')
+  writeSpeechLikeWav(clip, 3)
+  await page.locator('main input[type=file]').setInputFiles(clip)
+  await page.getByLabel('Egna ord och fraser').fill('Örebro, GitHub')
+  await page.getByText('Facit för att mäta ordfel').click()
+  await page.getByLabel('Facit', { exact: true }).fill('Hej Örebro')
+  await page.getByRole('button', { name: 'Jämför', exact: true }).click()
+  await page.getByRole('heading', { name: 'Beam 4 + ordlista' }).waitFor({ timeout: 60000 })
+  assert((await page.getByText(/Ordfel .WER./).count()) === 3, 'lab compares three passes')
+  await page.getByLabel('Egna ord och fraser').fill('')
+  await page.getByLabel('Talat språk').selectOption('en')
+  await page.getByRole('button', { name: 'Jämför igen' }).click()
+  await page.getByRole('heading', { name: 'Beam 4', exact: true }).waitFor({ timeout: 60000 })
+  assert(
+    (await page.getByText(/Ordfel .WER./).count()) === 2,
+    'empty glossary skips the third pass'
+  )
+  await page.getByRole('button', { name: 'Ta bort klipp' }).click()
+  assert(
+    (await page.getByLabel('Facit', { exact: true }).inputValue()) === '',
+    'removing audio clears its reference'
+  )
+
   await page.getByRole('button', { name: 'Inställningar', exact: true }).click()
   await page.waitForTimeout(1000)
   await shot('settings')

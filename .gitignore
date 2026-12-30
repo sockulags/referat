@@ -23,3 +23,6 @@ dictation-engine/build/
 dictation-engine/dist/
 dictation-engine/*.spec
 dictation-engine/**/__pycache__/
+
+# Pinned TinyASR downloads
+src/renderer/src/lab/models/
