@@ -1,4 +1,4 @@
-import pcmModule from '../audio/meetingPcm.js?url&no-inline'
+import pcmModule from './labPcm.js?url&no-inline'
 
 const rate = 16000
 export const limitSeconds = 60
@@ -30,7 +30,7 @@ export type Recorder = { stop: () => void; cancel: () => void }
 export async function microphone(
   id: string | undefined,
   signal: AbortSignal,
-  onLevel: (seconds: number, level: number) => void,
+  onLevel: (seconds: number, level: number, chunk: ArrayBuffer) => void,
   complete: (audio: Float32Array<ArrayBuffer>) => void,
   failed: () => void
 ): Promise<Recorder> {
@@ -75,7 +75,7 @@ export async function microphone(
     signal.throwIfAborted()
     const samples = new Float32Array(limit)
     let offset = 0
-    node = new AudioWorkletNode(ctx, 'meeting-pcm', {
+    node = new AudioWorkletNode(ctx, 'lab-pcm', {
       numberOfOutputs: 0,
       channelCount: 1,
       channelCountMode: 'explicit'
@@ -84,13 +84,14 @@ export async function microphone(
     node.port.onmessage = ({ data }: MessageEvent<ArrayBuffer | null>) => {
       if (closed) return
       if (data) {
+        const from = offset
         let max = 0
-        for (const v of new Int16Array(data)) {
-          samples[offset++] = v / 32768
-          max = Math.max(max, Math.abs(v) / 32768)
+        for (const v of new Float32Array(data)) {
+          samples[offset++] = v
+          max = Math.max(max, Math.min(1, Math.abs(v)))
           if (offset === limit) break
         }
-        onLevel(offset / rate, Math.sqrt(max))
+        onLevel(offset / rate, Math.sqrt(max), samples.slice(from, offset).buffer)
       }
       if (!data || offset === limit) {
         cancel()

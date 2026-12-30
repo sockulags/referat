@@ -28,6 +28,7 @@ function listen<T>(channel: string): (cb: (e: T) => void) => () => void {
 }
 
 const api: RendererApi = {
+  tinyLab: invoke('tinyLab'),
   // Meetings
   beginImport: invoke('beginImport'),
   writeImportSegment: invoke('writeImportSegment'),

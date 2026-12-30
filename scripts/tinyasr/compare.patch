@@ -1,0 +1,98 @@
+diff -ru old/src/file.rs new/src/file.rs
+--- old/src/file.rs
++++ new/src/file.rs
+@@ -302,9 +302,10 @@
+                             let (mut x, map) = compress(self.audio_slice(self.open0, b), self.vf_slice(self.open0, b), self.open0 as i64);
+                             x.truncate(map.len() * FR as usize);
+                             let e = self.m.asr.encode_audio(&x, self.lang);
+-                            let p = e.as_ref().and_then(|(enc, te)| self.m.asr.head_on(enc, *te, self.lang).1);
++                            // The turn head already ran greedy search on this exact segment.
++                            let (greedy, p) = e.as_ref().map(|(enc, te)| self.m.asr.head_on(enc, *te, self.lang)).unwrap_or_default();
+                             if p.is_some_and(|p| p > 0.5) {
+-                                pre = e.map(|e| (map, e));
++                                pre = e.map(|e| (map, e, greedy));
+                                 heard = Some((b as i64 * FR) as f64 / SR as f64);
+                             }
+                             p
+@@ -333,7 +334,8 @@
+             let a = self.open0.saturating_sub(self.ctx).max(self.base_frame);
+             let cg = self.ctx_graph.as_ref();
+             let (tk, map) = match pre {
+-                Some((map, (enc, te))) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, cg), map),
++                Some((map, _, greedy)) if self.beam == 1 => (greedy, map),
++                Some((map, (enc, te), _)) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, cg), map),
+                 None => {
+                     let (x, map) = compress(self.audio_slice(a, b), self.vf_slice(a, b), a as i64);
+                     (self.m.asr.full(&x, self.lang, self.beam, false, cg), map)
+diff -ru old/src/model.rs new/src/model.rs
+--- old/src/model.rs
++++ new/src/model.rs
+@@ -2416,12 +2416,30 @@
+
+     /// The full-context encoder output of `audio` (frames at 25 Hz x 512, their count); None if it is too short.
+     pub fn encode_audio(&self, audio: &[f32], lang: usize) -> Option<(Vec<f32>, usize)> {
++        // This cache is enabled only during the file comparison. Model and
++        // language stay fixed and the audio of each segment must match exactly.
++        if let Some(hit) = SHARED_ENCODINGS.with_borrow(|slot| {
++            let entries = slot.as_ref()?;
++            entries.iter().find(|e| e.audio == audio && e.lang == lang && e.model == self as *const _ as usize)
++                .map(|e| e.output.clone())
++        }) {
++            return Some(hit);
++        }
+         let t = Fbank::num_frames(audio.len());
+         if t < 16 {
+             return None;
+         }
+         let feats = Fbank::new().frames(audio, 0, t);
+-        Some(self.encode_full(&feats, t, lang))
++        let output = self.encode_full(&feats, t, lang);
++        SHARED_ENCODINGS.with_borrow_mut(|slot| {
++            if let Some(entries) = slot {
++                let used: usize = entries.iter().map(|e| e.audio.len() + e.output.0.len()).sum();
++                if used + audio.len() + output.0.len() <= 8 * 1024 * 1024 {
++                    entries.push(Encoding { audio: audio.to_vec(), model: self as *const _ as usize, lang, output: output.clone() });
++                }
++            }
++        });
++        Some(output)
+     }
+
+     /// The decoding of an encoder output (`te` frames): beam search, or greedy for `beam` 1.
+@@ -2764,3 +2782,20 @@
+         assert!(Model::from_bytes(&bad).is_err());
+     }
+ }
++
++// A per-comparison limit of 32 MiB for input and encoder features. Never
++// cache a search, token or transcript. Each beam sees its own context.
++struct Encoding {
++    audio: Vec<f32>,
++    model: usize,
++    lang: usize,
++    output: (Vec<f32>, usize),
++}
++
++std::thread_local! {
++    static SHARED_ENCODINGS: core::cell::RefCell<Option<Vec<Encoding>>> = const { core::cell::RefCell::new(None) };
++}
++
++pub(crate) fn share_encodings(enable: bool) {
++    SHARED_ENCODINGS.set(enable.then(Vec::new));
++}
+diff -ru old/src/session.rs new/src/session.rs
+--- old/src/session.rs
++++ new/src/session.rs
+@@ -607,7 +607,11 @@
+             self.full_dirty = true; // the stream heard something even if the VAD did not say so
+         }
+         // at most ~1/3 of real time on re-decodes (1/4 in low_cpu): the next one waits for 2x (3x) the audio the last one took
+-        let refresh = if self.opt.low_cpu { REFRESH * 2 } else { REFRESH };
++        // Refresh more frequently until the first live text, with the same
++        // speech onset and adaptive compute budget as upstream.
++        let refresh = if self.open0 == 0 && self.open.is_empty() && self.stoks.is_empty() {
++            4 * FR
++        } else if self.opt.low_cpu { REFRESH * 2 } else { REFRESH };
+         // not on the first moments of a sound: the model guesses whole words from 40 ms of it
+         let onset = voiced && self.vf.iter().rev().take(ONSET).any(|v| !v);
+         if self.full_dirty

@@ -643,6 +643,7 @@ export interface ProjectPatch {
 }
 
 export interface RendererApi {
+  tinyLab: (request: import('./lab').LabRequest) => Promise<import('./lab').LabReply>
   // Meetings
   beginImport(options: ImportOptions): Promise<string>
   writeImportSegment(id: string, startSec: number, data: ArrayBuffer): Promise<void>

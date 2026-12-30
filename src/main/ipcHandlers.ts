@@ -1,3 +1,4 @@
+import { tinyLab } from './tinyLab'
 // Registers every IPC handler in the RendererApi contract.
 
 import { ipcMain, app, clipboard, BrowserWindow, dialog } from 'electron'
@@ -105,6 +106,7 @@ function sendQuestionProgress(event: QuestionProgressEvent): void {
 
 /** Called after app is ready. Registers all handlers exactly once. */
 export function registerIpcHandlers(): void {
+  handle('tinyLab', tinyLab)
   // ---- Meetings ----
   handle('beginImport', (options) => beginImport(options))
   handle('writeImportSegment', (id, start, data) => writeImportSegment(id, start, data))

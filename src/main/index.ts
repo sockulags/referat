@@ -1,3 +1,4 @@
+import { disposeLab } from './tinyLab'
 import {
   app,
   BrowserWindow,
@@ -286,6 +287,9 @@ function createWindow(): void {
   })
 
   // The app is a single local page; any main-frame navigation is hostile.
+  mainWindow.webContents.on('render-process-gone', disposeLab)
+  mainWindow.webContents.on('destroyed', disposeLab)
+  mainWindow.webContents.on('did-start-loading', disposeLab)
   mainWindow.webContents.on('will-navigate', (event) => {
     event.preventDefault()
   })
@@ -438,6 +442,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  disposeLab()
   closeQuestionSession()
   stopAllLocalAiComponents()
   shutdownDictation()

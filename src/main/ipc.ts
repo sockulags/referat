@@ -4,6 +4,7 @@
 import type { RendererApi } from '../shared/types'
 
 export const IPC = {
+  tinyLab: 'tiny:lab',
   // Meetings
   beginImport: 'import:begin',
   writeImportSegment: 'import:segment',

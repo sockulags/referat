@@ -1,13 +1,41 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import {
+  useImperativeHandle,
+  type Ref,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX
+} from 'react'
 import { IconPlay, IconPause } from '../components/icons'
 import { IconButton } from '../components/ui/Button'
 import { formatTimestamp } from '../format'
 
-export function Playback({ audio }: { audio: Float32Array<ArrayBuffer> }): JSX.Element {
+export type Player = { seek: (seconds: number) => void }
+export function Playback({
+  audio,
+  ref
+}: {
+  ref: Ref<Player>
+  audio: Float32Array<ArrayBuffer>
+}): JSX.Element {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
   const position = useRef(0)
   const duration = audio.length / 16000
+  const [revision, restart] = useState(0)
+  useImperativeHandle(
+    ref,
+    () => ({
+      seek(seconds) {
+        position.current = Math.min(duration, Math.max(0, seconds))
+        setTime(position.current)
+        restart((r) => r + 1)
+        setPlaying(true)
+      }
+    }),
+    [duration]
+  )
   const peaks = useMemo(() => {
     const bars = 120
     return Array.from({ length: bars }, (_, i) => {
@@ -42,7 +70,7 @@ export function Playback({ audio }: { audio: Float32Array<ArrayBuffer> }): JSX.E
       clearInterval(timer)
       void ctx.close()
     }
-  }, [audio, duration, playing])
+  }, [audio, duration, playing, revision])
   return (
     <div className="flex items-center gap-3">
       <IconButton

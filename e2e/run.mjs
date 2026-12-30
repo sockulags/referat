@@ -230,6 +230,10 @@ async function main() {
   // Real offline WASM and packaged models. The fixture contains tones, so
   // assert which passes ran rather than requiring particular words.
   await page.getByRole('button', { name: 'TinyASR-labb' }).click()
+  assert(
+    (await page.getByLabel('Talat språk').inputValue()) === 'auto',
+    'lab starts with automatic language selection'
+  )
   const clip = path.join(userData, 'lab.wav')
   writeSpeechLikeWav(clip, 3)
   await page.locator('main input[type=file]').setInputFiles(clip)
@@ -239,6 +243,14 @@ async function main() {
   await page.getByRole('button', { name: 'Jämför', exact: true }).click()
   await page.getByRole('heading', { name: 'Beam 4 + ordlista' }).waitFor({ timeout: 60000 })
   assert((await page.getByText(/Ordfel .WER./).count()) === 3, 'lab compares three passes')
+  await page.getByRole('button', { name: 'Spara test' }).click()
+  await page.getByText('Visa historik och återkommande fel').click()
+  assert(
+    (await page.getByText('Testhistorik · 1').count()) === 1,
+    'lab history saves one entry for all three passes'
+  )
+  await page.getByRole('button', { name: 'Rensa historik' }).click()
+  assert((await page.getByText('Testhistorik · 0').count()) === 1, 'lab history clears')
   await page.getByLabel('Egna ord och fraser').fill('')
   await page.getByLabel('Talat språk').selectOption('en')
   await page.getByRole('button', { name: 'Jämför igen' }).click()

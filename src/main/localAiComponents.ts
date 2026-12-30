@@ -145,7 +145,7 @@ function releaseUrl(asset: string): string {
   if (override) return `${override}/${asset}`
   // This preview, like beta.1, uses the published 0.14.0 speech components.
   const version = app.getVersion()
-  const source = version === '0.15.0-beta.2' ? '0.14.0' : version
+  const source = version === '0.15.0-beta.3' ? '0.14.0' : version
   return `https://github.com/sockulags/referat/releases/download/v${source}/${asset}`
 }
 

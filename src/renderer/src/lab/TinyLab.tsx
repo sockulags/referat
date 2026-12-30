@@ -8,28 +8,28 @@ import { useAutofocusHeading } from '../components/useAutofocusHeading'
 import { formatTimestamp } from '../format'
 import { useApp } from '../store'
 import { limitSeconds, microphone, readClip, type Recorder } from './audio'
-import {
-  splitPhrases,
-  type Language,
-  type Request,
-  type ResponseMessage,
-  type Result
-} from './comparison'
-import { Playback } from './Playback'
-import { Results } from './Results'
-import wasm from './tinyasr.wasm?url'
-import sv from './models/nl-sv-no-da-is-af.tzf.gz?url'
-import en from './models/en-ru-uk.tzf.gz?url'
-import vad from './models/silero_vad.onnx.gz?url'
+import { splitPhrases, passes, type Result } from './comparison'
+import type { Detection, LabLanguage, LabMode, LabReply, LabWord } from '../../../shared/lab'
+import { Playback, type Player } from './Playback'
+import { Results, Words } from './Results'
+import { History } from './History'
+import { summarize } from './historyStats'
 
-type Clip = { audio: Float32Array<ArrayBuffer>; name: string }
-type Stage = 'idle' | 'opening' | 'recording' | 'reading' | 'loading' | 'running'
-const local = (path: string): string => new URL(path, document.baseURI).href
+type Clip = { audio: Float32Array<ArrayBuffer>; name: string; id: string }
+type Stage = 'idle' | 'opening' | 'recording' | 'reading' | 'loading' | 'running' | 'finishing'
+const names = { sv: 'Svenska', en: 'Engelska' }
+const release = (): void => {
+  void window.api.tinyLab({ type: 'dispose' }).catch(() => {})
+}
 
 export function TinyLab(): JSX.Element {
   const heading = useAutofocusHeading()
   const micId = useApp((s) => s.settings?.microphoneId)
-  const [language, setLanguage] = useState<Language>('sv')
+  const [language, setLanguage] = useState<LabMode>('auto')
+  const [detection, setDetection] = useState<Detection | null>(null)
+  const [live, setLive] = useState<LabWord[]>([])
+  const [liveLang, setLiveLang] = useState<LabLanguage>('sv')
+  const [threads, setThreads] = useState(0)
   const [raw, setRaw] = useState('')
   const [score, setScore] = useState(1.3)
   const [reference, setReference] = useState('')
@@ -40,15 +40,32 @@ export function TinyLab(): JSX.Element {
   const [results, setResults] = useState<Result[]>([])
   const [tested, setTested] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const player = useRef<Player>(null)
   const resultArea = useRef<HTMLDivElement>(null)
   const recorder = useRef<Recorder | null>(null)
   const task = useRef<AbortController | null>(null)
   const phrases = splitPhrases(raw)
-  const config = JSON.stringify([language, phrases, phrases.length ? score : 0])
+  const spoken = language === 'auto' ? (detection?.language ?? liveLang) : language
+  const config = JSON.stringify([spoken, phrases, phrases.length ? score : 0])
   const busy = stage !== 'idle'
   const running = stage === 'loading' || stage === 'running'
-  const valid = phrases.length <= 32 && phrases.every((p) => p.length <= 80)
-  useEffect(() => () => task.current?.abort(), [])
+  const valid = phrases.length <= 32 && phrases.every((p) => p.length <= 80 && !/[\r\0]/.test(p))
+  useEffect(() => {
+    let mounted = true
+    void window.api.tinyLab({ type: 'prepare', language: 'auto' }).then(
+      (r) => {
+        if (mounted) setThreads(r.threads)
+      },
+      () => {
+        if (mounted && !task.current) setError('Kunde inte ladda TinyASR. Försök igen.')
+      }
+    )
+    return () => {
+      mounted = false
+      task.current?.abort()
+      release()
+    }
+  }, [])
 
   useEffect(() => {
     if (stage === 'idle' && results.length && !error) {
@@ -56,6 +73,9 @@ export function TinyLab(): JSX.Element {
     }
   }, [stage, results.length, error])
 
+  function seek(t: number): void {
+    player.current?.seek(t)
+  }
   function begin(next: Stage): AbortSignal {
     task.current?.abort()
     task.current = new AbortController()
@@ -68,7 +88,15 @@ export function TinyLab(): JSX.Element {
     recorder.current = null
     task.current?.abort()
     setStage('idle')
-    if (running) setResults([])
+    if (running) {
+      setResults([])
+      setThreads(0)
+      release()
+    } else {
+      setLive([])
+      setDetection(null)
+      void window.api.tinyLab({ type: 'close' }).catch(() => {})
+    }
   }
 
   function clear(): void {
@@ -76,47 +104,44 @@ export function TinyLab(): JSX.Element {
     recorder.current = null
     setReference('')
     setClip(null)
+    setLive([])
+    setDetection(null)
     setResults([])
     setError('')
   }
 
-  function compare(): void {
+  async function compare(): Promise<void> {
     if (!clip || busy || !valid) return
     const signal = begin('loading')
     setResults([])
     setTested(config)
-    function fail(): void {
-      if (signal.aborted) return
-      task.current?.abort()
-      setStage('idle')
-      setError('Jämförelsen avbröts. Prova igen med ett kortare klipp.')
-    }
     try {
-      const worker = new Worker(new URL('./compare.worker.ts', import.meta.url), { type: 'module' })
-      signal.addEventListener('abort', () => worker.terminate(), { once: true })
-      worker.onerror = fail
-      worker.onmessageerror = fail
-      worker.onmessage = ({ data }: MessageEvent<ResponseMessage>) => {
+      const ready = await window.api.tinyLab({ type: 'prepare', language: spoken })
+      if (signal.aborted) return
+      setThreads(ready.threads)
+      setStage('running')
+      const runs = passes(phrases)
+      for (const [i, pass] of runs.entries()) {
+        const { words, ms } = await window.api.tinyLab({
+          type: 'file',
+          language: spoken,
+          more: i < runs.length - 1,
+          ...pass,
+          score,
+          audio: clip.audio.buffer
+        })
         if (signal.aborted) return
-        if (data.type === 'error') fail()
-        if (data.type === 'ready') setStage('running')
-        if (data.type === 'result') setResults((current) => [...current, data.result])
-        if (data.type === 'done') {
-          task.current?.abort()
-          setStage('idle')
-        }
+        if (!words || ms === undefined) throw new Error('Empty response')
+        const text = words.map((w) => w.text).join(' ')
+        setResults((current) => [...current, { ...pass, words, text, ms }])
       }
-      worker.postMessage({
-        wasm: local(wasm),
-        model: local(language === 'sv' ? sv : en),
-        vad: local(vad),
-        language,
-        phrases,
-        score,
-        audio: clip.audio
-      } satisfies Request)
     } catch {
-      fail()
+      if (!signal.aborted) {
+        setResults([])
+        setError('Jämförelsen avbröts. Prova igen med ett kortare klipp.')
+      }
+    } finally {
+      if (!signal.aborted) setStage('idle')
     }
   }
 
@@ -125,19 +150,43 @@ export function TinyLab(): JSX.Element {
     setLevel({ seconds: 0, volume: 0 })
     function fail(): void {
       if (signal.aborted) return
-      setStage('idle')
+      cancel()
       setError('Kunde inte spela in. Kontrollera mikrofonen och behörigheterna och försök igen.')
     }
+    function update(r: LabReply): void {
+      if (signal.aborted) return
+      if (r.words) setLive(r.words)
+      if (r.language) setLiveLang(r.language)
+      setDetection(r.detection ?? null)
+    }
     try {
+      const ready = await window.api.tinyLab({ type: 'start', language, initial: liveLang })
+      if (signal.aborted) return
+      setThreads(ready.threads)
+      if (language !== 'auto') setLiveLang(language)
       const mic = await microphone(
         micId,
         signal,
-        (seconds, volume) => setLevel({ seconds, volume }),
+        (seconds, volume, audio) => {
+          setLevel({ seconds, volume })
+          void window.api.tinyLab({ type: 'chunk', audio }).then(update, fail)
+        },
         (audio) => {
           if (signal.aborted) return
           recorder.current = null
-          setClip({ audio, name: 'Mikrofon' })
-          setStage('idle')
+          setStage('finishing')
+          void window.api
+            .tinyLab({ type: 'finish' })
+            .then(update, () => {
+              if (!signal.aborted)
+                setError('Livetexten kunde inte slutföras. Klippet går att jämföra.')
+            })
+            .finally(() => {
+              if (!signal.aborted) {
+                setClip({ audio, name: 'Mikrofon', id: crypto.randomUUID() })
+                setStage('idle')
+              }
+            })
         },
         fail
       )
@@ -154,10 +203,31 @@ export function TinyLab(): JSX.Element {
     const signal = begin('reading')
     try {
       const audio = await readClip(file, signal)
-      if (!signal.aborted) setClip({ audio, name: file.name })
+      if (signal.aborted) return
+      if (language === 'auto') {
+        const r = await window.api.tinyLab({ type: 'detect', audio: audio.buffer })
+        if (signal.aborted) return
+        setThreads(r.threads)
+        setDetection(r.detection ?? null)
+      }
+      setClip({ audio, name: file.name, id: crypto.randomUUID() })
     } catch {
       if (!signal.aborted)
         setError('Välj en läsbar WAV- eller MP3-fil på högst 60 sekunder och 32 MB.')
+    } finally {
+      if (!signal.aborted) setStage('idle')
+    }
+  }
+
+  async function select(mode: LabMode): Promise<void> {
+    setLanguage(mode)
+    if (!clip || mode !== 'auto' || detection) return
+    const signal = begin('reading')
+    try {
+      const r = await window.api.tinyLab({ type: 'detect', audio: clip.audio.buffer })
+      if (!signal.aborted) setDetection(r.detection ?? null)
+    } catch {
+      if (!signal.aborted) setError('Kunde inte identifiera språket. Välj språk manuellt.')
     } finally {
       if (!signal.aborted) setStage('idle')
     }
@@ -171,15 +241,17 @@ export function TinyLab(): JSX.Element {
             TinyASR-labb
           </h1>
           <p className="mt-1 text-sm text-fg-muted">
-            Jämför beam 1 och 4 på samma ljudklipp. Allt körs lokalt.
+            Jämför beam 1 och 4 på samma ljudklipp. Allt körs lokalt
+            {threads ? ` · ${threads} ${threads === 1 ? 'tråd' : 'trådar'}` : ''}.
           </p>
         </div>
         <Select
           aria-label="Talat språk"
           value={language}
           disabled={busy}
-          onChange={(e) => setLanguage(e.target.value as Language)}
+          onChange={(e) => void select(e.target.value as LabMode)}
         >
+          <option value="auto">Automatiskt</option>
           <option value="sv">Svenska</option>
           <option value="en">Engelska</option>
         </Select>
@@ -195,7 +267,7 @@ export function TinyLab(): JSX.Element {
                   <IconTrash size={16} />
                 </IconButton>
               </div>
-              <Playback audio={clip.audio} />
+              <Playback ref={player} audio={clip.audio} />
             </div>
           ) : stage === 'recording' ? (
             <div className="flex items-center gap-4">
@@ -256,6 +328,31 @@ export function TinyLab(): JSX.Element {
               <span className="ml-auto text-xs text-fg-muted">
                 WAV eller MP3 · Högst {limitSeconds} sekunder
               </span>
+            </div>
+          )}
+          {(stage === 'recording' || stage === 'finishing' || clip) && language === 'auto' && (
+            <p role="status" className="mt-3 text-xs text-fg-muted">
+              {detection
+                ? `${names[detection.language]} · ${Math.round(detection.confidence * 100)} % säkerhet${detection.confidence < 0.6 ? ' · Kontrollera gärna språkvalet.' : ''}`
+                : clip
+                  ? `Osäkert språk. Använder ${names[spoken].toLowerCase()} tills du väljer språk.`
+                  : `Identifierar språk… Börjar på ${names[liveLang].toLowerCase()}.`}
+            </p>
+          )}
+          {(stage === 'recording' || stage === 'finishing' || live.length > 0) && (
+            <div className="mt-4 rounded-lg bg-surface-2 p-4">
+              <h2 className="text-xs font-medium text-fg-muted">
+                Livetext · {names[liveLang]} · Beam 1{stage === 'finishing' ? ' · Slutför…' : ''}
+              </h2>
+              <p className="mt-1 text-sm leading-6 [overflow-wrap:anywhere]" aria-label="Livetext">
+                {clip ? (
+                  <Words seek={seek} words={live} />
+                ) : live.length ? (
+                  live.map((w) => w.text).join(' ')
+                ) : (
+                  'Lyssnar…'
+                )}
+              </p>
             </div>
           )}
         </div>
@@ -362,9 +459,16 @@ export function TinyLab(): JSX.Element {
       )}
       {results.length > 0 && (
         <div ref={resultArea} className="scroll-mt-24">
-          <Results results={results} reference={reference} />
+          <Results seek={seek} results={results} reference={reference} />
         </div>
       )}
+      <History
+        entry={
+          clip && !busy && results.length && tested === config
+            ? summarize(clip.id, spoken, clip.audio.length / 16000, results, reference, score)
+            : undefined
+        }
+      />
       <details className="text-sm text-fg-muted">
         <summary className="cursor-pointer font-medium">Hur fungerar jämförelsen?</summary>
         <p className="mt-2 leading-relaxed">
@@ -373,8 +477,9 @@ export function TinyLab(): JSX.Element {
           beam 4 här. Den ersätter inga ord i efterhand.
         </p>
         <p className="mt-2 leading-relaxed">
-          Tiden gäller transkribering av det färdiga klippet, utan modelladdning. Första körningen
-          kan ta längre tid. Labbet påverkar varken möten eller din vanliga ordlista.
+          Tiderna visar vad varje steg tar utan modelladdning. Beam 4 kan återanvända ljudanalysen
+          från beam 1 i samma jämförelse. Varje sökning körs på nytt. Labbet påverkar varken möten
+          eller din vanliga ordlista.
         </p>
       </details>
     </div>
