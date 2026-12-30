@@ -1,69 +1,127 @@
 name: Release build
-
-# Builds artifacts only. Manual previews never receive signing access.
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
+  actions: read
+env:
+  GH_REPO: sockulags/referat
+  SOURCE: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
+  TAG: beta-0.15.0.3
+  RELEASE: '504495384'
 
 jobs:
-  preview:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci --ignore-scripts
-      - run: npm run build:win
-      - name: Verify the bundled Codex executable
-        shell: pwsh
-        run: |
-          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
-          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
-          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: referat-windows-unsigned-preview
-          path: dist/referat-setup.exe
-          if-no-files-found: error
-
-
-  windows-tests:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
-    runs-on: windows-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
-          persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:e2e
-  attach:
-    needs: preview
+  verify:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
+    timeout-minutes: 45
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      checksum: ${{ steps.check.outputs.checksum }}
+      size: ${{ steps.check.outputs.size }}
     steps:
-      - name: Attach the unsigned Windows preview to its draft
+      - name: Require the pinned beta build, Windows tests and draft upload
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api repos/sockulags/referat/releases/504495384 | jq -e '.draft and .prerelease and .tag_name == "beta-0.15.0.3" and .target_commitish=="7b7f34864838e1aa7e5dbdc82e41adf02e057eb9" and (.assets | length)==0'
-          gh run download "$GITHUB_RUN_ID" --repo sockulags/referat --name referat-windows-unsigned-preview
+          for i in {1..100}; do
+            win=$(gh api repos/$GH_REPO/actions/runs/52836039501)
+            cross=$(gh api repos/$GH_REPO/actions/runs/52837127749)
+            jq -e '.head_sha=="8da9fef05edf35bab1cc7d8f7fcbd2d334a69c3d"' <<<"$win" >/dev/null
+            jq -e '.head_sha=="23b1dccfa7ee74e6191e3cbf7510d5fa1995e0a7"' <<<"$cross" >/dev/null
+            jobs=$(gh api repos/$GH_REPO/actions/runs/52836039501/jobs)
+            if jq -e '.jobs[]|select(.name=="windows-tests" and .conclusion=="success")' <<<"$jobs" >/dev/null; then
+              if jq -e '.conclusion=="success"' <<<"$win" >/dev/null; then
+                run=52836039501
+                break
+              fi
+              if jq -e '.conclusion=="success"' <<<"$cross" >/dev/null &&
+                 jq -e '.jobs[]|select(.name=="attach" and .conclusion=="failure")' <<<"$jobs" >/dev/null; then
+                run=52837127749
+                break
+              fi
+            fi
+            if jq -e '.jobs[]|select(.name=="windows-tests" and (.conclusion=="failure" or .conclusion=="cancelled"))' <<<"$jobs" >/dev/null; then
+              echo "Windows test failure"
+              exit 1
+            fi
+            sleep 20
+          done
+          test -n "${run:-}"
+          gh run download "$run" -n referat-windows-unsigned-preview -D "$RUNNER_TEMP/candidate"
+      - uses: actions/checkout@v7
+        with:
+          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Verify the NSIS installer, Electron package, engine, models and Codex
+        id: check
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          node scripts/tinyasr/models.mjs
+          pkg=node_modules/@openai/codex-win32-x64
+          url=$(jq -r --arg pkg "$pkg" '.packages[$pkg].resolved' package-lock.json)
+          checksum=$(jq -r --arg pkg "$pkg" '.packages[$pkg].integrity' package-lock.json)
+          curl -fsSL --retry 2 "$url" -o "$RUNNER_TEMP/codex.tgz"
+          test "sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/codex.tgz" | openssl base64 -A)" = "$checksum"
+          mkdir -p "$pkg"
+          tar -xzf "$RUNNER_TEMP/codex.tgz" -C "$pkg" --strip-components=1
+          cp "$RUNNER_TEMP/candidate/referat-setup.exe" .
+          7z t referat-setup.exe
+          7z e referat-setup.exe '$PLUGINSDIR/app-64.7z'
+          7z t app-64.7z
+          7z x app-64.7z -oaudit resources/app.asar resources/codex/bin/codex.exe 'resources/app.asar.unpacked/resources/tinyasr/*' referat.exe
+          file audit/referat.exe | grep -q 'PE32+.*x86-64'
+          cmp "$pkg/vendor/x86_64-pc-windows-msvc/bin/codex.exe" audit/resources/codex/bin/codex.exe
+          node <<'JS'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const asar = require('@electron/asar')
+          const file = 'audit/resources/app.asar'
+          assert.equal(JSON.parse(asar.extractFile(file, 'package.json')).version, '0.15.0-beta.3')
+          assert(asar.extractFile(file, 'out/main/index.js').includes('tinyasr/engine.mjs'))
+          const base = 'resources/tinyasr/'
+          for(const name of fs.readdirSync(base,{recursive:true}).filter(x=>fs.statSync(base+x).isFile())){
+            const inside=fs.readFileSync(file+'.unpacked/'+base+name)
+            const local=fs.readFileSync(base+name)
+            if(!inside.equals(local)){
+              assert(!name.match(/\.wasm$|\.gz$/),name)
+              assert.equal(inside.toString().replaceAll('\r\n','\n'),local.toString(),name)
+            }
+          }
+          JS
           sha256sum referat-setup.exe > referat-setup.exe.sha256
-          gh release upload beta-0.15.0.3 --repo sockulags/referat referat-setup.exe referat-setup.exe.sha256
+          echo "sha=$(cut -d' ' -f1 referat-setup.exe.sha256)" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(sha256sum referat-setup.exe.sha256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c %s referat-setup.exe)" >> "$GITHUB_OUTPUT"
+
+  prerelease:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish only the validated beta 3 draft as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          CHECKSUM: ${{ needs.verify.outputs.checksum }}
+          SIZE: ${{ needs.verify.outputs.size }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ && "$CHECKSUM" =~ ^[0-9a-f]{64}$ && "$SIZE" =~ ^[0-9]+$ ]]
+          test "$(gh api repos/$GH_REPO/commits/beta/0.15.0-beta.3 --jq '.sha')" = "$SOURCE"
+          gh api repos/$GH_REPO/releases/$RELEASE | jq -e '
+            .draft and .prerelease and .tag_name==env.TAG and .target_commitish==env.SOURCE
+            and (.assets|length)==2 and all(.assets[]; .state=="uploaded")
+            and any(.assets[]; .name=="referat-setup.exe" and .digest==("sha256:"+env.SHA) and .size==(env.SIZE|tonumber))
+            and any(.assets[]; .name=="referat-setup.exe.sha256" and .digest==("sha256:"+env.CHECKSUM))'
+          gh api -X PATCH repos/$GH_REPO/releases/$RELEASE -f tag_name="$TAG" -f target_commitish="$SOURCE" -F draft=false -F prerelease=true -f make_latest=false | jq -e '.prerelease and (.draft|not) and .tag_name==env.TAG'
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq '.object.sha')" = "$SOURCE"
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" != "$TAG"
