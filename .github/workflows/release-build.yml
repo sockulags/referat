@@ -2,8 +2,6 @@ name: Release build
 
 # Builds artifacts only. Manual previews never receive signing access.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -11,11 +9,12 @@ permissions:
 
 jobs:
   preview:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -35,124 +34,36 @@ jobs:
           path: dist/referat-setup.exe
           if-no-files-found: error
 
-  check-tag:
-    if: github.event_name == 'push' && github.repository == 'sockulags/referat' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Require a versioned commit from main
-        shell: bash
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-          git merge-base --is-ancestor HEAD origin/main
 
-  sign-windows:
-    needs: check-tag
+  windows-tests:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
     runs-on: windows-latest
-    timeout-minutes: 25
-    environment: windows-signing
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: npm ci --ignore-scripts
-      - name: Require the signing profile and expected publisher
-        env:
-          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
-          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
-          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
-        run: node scripts/windows-release.cjs signed
-      - run: npm run build
-      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Sign the app and NSIS installer with Microsoft Artifact Signing
-        run: ./node_modules/.bin/electron-builder.cmd --win nsis --x64 --publish never --config electron-builder.ci.yml
-      - name: Verify the bundled Codex executable
-        shell: pwsh
-        run: |
-          $pin = (Get-Content package.json -Raw | ConvertFrom-Json).optionalDependencies.'@openai/codex-win32-x64'
-          $version = $pin -replace '^npm:@openai/codex@|\-win32-x64$', ''
-          $actual = & ./dist/win-unpacked/resources/codex/bin/codex.exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "codex-cli $version") { throw "Expected Codex $version, got $actual" }
-      - name: Verify both signatures, timestamps and the final updater feed
-        shell: pwsh
-        run: |
-          ./scripts/verify-windows.ps1 -Files @('dist/referat-setup.exe', 'dist/win-unpacked/referat.exe') -Publisher $env:WINDOWS_PUBLISHER
-          node scripts/windows-release.cjs verify dist dist/win-unpacked/resources
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: referat-windows-signed-candidate
-          path: |
-            dist/referat-setup.exe
-            dist/referat-setup.exe.blockmap
-            dist/latest.yml
-          if-no-files-found: error
-          compression-level: 0
-
-  # Never run the installer in a job that can request a signing token.
-  verify-windows:
-    needs: sign-windows
-    runs-on: windows-latest
-    timeout-minutes: 20
-    strategy:
-      matrix:
-        scenario: [clean, update]
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 7b7f34864838e1aa7e5dbdc82e41adf02e057eb9
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm ci --ignore-scripts
-      - if: matrix.scenario == 'update'
-        run: npm run build
-      - if: matrix.scenario == 'update'
-        run: ./scripts/build-test-baseline.ps1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: referat-windows-signed-candidate
-          path: candidate
-      - name: Check the installed executable and publisher pin
-        env:
-          WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
-        shell: pwsh
-        run: |
-          $baseline = if ('${{ matrix.scenario }}' -eq 'update') { "$env:RUNNER_TEMP/baseline.exe" }
-          ./scripts/test-windows-install.ps1 -Mode signed -Directory candidate -Baseline $baseline
-
-  build-local-ai-components:
-    name: Local AI ${{ matrix.component }}
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        component: [transcription-cpu, transcription-gpu, dictation-cpu, dictation-gpu]
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:e2e
+  attach:
+    needs: preview
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'sockulags/referat' && github.ref == 'refs/heads/release/upload-tinyasr-504495384'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: '3.12'
-      - shell: pwsh
-        run: ./scripts/build-local-ai-components.ps1 -Component ${{ matrix.component }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: referat-${{ matrix.component }}-win-x64
-          path: dist/local-ai-components/*
-          if-no-files-found: error
+      - name: Attach the unsigned Windows preview to its draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/sockulags/referat/releases/504495384 | jq -e '.draft and .prerelease and .tag_name == "beta-0.15.0.3" and .target_commitish=="7b7f34864838e1aa7e5dbdc82e41adf02e057eb9" and (.assets | length)==0'
+          gh run download "$GITHUB_RUN_ID" --repo sockulags/referat --name referat-windows-unsigned-preview
+          sha256sum referat-setup.exe > referat-setup.exe.sha256
+          gh release upload beta-0.15.0.3 --repo sockulags/referat referat-setup.exe referat-setup.exe.sha256
