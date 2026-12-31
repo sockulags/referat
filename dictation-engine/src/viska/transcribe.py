@@ -303,6 +303,8 @@ def transcribe_long(
     audio: np.ndarray,
     language: str | None = "sv",
     initial_prompt: str | None = None,
+    *,
+    word_timestamps: bool = True,
 ) -> list[dict]:
     """Ett helt möte: segment med tidsstämplar från början av ljudet. Varje
     bit tar modellen med låg prioritet, så att diktering hinner emellan."""
@@ -323,7 +325,7 @@ def transcribe_long(
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},
                 condition_on_previous_text=False,
-                word_timestamps=True,
+                word_timestamps=word_timestamps,
             )
             for seg in segments:
                 text = " ".join(seg.text.split())

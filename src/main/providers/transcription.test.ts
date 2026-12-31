@@ -321,6 +321,20 @@ describe('built-in transcription component', () => {
     return componentMocks.ensureLocalAiComponentRunning.mock.calls.map(([c]) => c)
   }
 
+  it('only opts out of word alignment on local files without source separation', async () => {
+    mod.shareTranscriptionWith(async () => 'http://127.0.0.1:51116/v1')
+    queueFetch([jsonResponse({}), jsonResponse({}), jsonResponse({})])
+    const file = makeFile('single.webm')
+    await mod.transcribe([file], builtInConfig, 1, { wordTimestamps: false })
+    await mod.transcribe([file], builtInConfig, 1, { wordTimestamps: true })
+    await mod.transcribe([file], config, 1, { wordTimestamps: false })
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.map(([, opts]) => (opts?.body as FormData).get('referat_segment_only'))
+    ).toEqual(['1', null, null])
+  })
+
   it('uses the GPU component when it is installed', async () => {
     installed('transcription-cpu', 'transcription-gpu')
     queueFetch([jsonResponse({ language: 'sv', text: 'Hej', segments: [] })])

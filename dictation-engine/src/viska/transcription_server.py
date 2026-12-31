@@ -75,12 +75,14 @@ class TranscriptionServer:
         self._server.shutdown()
         self._server.server_close()
 
-    def transcribe(self, audio_bytes: bytes, language: str) -> dict:
+    def transcribe(self, audio_bytes: bytes, language: str, *, word_timestamps: bool = True) -> dict:
         from faster_whisper import decode_audio
 
         audio = decode_audio(io.BytesIO(audio_bytes), sampling_rate=SAMPLE_RATE)
         transcriber = self.engine.transcriber_for(language or self.engine.language)
-        segments = transcribe_long(transcriber, audio, language or None)
+        segments = transcribe_long(
+            transcriber, audio, language or None, word_timestamps=word_timestamps
+        )
         return verbose_json(
             segments, language or self.engine.language, len(audio) / SAMPLE_RATE
         )
@@ -132,7 +134,10 @@ class TranscriptionServer:
                     return
                 language = fields.get("language", b"").decode("utf-8").strip()
                 try:
-                    result = server.transcribe(fields["file"], language)
+                    result = server.transcribe(
+                        fields["file"], language,
+                        word_timestamps=fields.get("referat_segment_only") != b"1",
+                    )
                 except Exception as e:  # noqa: BLE001
                     log.exception("Transkriberingen misslyckades")
                     self._send(500, {"error": str(e)})

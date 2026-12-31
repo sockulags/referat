@@ -141,11 +141,14 @@ function fail(meetingId: string, step: 'transcribe' | 'summarize', err: unknown)
   emit({ meetingId, status: 'error' })
 }
 
-function applySourceAttribution(meetingId: string, fresh?: Transcript): void {
+function applySourceAttribution(
+  meetingId: string,
+  envelope: ReturnType<typeof readLevelEnvelope>,
+  fresh?: Transcript
+): void {
   const saved = readTranscript(meetingId)
   const transcript = fresh ?? saved
   if (!transcript) return
-  const envelope = readLevelEnvelope(meetingId)
   const next = envelope
     ? attributeBySource(transcript, envelope, getUserName() || MIC_FALLBACK_NAME, saved?.speakers)
     : transcript
@@ -422,19 +425,22 @@ async function runJob(job: Job): Promise<void> {
     try {
       const meta = readMeta(meetingId)
       const config = getTranscriptionConfig()
+      const envelope = readLevelEnvelope(meetingId)
       const transcript =
         job.live ??
         (await transcribe(audioSegmentPaths(meetingId), config, meta?.durationSec ?? 0, {
           recordingStartsSec: meta?.recordingStartsSec,
+          // Word alignment is only used to separate microphone and system speakers.
+          wordTimestamps: Boolean(envelope?.mic.length && envelope.system.length),
           beforeSegment: yieldsToLiveTranscription(config) ? whenNoRecording : undefined
         }))
-      applySourceAttribution(meetingId, transcript)
+      applySourceAttribution(meetingId, envelope, transcript)
     } catch (err) {
       fail(meetingId, 'transcribe', err)
       return
     }
   } else {
-    applySourceAttribution(meetingId)
+    applySourceAttribution(meetingId, readLevelEnvelope(meetingId))
   }
 
   updateMeta(meetingId, { status: 'summarizing' })

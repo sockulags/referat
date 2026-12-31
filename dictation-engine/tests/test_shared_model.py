@@ -71,6 +71,7 @@ class FakeModel:
         self.calls = []
 
     def transcribe(self, audio, **kwargs):
+        self.word_timestamps = kwargs.get("word_timestamps")
         self.calls.append(len(audio))
         return iter([Seg(1.0, 2.0, f"  bit {len(self.calls)} ")]), None
 
@@ -143,6 +144,14 @@ def test_servern_svarar_som_en_openai_transkribering():
         with urllib.request.urlopen(request, timeout=10) as response:
             result = json.loads(response.read())
         assert result["text"] == "bit 1"
+        assert server.engine.transcriber._model.word_timestamps is True
+        segment_only = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="referat_segment_only"\r\n\r\n1\r\n'
+        ).encode() + body
+        request2 = urllib.request.Request(request.full_url, data=segment_only, headers=request.headers)
+        with urllib.request.urlopen(request2, timeout=10) as response:
+            assert json.loads(response.read())["text"] == "bit 2"
+        assert server.engine.transcriber._model.word_timestamps is False
         assert result["segments"][0] == {"id": 0, "start": 1.0, "end": 2.0, "text": "bit 1"}
         assert abs(result["duration"] - 3.0) < 0.05
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:

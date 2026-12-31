@@ -197,10 +197,18 @@ async function parseResponse(res: Response): Promise<VerboseJson | string> {
 async function transcribeFile(
   audioFilePath: string,
   config: TranscriptionConfig,
-  durationSec: number
+  durationSec: number,
+  wordTimestamps: boolean
 ): Promise<FileTranscript> {
   const bytes = await readFile(audioFilePath)
-  return transcribeBytes(bytes, basename(audioFilePath), config, durationSec, WORK_TIMEOUT_MS)
+  return transcribeBytes(
+    bytes,
+    basename(audioFilePath),
+    config,
+    durationSec,
+    WORK_TIMEOUT_MS,
+    wordTimestamps
+  )
 }
 
 async function transcribeBytes(
@@ -208,7 +216,8 @@ async function transcribeBytes(
   fileName: string,
   config: TranscriptionConfig,
   durationSec: number,
-  timeoutMs: number
+  timeoutMs: number,
+  wordTimestamps: boolean
 ): Promise<FileTranscript> {
   const file = new File([bytes], fileName, { type: 'audio/webm' })
 
@@ -217,6 +226,7 @@ async function transcribeBytes(
   form.append('model', config.model)
   if (config.language) form.append('language', config.language)
   form.append('response_format', 'verbose_json')
+  if (config.preset === 'built-in' && !wordTimestamps) form.append('referat_segment_only', '1')
 
   const url = `${trimBaseUrl(config.baseUrl)}/audio/transcriptions`
   const res = await providerFetch(url, {
@@ -235,6 +245,7 @@ async function transcribeBytes(
 }
 
 export interface TranscribeOptions {
+  wordTimestamps?: boolean
   recordingStartsSec?: number[]
   /** Awaited before each segment is sent; lets the caller hold the transcriber. */
   beforeSegment?: () => Promise<void>
@@ -276,7 +287,12 @@ export async function transcribe(
     await opts.beforeSegment?.()
     segmentStartsSec.push(offset)
     const length = starts ? (starts[i + 1] ?? durationSec) - offset : fallbackPerSegment
-    const part = await transcribeFile(path, config, Math.max(0, length))
+    const part = await transcribeFile(
+      path,
+      config,
+      Math.max(0, length),
+      opts.wordTimestamps ?? true
+    )
     if (!language) language = part.language
     for (const seg of part.segments) {
       segments.push({
@@ -319,7 +335,8 @@ export async function transcribeLiveWindow(
     'live.webm',
     config,
     0,
-    LIVE_TIMEOUT_MS
+    LIVE_TIMEOUT_MS,
+    false
   )
   return transcript.text
 }

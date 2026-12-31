@@ -242,6 +242,7 @@ describe('recording pipeline', () => {
     transcribe.mockResolvedValue(fresh)
     enqueue('m1', 'full')
     await vi.waitFor(() => expect(finalStatus()).toMatchObject({ status: 'done' }))
+    expect(transcribe.mock.calls[0][3]).toMatchObject({ wordTimestamps: true })
     expect(transcript?.speakers).toEqual({ MIC: 'Lisa', SYS: 'Olle' })
   })
 
