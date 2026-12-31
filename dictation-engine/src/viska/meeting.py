@@ -61,10 +61,28 @@ class Piece:
 
 
 def word_times(words, text, offset):
-    """Keep timing only when it maps exactly to whitespace-delimited words."""
-    if not words or [w.word.strip() for w in words] != text.split():
+    """Map timed fragments to the displayed words, without inventing boundaries."""
+    if not words:
         return []
-    return [[round(offset + w.start, 3), round(offset + w.end, 3)] for w in words]
+    expected = text.split()
+    if [w.word.strip() for w in words] == expected:
+        return [[round(offset + w.start, 3), round(offset + w.end, 3)] for w in words]
+
+    # Whisper can split a single displayed word, e.g. " 25", "-", "30".
+    # Join only contiguous fragments and verify the entire sentence afterwards.
+    tokens, times = [], []
+    for w in words:
+        token = w.word.strip()
+        if not token:
+            return []
+        end = round(offset + w.end, 3)
+        if not tokens or w.word[0].isspace():
+            tokens.append(token)
+            times.append([round(offset + w.start, 3), end])
+        else:
+            tokens[-1] += token
+            times[-1][1] = end
+    return times if tokens == expected else []
 
 
 def sentences(segments) -> list[Piece]:

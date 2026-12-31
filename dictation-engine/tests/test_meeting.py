@@ -448,3 +448,17 @@ def test_partial_with_committed_prefix_is_redecoded_on_stop():
     m.stop()
     assert model.calls == 2
     assert_matches(segments, truth)
+
+
+def test_word_times_join_split_number_without_losing_other_words():
+    from viska.meeting import word_times
+
+    words = [
+        Word(" by", 0.1, 0.2), Word(" 25", 0.2, 0.5), Word("-", 0.5, 0.5),
+        Word("30", 0.5, 0.7), Word(" years.", 0.7, 1.0),
+    ]
+    assert word_times(words, "by 25-30 years.", 10) == [
+        [10.1, 10.2], [10.2, 10.7], [10.7, 11.0],
+    ]
+    assert word_times(words, "by 25 to 30 years.", 10) == []
+    assert word_times([Word(" two words", 0.0, 0.4)], "two words", 0) == []
