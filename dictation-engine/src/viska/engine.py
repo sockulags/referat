@@ -242,7 +242,7 @@ class DictationEngine:
         # En modelladdning per språk i taget — utan spärren skulle varje
         # tangenttryck i en profilerad app starta ännu en 3 GB-laddning.
         self._loading_langs: set[str] = set()
-        self._loading_lock = threading.Lock()
+        self._loading_lock = threading.Condition()
         self._live: LiveWorker | None = None
         self._live_texts: list[str] = []  # fraser som redan skrivits in
 
@@ -276,7 +276,11 @@ class DictationEngine:
 
     def load_model(self, lang: str, force: bool = False, quiet: bool = False) -> None:
         with self._loading_lock:
-            if (not force and lang in self.transcribers) or lang in self._loading_langs:
+            # A change of engine can arrive during the first model download.
+            # Keep the new request on its worker until the old load has exited.
+            if force:
+                self._loading_lock.wait_for(lambda: lang not in self._loading_langs)
+            elif lang in self.transcribers or lang in self._loading_langs:
                 return
             self._loading_langs.add(lang)
         try:
@@ -287,17 +291,20 @@ class DictationEngine:
             if force:
                 self._release_models()
             try:
-                model = self.cfg["model"] if lang == "sv" else self.cfg["model_en"]
+                cfg = dict(self.cfg)
+                model = cfg["model"] if lang == "sv" else cfg["model_en"]
                 t = Transcriber(
                     model,
-                    self.cfg["device"],
-                    self.cfg["beam_size"],
-                    self.cfg["compute_type"],
-                    llm.polish_shares_gpu(self.cfg),
-                    cpp_language=lang if self.cfg["dictation_cpp"] else None,
+                    cfg["device"],
+                    cfg["beam_size"],
+                    cfg["compute_type"],
+                    llm.polish_shares_gpu(cfg),
+                    cpp_language=lang if cfg["dictation_cpp"] else None,
                 )
                 t.initial_prompt = self.cfg["initial_prompt"]
                 with self._session_lock:
+                    if any(cfg.get(k) != self.cfg.get(k) for k in self._MODEL_KEYS):
+                        return  # A newer request owns the model and its ready signal.
                     self.transcribers[lang] = t
                 self.feedback.status(f"redo – {t.model_name} ({t.device})")
                 # Bara när ingen inspelning pågår — "tryck F9" mitt i en
@@ -313,6 +320,7 @@ class DictationEngine:
         finally:
             with self._loading_lock:
                 self._loading_langs.discard(lang)
+                self._loading_lock.notify_all()
 
     # Ändras någon av de här laddas modellen om. polish_backend avgör
     # polish_shares_gpu (bara "builtin" delar VRAM med Whisper) – ett byte

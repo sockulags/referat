@@ -138,3 +138,29 @@ def test_den_som_behover_modellen_vantar_pa_en_pagaende_laddning(monkeypatch):
     threading.Thread(target=e.load_model, args=("sv",), daemon=True).start()
     assert started.wait(2)
     assert e.transcriber_for("sv").model_name == "large"
+
+
+def test_byta_motor_medan_modellen_hamtas(monkeypatch):
+    e, feedback = _engine(monkeypatch)
+    started, release = threading.Event(), threading.Event()
+
+    class Download(FakeTranscriber):
+        def __init__(self, *args, cpp_language=None, **kwargs):
+            if not cpp_language:
+                started.set()
+                assert release.wait(5)
+            super().__init__(*args, **kwargs)
+            self.cpp_language = cpp_language
+
+    monkeypatch.setattr(engine, "Transcriber", Download)
+    first = threading.Thread(target=e.load_model, args=("sv",))
+    first.start()
+    assert started.wait(2)
+    e.cfg["dictation_cpp"] = True
+    second = threading.Thread(target=e.load_model, args=("sv", True))
+    second.start()
+    release.set()
+    first.join(3)
+    second.join(3)
+    assert e.transcribers["sv"].cpp_language == "sv"
+    assert feedback.events.count(("ready", "cuda")) == 1

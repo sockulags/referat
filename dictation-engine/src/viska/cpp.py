@@ -98,9 +98,12 @@ class CppDictation:
             from faster_whisper.audio import decode_audio
 
             audio = decode_audio(audio)
+        # Keep a wider margin around Swedish speech for the KB decoder.
+        # The overlay uses shorter margins to remain responsive.
+        padding = 200 if preview else (600 if self.language == "sv" else 400)
         options = VadOptions(
             min_silence_duration_ms=300 if preview else 500,
-            speech_pad_ms=200 if preview else 400,
+            speech_pad_ms=padding,
             max_speech_duration_s=26,
         )
         # Split at VAD boundaries. Never pass a long monologue to a

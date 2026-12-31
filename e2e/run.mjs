@@ -329,7 +329,20 @@ async function main() {
     await seen('Taligenkänning på den här datorn'),
     'the speech tab offers the speech recognition component'
   )
-  assert((await page.getByRole('radio').count()) === 4, 'the speech tab offers four model choices')
+  const modelOptions = page.locator('input[name="speech-model"]')
+  const backendOptions = page.locator('input[name="dictation-backend"]')
+  assert((await modelOptions.count()) === 4, 'the speech tab offers four model choices')
+  assert((await backendOptions.count()) === 2, 'the speech tab offers two dictation engines')
+  assert(await backendOptions.first().isChecked(), 'faster-whisper is the default')
+  await page.getByLabel(/^whisper\.cpp/).check()
+  await page.waitForFunction(
+    async () => (await window.api.getSettings()).dictationBackend === 'whisper.cpp'
+  )
+  assert(await backendOptions.last().isChecked(), 'the CPU engine is saved')
+  await page.getByLabel(/^faster-whisper/).check()
+  await page.waitForFunction(
+    async () => (await window.api.getSettings()).dictationBackend === 'faster-whisper'
+  )
   await page.getByLabel(/^Medel/).check()
   await page.waitForTimeout(300)
   assert(

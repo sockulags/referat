@@ -78,6 +78,7 @@ def test_dictation_does_not_load_ct2_until_alignment(monkeypatch):
 
 def test_vad_rejects_silence_and_long_dictation_keeps_last_word(monkeypatch):
     m = cpp.CppDictation.__new__(cpp.CppDictation)
+    m.language = "sv"
     m._phrase = Mock(side_effect=["först", "sist"])
     x = np.zeros(40 * 16000, np.float32)
     monkeypatch.setattr(cpp, "get_speech_timestamps", lambda *_: [])
@@ -99,3 +100,15 @@ def test_empty_or_looping_decode_retries_with_full_window():
         m._decode = Mock(side_effect=[bad, ("ok", [1, 2])])
         assert m._phrase(x, "test") == "ok"
         assert m._decode.call_args.args[2:4] == (1500, 0)
+
+
+@pytest.mark.parametrize("language, preview, expected", [
+    ("sv", False, 600), ("en", False, 400), ("sv", True, 200), ("en", True, 200),
+])
+def test_speech_margins(monkeypatch, language, preview, expected):
+    m = cpp.CppDictation.__new__(cpp.CppDictation)
+    m.language = language
+    vad = Mock(return_value=[])
+    monkeypatch.setattr(cpp, "get_speech_timestamps", vad)
+    assert m.read(np.zeros(16000, np.float32), "", preview=preview) == []
+    assert vad.call_args.args[1].speech_pad_ms == expected
