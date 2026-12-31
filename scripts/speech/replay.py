@@ -27,7 +27,10 @@ def worker(lang, variant):
     assert Path(viska.__file__).resolve().is_relative_to(Path(os.environ["PYTHONPATH"]).resolve())
     ctranslate2.set_random_seed(1234)
     start = time.perf_counter()
-    model = Transcriber("cpp:" + lang if variant == "cpp" else str(Path(lang).resolve()), device="cpu")
+    kwargs = {"cpp_language": lang} if variant == "cpp" else {}
+    model = Transcriber(str(Path(lang).resolve()), device="cpu", **kwargs)
+    if variant == "cpp" and (model._cpp is None or model._faster is not None):
+        raise RuntimeError("The requested GGML model did not load")
     emit(load_ms=round((time.perf_counter() - start) * 1000), threads=model.cpu_threads,
          model=Path(model.model_name).name, beam=model.beam_size)
     for line in sys.stdin:

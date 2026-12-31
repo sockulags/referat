@@ -120,6 +120,7 @@ class Transcriber:
         beam_size=None,
         compute_type=None,
         polish_active: bool = False,
+        *, cpp_language: str | None = None,
     ):
         self.cpu_threads = None
         self.model_name = None
@@ -131,14 +132,14 @@ class Transcriber:
         # Diktering och mötesljud delar modellen; dikteringen går före.
         self.gate = PriorityGate()
         self._cpp = None
-        if model in ("cpp:sv", "cpp:en"):
+        if cpp_language in ("sv", "en"):
             from viska.cpp import CppDictation
 
-            self._cpp = CppDictation(model[4:])
+            self._cpp = CppDictation(cpp_language)
             self.model_name = self._cpp.name
             self.device = "cpu"
             self.cpu_threads = self._cpp.threads
-            self.beam_size = 2
+            self.beam_size = 1
             self._faster = None
         else:
             self._faster = self._load()
@@ -149,9 +150,9 @@ class Transcriber:
         # keeps timed output (meetings, explicit live commits, file imports)
         # on the regular aligner without requiring two models for dictation.
         if self._faster is None:
-            _, device, beam, compute, polish = self._requested
-            timed = "auto" if self._cpp.language == "sv" else "large-v3-turbo"
-            self._faster = Transcriber(timed, device, beam, compute, polish)._model
+            timed = Transcriber(*self._requested)
+            self._faster = timed._model
+            self._timed_beam = timed.beam_size
         return self._faster
 
     def _load(self):
@@ -252,7 +253,7 @@ class Transcriber:
         segments, _info = self._model.transcribe(
             audio,
             language=language,
-            beam_size=beam_size or self.beam_size,
+            beam_size=beam_size or getattr(self, "_timed_beam", self.beam_size),
             initial_prompt=prompt or None,
             vad_filter=True,
             # Kortare padding än batchläget: segmentslutet hamnar närmare
@@ -346,7 +347,7 @@ def transcribe_long(
             segments, _info = transcriber._model.transcribe(
                 audio[start:end],
                 language=language,
-                beam_size=transcriber.beam_size,
+                beam_size=getattr(transcriber, "_timed_beam", transcriber.beam_size),
                 initial_prompt=prompt or None,
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 400},

@@ -6,11 +6,14 @@ from faster_whisper.audio import pad_or_trim
 
 
 def repeats(tokens: Sequence) -> bool:
-    # Three identical phrases at the end, not just a repeated word or number.
-    return any(
-        len(tokens) >= 3 * n and list(tokens[-n:]) * 3 == list(tokens[-3 * n:])
-        for n in range(3, 13)
-    )
+    # Adjacent repeated long phrases can appear even before the last
+    # token. Retry once with full context, never delete words by pattern.
+    for width in range(3, min(48, len(tokens) // 2) + 1):
+        need = width * (2 if width >= 8 else 3)
+        for end in range(need, len(tokens) + 1):
+            if tokens[end - need:end - width] == tokens[end - need + width:end]:
+                return True
+    return False
 
 
 def frame_limit(frames: int) -> int:

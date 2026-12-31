@@ -161,6 +161,13 @@ describe('summary backend settings', () => {
 
   it('lets the engine pick the speech model until the user chooses one', () => {
     expect(getSettings().speechModel).toBe('auto')
+    expect(getSettings().dictationBackend).toBe('faster-whisper')
+    saveGeneralSettings({ dictationBackend: 'whisper.cpp' })
+    expect(getSettings().dictationBackend).toBe('whisper.cpp')
+    saveGeneralSettings({ dictationBackend: 'invalid' as never })
+    expect(getSettings().dictationBackend).toBe('whisper.cpp')
+    saveGeneralSettings({ dictationBackend: 'faster-whisper' })
+    expect(getSettings().dictationBackend).toBe('faster-whisper')
     saveGeneralSettings({ speechModel: 'medium' })
     expect(getSettings().speechModel).toBe('medium')
     saveGeneralSettings({ speechModel: 'huge' as never })

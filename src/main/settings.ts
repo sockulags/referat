@@ -14,6 +14,7 @@ import type {
   SaveSummarySettings,
   SaveGeneralSettings,
   SpeechModel,
+  DictationBackend,
   SummaryTemplate
 } from '../shared/types'
 import {
@@ -56,6 +57,7 @@ interface StoredSettings {
   viskaImport?: { at: string; terms: number }
   /** Bluetooth headsets the user has been told dictation leaves alone. */
   headsetNotices?: string[]
+  dictationBackend: DictationBackend
   speechModel: SpeechModel
   microphoneId: string
   captureSystemAudio: boolean
@@ -161,6 +163,7 @@ function defaults(): StoredSettings {
       rewriteInstruction:
         'Skriv om texten till korrekt och tydlig text utan utfyllnadsord. Behåll innehållet.'
     },
+    dictationBackend: 'faster-whisper',
     speechModel: 'auto',
     microphoneId: '',
     captureSystemAudio: true,
@@ -211,6 +214,8 @@ function load(): StoredSettings {
         ...(Array.isArray(parsed.headsetNotices)
           ? { headsetNotices: parsed.headsetNotices.filter((n) => typeof n === 'string') }
           : {}),
+        dictationBackend:
+          parsed.dictationBackend === 'whisper.cpp' ? 'whisper.cpp' : base.dictationBackend,
         speechModel: SPEECH_MODELS.includes(parsed.speechModel as SpeechModel)
           ? (parsed.speechModel as SpeechModel)
           : base.speechModel,
@@ -305,6 +310,7 @@ export function getSettings(): AppSettings {
     },
     dictation: { ...s.dictation },
     viskaImport: s.viskaImport ?? null,
+    dictationBackend: s.dictationBackend,
     speechModel: s.speechModel,
     microphoneId: s.microphoneId,
     captureSystemAudio: s.captureSystemAudio,
@@ -446,6 +452,9 @@ const SPEECH_MODELS: SpeechModel[] = ['auto', 'small', 'medium', 'large']
 
 export function saveGeneralSettings(payload: SaveGeneralSettings): void {
   const s = load()
+  if (payload.dictationBackend === 'whisper.cpp' || payload.dictationBackend === 'faster-whisper') {
+    s.dictationBackend = payload.dictationBackend
+  }
   if (payload.speechModel !== undefined && SPEECH_MODELS.includes(payload.speechModel)) {
     s.speechModel = payload.speechModel
   }

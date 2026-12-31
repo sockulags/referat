@@ -219,7 +219,8 @@ export async function startDictation(config: Record<string, unknown>): Promise<v
 }
 
 function engineConfig(settings: DictationSettings): Record<string, unknown> {
-  return dictationEngineConfig(settings, listGlossaryTerms(), getSettings().speechModel)
+  const { speechModel, dictationBackend } = getSettings()
+  return dictationEngineConfig(settings, listGlossaryTerms(), speechModel, dictationBackend)
 }
 
 /**
@@ -253,11 +254,8 @@ export async function speechTranscriptionUrl(): Promise<string | null> {
 /** A new model choice: a running engine loads it at once. */
 export async function applySpeechModel(): Promise<void> {
   if (!engine) return
-  await engine.connection.send('configure', {
-    config: {
-      model: dictationEngineConfig(getSettings().dictation, [], getSettings().speechModel).model
-    }
-  })
+  const { model, dictation_cpp } = engineConfig(getSettings().dictation)
+  await engine.connection.send('configure', { config: { model, dictation_cpp } })
 }
 
 /** Give a running engine the glossary as it is now, after a term changed. */

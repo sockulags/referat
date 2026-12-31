@@ -41,14 +41,16 @@ export function parseSha256(text: string): string | null {
 // Keep preview engines (including staged updates) out of stable installations.
 // The underlying Hugging Face model cache can still be shared.
 export function componentFolder(version: string, component: LocalAiComponent): string {
+  if (version === '0.15.0-beta.5') return component + '.beta5'
   return version === '0.15.0-beta.4' ? component + '.beta4' : component
 }
 
 export function componentReleaseTag(version: string, asset: string): string {
-  if (version === '0.15.0-beta.4') {
+  if (version === '0.15.0-beta.4' || version === '0.15.0-beta.5') {
     // The dictation engine handles both meetings and dictation. The legacy
     // standalone transcription server has no new package in this preview.
-    return asset.startsWith('referat-dictation-') ? 'beta-0.15.0.4' : 'v0.14.0'
+    if (!asset.startsWith('referat-dictation-')) return 'v0.14.0'
+    return version === '0.15.0-beta.5' ? 'beta-0.15.0.5' : 'beta-0.15.0.4'
   }
   return version === '0.15.0-beta.3' ? 'v0.14.0' : 'v' + version
 }

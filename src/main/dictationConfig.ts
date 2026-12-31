@@ -1,4 +1,9 @@
-import type { DictationSettings, GlossaryTerm, SpeechModel } from '../shared/types'
+import type {
+  DictationBackend,
+  DictationSettings,
+  GlossaryTerm,
+  SpeechModel
+} from '../shared/types'
 
 /** The engine's model setting: 'auto', or a KB-Whisper model on Hugging Face. */
 export function speechModelId(model: SpeechModel): string {
@@ -28,11 +33,13 @@ const PROMPT_TERMS = 40
 export function dictationEngineConfig(
   settings: DictationSettings,
   terms: GlossaryTerm[] = [],
-  model: SpeechModel = 'auto'
+  model: SpeechModel = 'auto',
+  backend: DictationBackend = 'faster-whisper'
 ): Record<string, unknown> {
   return {
     ...dictationGlossaryConfig(terms),
     model: speechModelId(model),
+    dictation_cpp: settings.enabled && backend === 'whisper.cpp',
     // No key while dictation is off: the engine then serves meetings only.
     hotkey: settings.enabled ? settings.hotkey : '',
     hotkey_mode: settings.hotkeyMode,

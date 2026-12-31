@@ -55,3 +55,17 @@ describe('speech components in beta 4', () => {
     }
   })
 })
+
+it('keeps beta 5 binaries separate from beta 4 and pins both engines to the new beta', () => {
+  for (const component of ['dictation-cpu', 'dictation-gpu'] as const) {
+    expect(componentFolder('0.15.0-beta.5', component)).toBe(component + '.beta5')
+    expect(componentFolder('0.15.0-beta.4', component)).toBe(component + '.beta4')
+    const zip = `referat-${component}-win-x64.zip`
+    for (const asset of [zip, zip + '.sha256']) {
+      expect(componentReleaseTag('0.15.0-beta.5', asset)).toBe('beta-0.15.0.5')
+    }
+  }
+  expect(componentReleaseTag('0.15.0-beta.5', 'referat-transcription-cpu-win-x64.zip')).toBe(
+    'v0.14.0'
+  )
+})

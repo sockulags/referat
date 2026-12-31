@@ -57,6 +57,7 @@ def main() -> None:
         cwd=ROOT,
     )
     dist = ROOT / "dist" / "viska-engine"
+    shutil.copytree(ROOT / "licenses", dist / "licenses")
     if args.gpu:
         copy_nvidia_dlls(dist)
     size_mb = sum(f.stat().st_size for f in dist.rglob("*")) // 1_000_000

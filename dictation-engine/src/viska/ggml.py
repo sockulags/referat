@@ -60,11 +60,11 @@ MODELS = {
         "4524a75fcade468d863b0e78d79d9c79c5054369f0a73af3d8a9ad16c891f0b9",
     ),
     "en": ModelFile(
-        "ggml-large-v3-turbo-q5_0.bin",
+        "ggml-small.en-q8_0.bin",
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-        "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
-        574041195,
-        "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+        "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.en-q8_0.bin",
+        264477561,
+        "67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067",
     ),
 }
 

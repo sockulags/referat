@@ -46,6 +46,7 @@ DEFAULTS = {
     # KBLab/kb-whisper-small på CPU. Kan även vara ett explicit namn som
     # "KBLab/kb-whisper-medium" eller ett vanligt som "large-v3".
     "model": "auto",
+    "dictation_cpp": False,
     # Separat modell för engelska (KB-Whisper är enbart svensktränad).
     # Laddas först när man växlar språk i traymenyn.
     "model_en": "large-v3-turbo",

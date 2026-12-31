@@ -25,7 +25,7 @@ class Text:
 
 def window(samples: int) -> int:
     # Each encoder step covers 20 ms. Give the end of the phrase room.
-    return min(FULL, max(200, (samples + 319) // 320 + 100))
+    return min(FULL, max(200, (samples + 319) // 320 + 128))
 
 
 class CppDictation:
@@ -54,9 +54,10 @@ class CppDictation:
         import _pywhispercpp as cpp
 
         params = cpp.whisper_full_default_params(
-            cpp.whisper_sampling_strategy.WHISPER_SAMPLING_BEAM_SEARCH
+            cpp.whisper_sampling_strategy.WHISPER_SAMPLING_GREEDY
         )
-        params.beam_search = {"beam_size": 2, "patience": -1.0}
+        params.greedy = {"best_of": 1}
+        params.single_segment = True
         params.language = self.language
         params.n_threads = threads
         params.no_context = True

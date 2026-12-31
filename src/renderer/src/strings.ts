@@ -666,7 +666,7 @@ export const strings = {
     speech: {
       title: 'Taligenkänning',
       description:
-        'Installera talmotorn för beta 4 här. Möten och diktering delar motor och återanvänder nedladdade modeller. Första gången en modell körs på processorn testar Referat hur många trådar som går snabbast. Allt ljud stannar på datorn.',
+        'Installera ett talpaket för beta 5. Första gången en modell körs på processorn testar Referat vilket antal trådar som passar datorn. Allt ljud stannar på datorn.',
       cpuTitle: 'Taligenkänning på den här datorn',
       cpuDescription:
         'Referat installerar KB-Whisper, en svensk Whisper-modell, och kör den på processorn. Ingen server eller API-nyckel behövs.',
@@ -675,7 +675,20 @@ export const strings = {
       gpuDescription:
         'Samma taligenkänning på ett Nvidia-grafikkort, flera gånger snabbare. Används automatiskt när den är installerad, och processorn tar över om grafikkortet inte går att använda.',
       gpuSize: 'Cirka 650 MB. Kräver ett Nvidia-grafikkort och en aktuell drivrutin.',
-      model: 'Modell',
+      dictationEngine: 'Motor för diktering',
+      engines: {
+        'faster-whisper': {
+          label: 'faster-whisper',
+          hint: 'Använder Nvidia när det finns stöd för det, annars processorn. Delar modell med möten.'
+        },
+        'whisper.cpp': {
+          label: 'whisper.cpp på processorn',
+          hint: 'Svenska delar KB-Whisper Small med Squad (145 MB). Engelska använder Whisper Small.en (264 MB). Modellerna hämtas vid behov. Kräver AVX2.'
+        }
+      },
+      timedHint:
+        'Möten, filer och direktinskrivning under pågående tal använder faster-whisper för tidsstämplar.',
+      model: 'Svensk modell för faster-whisper',
       modelHint:
         'En större modell hör svenska bättre men tar längre tid. Den laddas ner första gången den används, och byts direkt.',
       modelFailed: 'Modellen kunde inte bytas.',

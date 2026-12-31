@@ -1,0 +1,8 @@
+Swedish CPU dictation uses KB-Whisper Small by the National Library of
+Sweden, https://huggingface.co/KBLab/kb-whisper-small (Apache 2.0).
+Squad quantized the original GGML weights to Q4_K with whisper.cpp.
+https://github.com/sockulags/agent-os-harness/releases/tag/kb-whisper-small-q4k-1
+
+English CPU dictation uses quantized OpenAI Whisper weights (MIT) from
+https://huggingface.co/ggerganov/whisper.cpp.
+Models are downloaded on demand. No model weights are embedded in this package.

@@ -27,6 +27,18 @@ describe('dictationEngineConfig', () => {
     })
   })
 
+  it('switches dictation independently of the model used for timestamps', () => {
+    expect(dictationEngineConfig(settings).dictation_cpp).toBe(false)
+    expect(dictationEngineConfig(settings, [], 'medium', 'whisper.cpp')).toMatchObject({
+      model: 'KBLab/kb-whisper-medium',
+      dictation_cpp: true
+    })
+    expect(
+      dictationEngineConfig({ ...settings, enabled: false }, [], 'auto', 'whisper.cpp')
+        .dictation_cpp
+    ).toBe(false)
+  })
+
   it('passes a chosen microphone and live mode through', () => {
     expect(
       dictationEngineConfig({ ...settings, microphone: 'Mikrofonmatris (Realtek)', live: false })

@@ -343,8 +343,11 @@ export interface DictationMicrophone {
  */
 export type SpeechModel = 'auto' | 'small' | 'medium' | 'large'
 
+export type DictationBackend = 'faster-whisper' | 'whisper.cpp'
+
 export interface AppSettings {
   transcription: TranscriptionSettings
+  dictationBackend: DictationBackend
   speechModel: SpeechModel
   summary: SummarySettings
   dictation: DictationSettings
@@ -617,6 +620,7 @@ export interface SearchResult {
 // ---------- The preload API surface ----------
 
 export interface SaveGeneralSettings {
+  dictationBackend?: DictationBackend
   speechModel?: SpeechModel
   microphoneId?: string
   captureSystemAudio?: boolean

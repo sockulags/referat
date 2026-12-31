@@ -294,6 +294,7 @@ class DictationEngine:
                     self.cfg["beam_size"],
                     self.cfg["compute_type"],
                     llm.polish_shares_gpu(self.cfg),
+                    cpp_language=lang if self.cfg["dictation_cpp"] else None,
                 )
                 t.initial_prompt = self.cfg["initial_prompt"]
                 with self._session_lock:
@@ -318,7 +319,7 @@ class DictationEngine:
     # där kan därför ändra den VRAM-medvetna kvantiseringen precis som ett
     # modellbyte.
     _MODEL_KEYS = (
-        "model", "model_en", "device", "compute_type", "beam_size", "polish_backend",
+        "model", "model_en", "dictation_cpp", "device", "compute_type", "beam_size", "polish_backend",
     )
 
     def apply(self, changes: dict) -> None:

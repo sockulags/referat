@@ -307,7 +307,7 @@ export function registerIpcHandlers(): void {
     settings.saveGeneralSettings(s)
     if (s.openAtLogin !== undefined) applyOpenAtLogin(s.openAtLogin)
     if (s.theme !== undefined) applyNativeTheme()
-    if (s.speechModel !== undefined) await applySpeechModel()
+    if (s.speechModel !== undefined || s.dictationBackend !== undefined) await applySpeechModel()
   })
   handle('saveDictationSettings', async (s) => {
     settings.saveDictationSettings(s)
