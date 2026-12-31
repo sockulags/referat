@@ -130,10 +130,32 @@ class Transcriber:
         self._requested = (model, device, beam_size, compute_type, polish_active)
         # Diktering och mötesljud delar modellen; dikteringen går före.
         self.gate = PriorityGate()
-        self._model = self._load()
+        self._cpp = None
+        if model in ("cpp:sv", "cpp:en"):
+            from viska.cpp import CppDictation
+
+            self._cpp = CppDictation(model[4:])
+            self.model_name = self._cpp.name
+            self.device = "cpu"
+            self.cpu_threads = self._cpp.threads
+            self.beam_size = 2
+            self._faster = None
+        else:
+            self._faster = self._load()
+
+    @property
+    def _model(self):
+        # Only accessed under this transcriber's priority gate. Lazy loading
+        # keeps timed output (meetings, explicit live commits, file imports)
+        # on the regular aligner without requiring two models for dictation.
+        if self._faster is None:
+            _, device, beam, compute, polish = self._requested
+            timed = "auto" if self._cpp.language == "sv" else "large-v3-turbo"
+            self._faster = Transcriber(timed, device, beam, compute, polish)._model
+        return self._faster
 
     def _load(self):
-        from faster_whisper import WhisperModel
+        from viska.adaptive import AdaptiveWhisper as WhisperModel
 
         model, device, beam_size, compute_type, polish_active = self._requested
         devices = ["cuda", "cpu"] if device == "auto" else [device]
@@ -192,6 +214,8 @@ class Transcriber:
         """Temporary overlay only. No timestamps or sampling retries needed."""
         prompt = self.initial_prompt if initial_prompt is None else initial_prompt
         with self.gate.high():
+            if self._cpp:
+                return self._cpp.read(audio, prompt, preview=True)
             segments, _ = self._model.transcribe(
                 audio, language=None if language == "auto" else language,
                 initial_prompt=prompt or None, beam_size=beam_size or 1, temperature=0.0,
@@ -249,6 +273,8 @@ class Transcriber:
             language = None
         prompt = initial_prompt if initial_prompt is not None else self.initial_prompt
         with self.gate.high():
+            if self._cpp:
+                return " ".join(" ".join(s.text for s in self._cpp.read(audio, prompt)).split())
             return self._dictation_text(audio, language, prompt)
 
     def _dictation_text(self, audio, language, prompt) -> str:

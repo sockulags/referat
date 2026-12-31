@@ -135,3 +135,31 @@ def cpu_model(name, compute, load):
             model = load(low)
         _save(profile, threads)
         return model, threads
+
+
+def cpp_threads(name, sample):
+    """whisper.cpp can vary its thread count without reloading the weights."""
+    budget = cpu_budget()
+    high = min(8, budget)
+    if os.getenv("OMP_NUM_THREADS", "").isdecimal():
+        return max(1, min(int(os.environ["OMP_NUM_THREADS"]), budget))
+    if high == 1:
+        return high
+    low = high // 2
+    path = _profile(name, "whisper.cpp-1.8.5", budget)
+    with _calibration_lock:
+        try:
+            threads = int(path.read_text(encoding="ascii"))
+            if threads in (low, high):
+                return threads
+        except (ValueError, OSError):
+            pass
+        sample(high)  # Warm the graph before timing.
+        durations = {low: [], high: []}
+        for n in (low, high, high, low):
+            start = time.perf_counter()
+            sample(n)
+            durations[n].append(time.perf_counter() - start)
+        threads = low if sum(durations[low]) < sum(durations[high]) * .9 else high
+        _save(path, threads)
+        return threads

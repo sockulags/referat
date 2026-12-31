@@ -1,10 +1,11 @@
 [project]
 name = "referat-dictation"
-version = "0.9.0"
+version = "0.10.0"
 description = "Dictation engine for referat: hold a key, speak, and the text is typed at the cursor"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-  "faster-whisper>=1.1.0",
+  "faster-whisper==1.2.1",
+  "pywhispercpp==1.5.3",
   "sounddevice>=0.5",
   "numpy",
   "pynput>=1.7",

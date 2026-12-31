@@ -44,12 +44,12 @@ def test_capacity_and_user_settings(profile, monkeypatch):
 
 
 def test_cuda_skips_cpu_calibration_and_preserves_final_settings(monkeypatch, tmp_path):
-    import faster_whisper
+    from viska import adaptive
 
     model = Mock()
     model.transcribe.side_effect = lambda *a, **k: (iter([]), None)
     load = Mock(return_value=model)
-    monkeypatch.setattr(faster_whisper, "WhisperModel", load)
+    monkeypatch.setattr(adaptive, "AdaptiveWhisper", load)
     monkeypatch.setattr(transcribe, "_add_nvidia_dll_dirs", lambda: None)
     monkeypatch.setattr(transcribe, "cpu_model", Mock(side_effect=AssertionError))
     t = transcribe.Transcriber(str(tmp_path), device="cuda")
@@ -84,14 +84,14 @@ def test_probe_measures_encoder_and_decoder_without_recordings():
 
 def test_auto_skips_cuda_weights_on_cpu(monkeypatch, tmp_path):
     import ctranslate2
-    import faster_whisper
+    from viska import adaptive
 
     monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 0)
     monkeypatch.setattr(transcribe, "_add_nvidia_dll_dirs", lambda: None)
     monkeypatch.setattr(transcribe, "_auto_cuda_choice", lambda *_: ("gpu-model", "float16"))
     resolve = Mock(return_value=str(tmp_path))
     monkeypatch.setattr(transcribe, "_local_model", resolve)
-    monkeypatch.setattr(faster_whisper, "WhisperModel", Mock())
+    monkeypatch.setattr(adaptive, "AdaptiveWhisper", Mock())
     monkeypatch.setattr(transcribe, "cpu_model", lambda _, __, load: (load(2), 2))
     t = transcribe.Transcriber()
     resolve.assert_called_once_with("KBLab/kb-whisper-small")

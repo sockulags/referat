@@ -1,6 +1,6 @@
 import os
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 # Configure before importing NumPy or CTranslate2. Mel transforms are small,
 # and sleeping between every decoder operation was costly on Windows. Let
