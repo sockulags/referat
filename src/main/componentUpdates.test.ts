@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { parseSha256, updateDecision } from './componentUpdates'
+import {
+  componentFolder,
+  componentReleaseTag,
+  parseSha256,
+  updateDecision
+} from './componentUpdates'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -33,5 +38,20 @@ describe('parseSha256', () => {
   it('turns down anything else', () => {
     expect(parseSha256('Not Found')).toBeNull()
     expect(parseSha256('')).toBeNull()
+  })
+})
+
+describe('speech components in beta 4', () => {
+  it('isolates preview installations and checksums from stable ones', () => {
+    for (const component of ['dictation-cpu', 'dictation-gpu'] as const) {
+      expect(componentFolder('0.15.0-beta.4', component)).not.toBe(component)
+      expect(componentFolder('0.14.0', component)).toBe(component)
+      const zip = `referat-${component}-win-x64.zip`
+      for (const asset of [zip, zip + '.sha256']) {
+        expect(componentReleaseTag('0.15.0-beta.4', asset)).toBe('beta-0.15.0.4')
+        expect(componentReleaseTag('0.15.0-beta.3', asset)).toBe('v0.14.0')
+        expect(componentReleaseTag('0.15.0', asset)).toBe('v0.15.0')
+      }
+    }
   })
 })

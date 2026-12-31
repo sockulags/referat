@@ -206,6 +206,8 @@ class MeetingTranscription:
         self._last_pass_s = 0.0
         self._stop = threading.Event()
         self._commit_lock = threading.Lock()
+        # At most one uncommitted, full-quality pass, owned by this meeting.
+        self._tail: tuple[tuple, np.ndarray, list[Piece]] | None = None
         self._thread = threading.Thread(target=self._run, daemon=True, name="viska-meeting")
 
     @property
@@ -273,6 +275,7 @@ class MeetingTranscription:
         """Svansen, fönster för fönster, tills allt inmatat ljud är låst."""
         while self.audio.frames > self.locked_frames:
             self._window(final=True)
+        self._tail = None
         self._partial("")
 
     def _window(self, final: bool) -> None:
@@ -285,24 +288,36 @@ class MeetingTranscription:
         last = final and not full
         if not last and len(audio) < int(MIN_AUDIO_S * SAMPLE_RATE):
             return
-        segments = []
+        pieces = []
+        key = None
         if len(audio) and float(np.abs(audio).max()) >= QUIET_PEAK:
-            segments = self._model().transcribe_segments(
-                audio,
-                self.language,
-                initial_prompt=self.initial_prompt,
-                low_priority=True,
-                word_timestamps=True,
-            )
+            model = self._model()
+            prompt = self.initial_prompt if self.initial_prompt is not None else model.initial_prompt
+            key = (start, model, self.language, prompt, model.beam_size)
+            tail = self._tail
+            if tail is not None and key == tail[0] and np.array_equal(audio, tail[1]):
+                if not final:
+                    return  # The same partial was already shown.
+                pieces = tail[2]
+            else:
+                pieces = sentences(model.transcribe_segments(
+                    audio, self.language, initial_prompt=prompt,
+                    low_priority=True, word_timestamps=True,
+                ))
         elif not full and not last:
             return  # tyst och inte fullt: vänta på mer ljud
         if final:
-            self._lock(start, audio, sentences(segments), full, last)
+            self._lock(start, audio, pieces, full, last)
             return
         with self._commit_lock:
-            if self._stop.is_set():
-                return  # stoppad under transkriberingen: svansen tas vid stoppet
-            self._lock(start, audio, sentences(segments), full, last)
+            if not self._stop.is_set():
+                self._lock(start, audio, pieces, full, last)
+            # If stop arrived during inference, only _flush may publish.
+            # A committed prefix changes the next window, invalidating reuse.
+            self._tail = (
+                (key, audio.copy(), pieces)
+                if key is not None and start == self.locked_frames else None
+            )
 
     def _lock(self, start: int, audio: np.ndarray, pieces: list[Piece], full: bool, last: bool) -> None:
         offset = start / SAMPLE_RATE

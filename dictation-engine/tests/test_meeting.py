@@ -391,3 +391,60 @@ def test_modell_som_inte_laddas_rapporteras(host, monkeypatch):
     host.handle({"cmd": "meeting_start", "meeting": "m1"})
     wait_for(lambda: host.out.of("meeting_failed"))
     assert host.out.of("meeting_failed")[0]["message"] == "modellen kunde inte laddas"
+
+
+@pytest.mark.parametrize("extra", [False, True])
+def test_stop_during_pass_reuses_only_an_unchanged_tail(extra):
+    started = threading.Event()
+
+    class InFlight(FakeTranscriber):
+        def transcribe_segments(self, *args, **kwargs):
+            if self.calls == 0:
+                started.set()
+                assert m._stop.wait(5)
+            return super().transcribe_segments(*args, **kwargs)
+
+    model = InFlight()
+    m, segments, _ = meeting(model, interval_s=0.01)
+    audio, truth = build([(1.5, 0.6), (1.0, 0.0)])
+    split = 2 * SAMPLE_RATE
+    m.feed(audio[:split] if extra else audio)
+    m.start()
+    assert started.wait(5)
+    if extra:
+        m.feed(audio[split:])
+    m.stop()
+    assert_matches(segments, truth)
+    assert model.calls == (2 if extra else 1)
+    assert m.behind_s == 0
+
+
+def test_reuse_partial_only_for_same_audio_and_prompt():
+    model = FakeTranscriber()
+    m, segments, _ = meeting(model)
+    audio, truth = build([(1.5, 0)])
+    m.feed(audio)
+    m._pass()
+    m._pass()
+    assert model.calls == 1
+    model.initial_prompt = "KTH"
+    m._pass()
+    assert model.calls == 2
+    audio[-1] *= -1
+    m._pass()
+    assert model.calls == 3
+    m.stop()
+    assert model.calls == 3
+    assert_matches(segments, truth)
+
+
+def test_partial_with_committed_prefix_is_redecoded_on_stop():
+    model = FakeTranscriber()
+    m, segments, _ = meeting(model)
+    audio, truth = build([(1.0, 0.6), (1.0, 0)])
+    m.feed(audio)
+    m._pass()
+    assert len(segments) == 1
+    m.stop()
+    assert model.calls == 2
+    assert_matches(segments, truth)

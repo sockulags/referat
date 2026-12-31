@@ -12,7 +12,7 @@ dependencies = [
   # faster-whisper 1.2.1 opens audio with av.open(..., metadata_errors=...),
   # which av 19 removed; every meeting transcription then fails with a
   # TypeError. Same pin as transcription-server.
-  "av<19",
+  "av>=18.1.1,<19",
 ]
 
 [project.optional-dependencies]

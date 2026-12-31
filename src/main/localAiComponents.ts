@@ -9,7 +9,12 @@ import { Readable } from 'stream'
 import type { LocalAiComponent, LocalAiComponentStatus } from '../shared/types'
 import { IPC } from './ipc'
 import { trimBaseUrl } from './providers/shared'
-import { parseSha256, updateDecision } from './componentUpdates'
+import {
+  componentFolder,
+  componentReleaseTag,
+  parseSha256,
+  updateDecision
+} from './componentUpdates'
 
 /** In each component's folder: the checksum of the release asset it came from. */
 const INSTALL_RECORD = 'referat-component.json'
@@ -102,12 +107,12 @@ export function localAiModelCache(): string {
 }
 
 function componentDir(component: LocalAiComponent): string {
-  return join(componentsRoot(), component)
+  return join(componentsRoot(), componentFolder(app.getVersion(), component))
 }
 
 /** A downloaded update, waiting for the component to stop before it is put in place. */
 function pendingDir(component: LocalAiComponent): string {
-  return join(componentsRoot(), `${component}.update`)
+  return `${componentDir(component)}.update`
 }
 
 function executablePath(component: LocalAiComponent): string {
@@ -143,10 +148,8 @@ export function listLocalAiComponents(): LocalAiComponentStatus[] {
 function releaseUrl(asset: string): string {
   const override = trimBaseUrl(process.env.REFERAT_COMPONENT_BASE_URL ?? '')
   if (override) return `${override}/${asset}`
-  // This preview, like beta.1, uses the published 0.14.0 speech components.
-  const version = app.getVersion()
-  const source = version === '0.15.0-beta.3' ? '0.14.0' : version
-  return `https://github.com/sockulags/referat/releases/download/v${source}/${asset}`
+  const tag = componentReleaseTag(app.getVersion(), asset)
+  return `https://github.com/sockulags/referat/releases/download/${tag}/${asset}`
 }
 
 async function download(

@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from viska.gate import PriorityGate
+from viska.performance import cpu_model
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,19 @@ def _add_nvidia_dll_dirs() -> None:
             os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
+def _local_model(name: str) -> str:
+    """Resolve the weights once, including when comparing thread counts."""
+    if os.path.isdir(name):
+        return name
+    from faster_whisper.utils import download_model
+    from huggingface_hub.errors import LocalEntryNotFoundError
+
+    try:
+        return download_model(name, local_files_only=True)
+    except LocalEntryNotFoundError:
+        return download_model(name)
+
+
 class Transcriber:
     def __init__(
         self,
@@ -107,6 +121,7 @@ class Transcriber:
         compute_type=None,
         polish_active: bool = False,
     ):
+        self.cpu_threads = None
         self.model_name = None
         self.device = None
         self.beam_size = None
@@ -133,11 +148,25 @@ class Transcriber:
             try:
                 if dev == "cuda":
                     _add_nvidia_dll_dirs()
+                    if device == "auto":
+                        import ctranslate2
+
+                        if not ctranslate2.get_cuda_device_count():
+                            continue  # Avoid downloading the GPU model on CPU-only machines.
                 # Loggas FÖRE laddningen: hänger den (t.ex. antivirus som
                 # skannar nyskrivna CUDA-DLL:er) ska loggen visa var.
                 log.info("Laddar %s på %s (%s)…", name, dev, compute)
-                loaded = WhisperModel(name, device=dev, compute_type=compute)
-                self._warmup(loaded)
+                path = _local_model(name)
+                if dev == "cpu":
+                    loaded, self.cpu_threads = cpu_model(
+                        name, compute,
+                        lambda threads: WhisperModel(
+                            path, device="cpu", compute_type=compute, cpu_threads=threads,
+                        ),
+                    )
+                else:
+                    loaded = WhisperModel(path, device=dev, compute_type=compute)
+                    self._warmup(loaded)
                 self.model_name = name
                 self.device = dev
                 self.beam_size = beam_size or (5 if dev == "cuda" else 2)
@@ -153,8 +182,24 @@ class Transcriber:
         # En halv sekund tystnad: CUDA/cuDNN-fel visar sig här i stället för
         # vid första dikteringen, och kernels värms så första svaret går fort.
         silence = np.zeros(8000, dtype=np.float32)
-        segments, _ = model.transcribe(silence, beam_size=1)
+        segments, _ = model.transcribe(
+            silence, language="en", beam_size=1, temperature=0.0,
+            without_timestamps=True, max_new_tokens=1,
+        )
         list(segments)
+
+    def preview(self, audio, language, initial_prompt=None, beam_size=None):
+        """Temporary overlay only. No timestamps or sampling retries needed."""
+        prompt = self.initial_prompt if initial_prompt is None else initial_prompt
+        with self.gate.high():
+            segments, _ = self._model.transcribe(
+                audio, language=None if language == "auto" else language,
+                initial_prompt=prompt or None, beam_size=beam_size or 1, temperature=0.0,
+                vad_filter=True, without_timestamps=True,
+                vad_parameters={"min_silence_duration_ms": 300, "speech_pad_ms": 200},
+                condition_on_previous_text=False,
+            )
+            return list(segments)
 
     def transcribe_segments(
         self,

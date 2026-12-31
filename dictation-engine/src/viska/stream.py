@@ -78,6 +78,7 @@ class LiveWorker:
         # efter det förra: tar transkriberingen längre tid än intervallet
         # köar passen annars upp sig och GPU:n får aldrig komma ikapp.
         self._last_pass_s = 0.0
+        self._last_preview: tuple[tuple, np.ndarray] | None = None
         self.committed_frames = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(
@@ -101,7 +102,12 @@ class LiveWorker:
         return self.committed_frames
 
     def _run(self) -> None:
-        while not self._stop.wait(max(self.interval_s, self._last_pass_s)):
+        # A fast GPU may refresh the overlay sooner. Keep the existing
+        # cadence for passes which can commit text and for slower devices.
+        interval = self.interval_s
+        if self.preview_only and self.transcriber.device == "cuda":
+            interval = min(interval, 0.25)
+        while not self._stop.wait(max(interval, self._last_pass_s)):
             t0 = time.perf_counter()
             try:
                 self._pass()
@@ -124,12 +130,20 @@ class LiveWorker:
             audio = audio[-int(12.0 * SAMPLE_RATE):]
         if float(np.abs(audio).max()) < 0.003:
             return
-        segments = self.transcriber.transcribe_segments(
-            audio,
-            self.language,
-            initial_prompt=self.initial_prompt,
-            beam_size=self.beam_size,
-        )
+        if self.preview_only or window_offset:
+            prompt = self.initial_prompt
+            if prompt is None:
+                prompt = self.transcriber.initial_prompt
+            key = (self.language, prompt, self.beam_size, window_offset)
+            previous = self._last_preview
+            if previous is not None and previous[0] == key and np.array_equal(previous[1], audio):
+                return
+            segments = self.transcriber.preview(audio, self.language, prompt, self.beam_size)
+            self._last_preview = (key, audio.copy())
+        else:
+            segments = self.transcriber.transcribe_segments(
+                audio, self.language, initial_prompt=self.initial_prompt, beam_size=self.beam_size,
+            )
         if self._stop.is_set():
             return  # stoppad under transkriberingen: resten tas batchvis
         if not segments:

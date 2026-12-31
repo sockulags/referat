@@ -37,6 +37,9 @@ class FakeRecorder:
 
 
 class FakeTranscriber:
+    initial_prompt = ""
+    device = "cpu"
+
     def __init__(self, segments, on_call=None):
         self.segments = segments
         self.on_call = on_call
@@ -45,6 +48,8 @@ class FakeTranscriber:
         if self.on_call:
             self.on_call()
         return self.segments
+
+    preview = transcribe_segments
 
 
 def worker(audio, segments, **kwargs):
@@ -145,3 +150,16 @@ def test_kort_eller_tyst_ljud_hoppas_over():
     w2, commits2, partials2 = worker(silence(2.0), [Segment("x", 0.0, 1.0)])
     w2._pass()
     assert commits == partials == commits2 == partials2 == []
+
+
+def test_preview_deduplicates_only_identical_windows():
+    w, commits, partials = worker(speech(1), [Segment("hej", 0.0, 1.0)], preview_only=True)
+    w._pass()
+    w._pass()
+    assert partials == ["hej"]
+    w.initial_prompt = "Referat"
+    w._pass()
+    w.recorder.audio[0] *= -1
+    w._pass()
+    assert partials == ["hej"] * 3
+    assert not commits and w.committed_frames == 0

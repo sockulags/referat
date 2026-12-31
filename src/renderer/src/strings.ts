@@ -666,11 +666,11 @@ export const strings = {
     speech: {
       title: 'Taligenkänning',
       description:
-        'Svensk taligenkänning som körs på den här datorn. Mötena och dikteringen använder samma, och ljudet lämnar aldrig datorn.',
+        'Installera talmotorn för beta 4 här. Möten och diktering delar motor och återanvänder nedladdade modeller. Första gången en modell körs på processorn testar Referat hur många trådar som går snabbast. Allt ljud stannar på datorn.',
       cpuTitle: 'Taligenkänning på den här datorn',
       cpuDescription:
         'Referat installerar KB-Whisper, en svensk Whisper-modell, och kör den på processorn. Ingen server eller API-nyckel behövs.',
-      cpuSize: 'Cirka 260 MB, plus modellen som laddas ner första gången.',
+      cpuSize: 'Cirka 100 MB, plus modellen som laddas ner första gången.',
       gpuTitle: 'Snabbare med Nvidia GPU',
       gpuDescription:
         'Samma taligenkänning på ett Nvidia-grafikkort, flera gånger snabbare. Används automatiskt när den är installerad, och processorn tar över om grafikkortet inte går att använda.',
