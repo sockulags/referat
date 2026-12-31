@@ -1,8 +1,10 @@
-__version__ = "0.9.0"
-
-# Set before importing NumPy and CTranslate2. Small mel transforms do not
-# need another thread pool, and idle OpenMP workers should yield the CPU.
 import os
 
+__version__ = "0.9.0"
+
+# Configure before importing NumPy or CTranslate2. Mel transforms are small,
+# and sleeping between every decoder operation was costly on Windows. Let
+# Intel OpenMP spin for 1 ms, then yield. Respect explicit operator settings.
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+if "OMP_WAIT_POLICY" not in os.environ:
+    os.environ.setdefault("KMP_BLOCKTIME", "1")

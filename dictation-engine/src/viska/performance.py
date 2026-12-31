@@ -45,8 +45,9 @@ def cpu_budget() -> int:
 def _profile(name, compute, budget):
     import ctranslate2
 
-    key = ("v1", platform.node(), platform.processor(), platform.machine(), budget,
-           ctranslate2.__version__, name, compute, os.getenv("OMP_WAIT_POLICY"))
+    key = ("v2", platform.node(), platform.processor(), platform.machine(), budget,
+           ctranslate2.__version__, name, compute, os.getenv("OMP_WAIT_POLICY"),
+           os.getenv("KMP_BLOCKTIME"))
     digest = hashlib.sha256(repr(key).encode()).hexdigest()
     root = Path(os.getenv("LOCALAPPDATA") or Path.home() / ".cache")
     return root / "referat" / "whisper" / (digest + ".threads")
@@ -66,14 +67,27 @@ def _save(path, threads):
 
 
 def _probe(model):
-    # Short synthetic log-Mel frames exercise this model's real encoder.
-    # Discard first-call setup, then take the median to reduce scheduler noise.
+    from faster_whisper.tokenizer import Tokenizer
+
+    # Short synthetic log-Mel frames plus a bounded beam search. An encoder
+    # benchmark alone misses the cost of waking workers at every token.
+    tokenizer = Tokenizer(
+        model.hf_tokenizer, model.model.is_multilingual, task="transcribe", language="en"
+    )
+    prompt = tokenizer.sot_sequence + [tokenizer.no_timestamps]
     frames = np.zeros((model.model.n_mels, 320), np.float32)
-    model.encode(frames[:, :80].copy())
+
+    def sample(features):
+        model.model.generate(
+            model.encode(features), [prompt], beam_size=2,
+            max_length=len(prompt) + 6, suppress_tokens=[tokenizer.eot],
+        )
+
+    sample(frames[:, :80].copy())
     times = []
     for _ in range(3):
         start = time.perf_counter()
-        model.encode(frames)
+        sample(frames)
         times.append(time.perf_counter() - start)
     return statistics.median(times)
 
